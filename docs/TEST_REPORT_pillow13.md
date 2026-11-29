@@ -17,6 +17,8 @@
 | 音乐容器 `infra/music/container` | 3.11 | 不直接依赖 | `requirements.txt` 没有 pillow |
 | 视频容器 `infra/video/container` | 基础镜像自带 | 不直接依赖 | Dockerfile 只装 fastapi、uvicorn |
 
+> 后续（2026-11-29）：数字人容器已在 #53 换到 Ubuntu 24.04 / Python 3.12 + pillow 13.0.0（镜像 `evp/avatar:20261125-082311`），上表这一行是写报告时的状态。
+
 工作室 venv 里的相关库：FreeType 2.14.3，HarfBuzz 14.5.0，raqm 可用。
 
 ## 2. PIL API 审计
