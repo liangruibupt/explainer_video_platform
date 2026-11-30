@@ -73,6 +73,12 @@ def upload_log():
         txt = open("/var/log/evp-worker.log", "rb").read()[-400_000:]
         dl = subprocess.run(["docker", "logs", "--tail", "300", CNAME], capture_output=True)
         txt += f"\n===== docker logs {CNAME} (tail) =====\n".encode() + dl.stdout[-200_000:] + dl.stderr[-200_000:]
+        # why a container died (exit code, OOM kill) is otherwise lost when the box powers off
+        st = subprocess.run(["docker", "inspect", "-f", "ExitCode={{.State.ExitCode}} OOMKilled="
+                             "{{.State.OOMKilled}} Error={{.State.Error}}", CNAME], capture_output=True)
+        km = subprocess.run("dmesg -T | grep -iE 'out of memory|oom-kill|killed process' | tail -5; free -m",
+                            shell=True, capture_output=True)
+        txt += b"\n===== container state / kernel OOM / memory =====\n" + st.stdout + km.stdout
         s3.put_object(Bucket=B, Key=f"{P}logs/{META['instance_id']}.log", Body=txt)
     except Exception as e:
         log("log upload failed", e)

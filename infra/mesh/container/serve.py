@@ -101,6 +101,7 @@ def _load(key):
     """Load one pipeline once: a shape model name, 'paint' or 'rembg'."""
     if key in _pipes:
         return _pipes[key], 0.0
+    log("loading", key, host_mem())
     t0 = time.time()
     if key == "rembg":
         p = make_rembg()
@@ -116,7 +117,7 @@ def _load(key):
             dtype=torch.float16)
     dt = round(time.time() - t0, 1)
     _pipes[key], _load_s[key] = p, dt
-    log("loaded", key, f"{dt} s")
+    log("loaded", key, f"{dt} s", host_mem())
     return p, dt
 
 
@@ -211,6 +212,19 @@ def _image(raw: bytes, remove_bg: bool):
     return rembg(im.convert("RGB")), round(time.time() - t0, 1)
 
 
+def host_mem() -> dict:
+    """Host RAM: this process's peak RSS and the machine's MemAvailable (g7.2xlarge has 32 GB,
+    and loading Paint's fp32 .bin weights is the peak)."""
+    import resource
+    avail = 0
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                avail = int(line.split()[1]) * 1024
+    return {"host_peak_rss_gb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1),
+            "host_avail_gb": round(avail / 2**30, 1)}
+
+
 def generate(p: dict) -> dict:
     import torch
     from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
@@ -249,7 +263,7 @@ def generate(p: dict) -> dict:
             "shape_s": shape_s, "post_s": post_s, "paint_s": paint_s, "rembg_s": rembg_s,
             "load_s": load_s, "paint_load_s": paint_load_s, "seed": p["seed"],
             "steps": p["steps"], "octree_resolution": p["octree_resolution"],
-            "guidance": p["guidance"], "glb_bytes": len(glb)}
+            "guidance": p["guidance"], "glb_bytes": len(glb), **host_mem()}
     log("done", meta)
     out = {"glb_b64": base64.b64encode(glb).decode(), "seconds": render_s, "meta": meta}
     if p["return_cutout"]:  # debugging aid: the RGBA image the shape model actually saw
