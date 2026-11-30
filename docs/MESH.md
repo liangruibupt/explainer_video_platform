@@ -53,9 +53,9 @@
 
 ## 4. 镜像
 
-当前 `evp/mesh:20261125-082201`（ECR 仓库 `evp/mesh`，`scanOnPush`，v2 清单）。CUDA 12.8.1 + cuDNN devel、**Ubuntu 24.04、Python 3.12**（系统自带的 python3，装进 `/opt/venv`，所以不受 PEP 668 限制）、torch 2.7.1+cu128、pillow 13.0.0、**numpy 2.3.5、rembg 2.0.88**（scipy 1.16.3、scikit-image 0.26.0、tifffile 2026.11.16、xatlas 0.0.11）。之前的版本：`20261125-072302`（numpy 1.26.4 / rembg 2.0.60 / xatlas 0.0.9）、`20261125-061845`（Ubuntu 22.04 / Python 3.10 / pillow 12.3.0），对比见第 5 节末尾。固定的版本见 `requirements.txt`，其中：
+当前 `evp/mesh:20261130-021711`（ECR 仓库 `evp/mesh`，`scanOnPush`，v2 清单）。CUDA 12.8.1 + cuDNN devel、**Ubuntu 24.04、Python 3.12**（系统自带的 python3，装进 `/opt/venv`，所以不受 PEP 668 限制）、torch 2.7.1+cu128、pillow 13.0.0、numpy 2.3.5、rembg 2.0.88（scipy 1.16.3、scikit-image 0.26.0、tifffile 2026.11.16、xatlas 0.0.11）、**transformers 5.10.4、diffusers 0.38.0、accelerate 1.15.0**。之前的版本：`20261125-082201`（transformers 4.48.3 / diffusers 0.31.0 / accelerate 1.3.0）、`20261125-072302`（numpy 1.26.4 / rembg 2.0.60 / xatlas 0.0.9）、`20261125-061845`（Ubuntu 22.04 / Python 3.10 / pillow 12.3.0），对比见第 5 节末尾。固定的版本见 `requirements.txt`，其中：
 
-- `diffusers==0.31.0`（新版会调用 torch 2.6+ 的 API）、`huggingface-hub==0.28.1`、`transformers==4.48.3`（hy3dgen 要求 ≥ 4.48）。
+- `transformers==5.10.4`、`diffusers==0.38.0`、`accelerate==1.15.0`、`huggingface-hub==1.5.0`、`tokenizers==0.22.2`、`safetensors==0.8.0`（见第 5 节「transformers 5 / diffusers 0.38」）。Dockerfile 给 Hunyuan3D 打一处补丁：Paint 的多视角管线加 `trust_remote_code=True`。
 - `xatlas`、`rembg`、`onnxruntime`、`omegaconf`、`pygltflib`、`pymeshlab`、`trimesh`。
 - Paint 的两个扩展在镜像里编译：`custom_rasterizer`（CUDA，`TORCH_CUDA_ARCH_LIST="8.9;12.0"`，覆盖 L40S 和 Blackwell RTX PRO）和 `mesh_processor`（C++，`build_ext --inplace`，不然渲染器会退回到慢的纯 Python 版本，导入检查会拦下这种情况）。
 - `HF_HUB_DISABLE_SYMLINKS=1`。
@@ -67,7 +67,8 @@
 - 启动时先跑导入检查（失败就退出，worker 随即关机），然后在后台加载 `MESH_PRELOAD`（默认就是默认模型）和 rembg，加载完 `/ping` 才返回 200。另一个形状模型和 Paint 在第一次用到时加载，之后常驻（三个加起来在 32 GB 卡上也放得下）。
 - 处理：解码图片 → 不是真正的抠图（至少 1% 像素 alpha ≤ 16）时用 rembg 去背景 → 形状模型（`octree_resolution`、`steps`、`guidance`、`seed`）→ `FloaterRemover`、`DegenerateFaceRemover`、`FaceReducer` 减到 `max_faces` → 可选 Paint → 导出 GLB。
 - 贴图时先减到最多 4 万面再上色：Paint 的 UV 展开（xatlas）和烘焙在 CPU 上跑，在很密的网格上会卡住（在另一个项目实测过 100 万面卡了 9 小时以上），Hunyuan 官方也是先减到约 4 万面。
-- 响应：`{"glb_b64", "seconds", "meta": {"model", "render_s", "faces", "vertices", "raw_faces", "textured", "peak_vram_gb", "torch_peak_gb", "gpu", "shape_s", "post_s", "paint_s", "rembg_s", "load_s", ...}}`。`peak_vram_gb` 用 nvml 采样（含 CUDA 上下文和缓存），`torch_peak_gb` 是 torch 自己的峰值。
+- 响应：`{"glb_b64", "seconds", "meta": {"model", "render_s", "faces", "vertices", "raw_faces", "textured", "peak_vram_gb", "torch_peak_gb", "gpu", "shape_s", "post_s", "paint_s", "rembg_s", "load_s", "host_peak_rss_gb", "host_avail_gb", ...}}`。`peak_vram_gb` 用 nvml 采样（含 CUDA 上下文和缓存），`torch_peak_gb` 是 torch 自己的峰值；`host_peak_rss_gb` 是适配层进程的内存峰值，`host_avail_gb` 是整机剩余内存（`MemAvailable`）。
+- 每次加载模型前后调用 `malloc_trim(0)`（`serve.trim()`），把已释放的内存还给系统，原因见第 5 节「transformers 5 / diffusers 0.38」。
 
 ## 5. 实测（2026-11-25，us-east-1）
 
@@ -155,6 +156,56 @@ GLB 大小：白模约 1.1 MB；带贴图 4.4–4.9 MB（2048² 底色贴图）�
 <img src="media/previs/mesh_rembg2088_numpy2.jpg" width="900">
 
 上：`072302`（numpy 1.26 / rembg 2.0.60 / xatlas 0.0.9）；下：`082201`（numpy 2.3.5 / rembg 2.0.88 u2net / xatlas 0.0.11），2mini + Paint 贴图，相机在 +Z 和 +X。两只都是完整的猫，贴图干净，没有 UV 断裂；新版头更圆、耳朵小一点，侧面身体更饱满，属于不同抠图带来的正常差别。
+
+### transformers 5 / diffusers 0.38（2026-11-30）
+
+镜像 `20261130-021711`，修复 Dependabot 告警 #85–#103（17 条，都在 `infra/mesh/container/requirements.txt`）：
+
+| 包 | 旧 → 新 | 告警 | 说明 |
+|---|---|---|---|
+| transformers | 4.48.3 → **5.10.4** | #85–#95、#100–#102（最高要求 ≥ 5.10.0） | 5.10.0 在 PyPI 上已撤回（yanked），取同一版本线最新的补丁版 |
+| diffusers | 0.31.0 → **0.38.0** | #98、#99 | |
+| accelerate | 1.3.0 → **1.15.0** | #103（受影响范围 ≤ 1.14.0，没有标注修复版） | 1.15.0 是范围外最低的版本 |
+| huggingface-hub | 0.28.1 → 1.5.0 | | transformers 5.10 要求 ≥ 1.5.0、< 2 |
+| tokenizers | 0.21.0 → 0.22.2 | | transformers 5.10 要求 ≥ 0.22.0、≤ 0.23.0（0.23.0 没有发布） |
+| safetensors | 0.5.3 → 0.8.0 | | diffusers 0.38 要求 ≥ 0.8.0 |
+
+都取能清掉告警且彼此兼容的最低版本。依赖解析：`uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_39`（torch 来自 cu128 索引）解析出 105 个包，没有冲突、没有撤回版本。
+
+**补丁（Dockerfile，幂等）**：diffusers 0.38 加载本地自定义代码时要求 `trust_remote_code=True`，否则报 `contains custom code in pipeline.py which must be executed`。Paint 的多视角模型正是这样加载的：`hy3dgen/texgen/utils/multiview_utils.py` 用 `custom_pipeline=<hunyuanpaint 目录>`，权重里的 unet 也是自定义组件（`unet/modules.py`）。两份代码都是固定版本（`HY_SHA` 和 `mesh.json` 里权重的 sha），所以只在这一个调用上加 `trust_remote_code=True`。构建时检查补丁已生效，并且 hy3dgen 里没有别的 `custom_pipeline=` 调用。transformers 5 不需要补丁：hy3dgen 用的 CLIP / Dinov2 类、diffusers 的 `Attention`、`BasicTransformerBlock`、`FeedForward`、`is_accelerate_version` 和 accelerate 的 `cpu_offload_with_hook` 都还在。
+
+**导入检查**（`check_imports.py`）现在还覆盖 shapegen 的 pipelines / conditioner / moe_layers、texgen 的 pipelines / multiview_utils / dehighlight_utils / hunyuanpaint 管线和 unet，并且像 Paint 那样通过 diffusers 解析一次自定义管线类（`HunyuanPaintPipeline`），所以这类破坏会在构建时失败，而不是到第一个 GPU 请求才发现。
+
+**本机 CPU 对照**（aarch64，py3.12 venv，torch 2.7.1 CPU，新旧两套固定版本各一个 venv，同一张抠图）：2mini 的图像编码（Dinov2）输出逐位相同，5 步 / `octree_resolution` 96 生成的网格 GLB 的 md5 相同；Paint 的多视角管线和去光照管线在新版本下都能加载，组件类型、unet 参数量（18.3 亿）和权重哈希、CLIP 文本编码输出都和旧版本相同。
+
+**GPU 实测**：同一张概念图（`jobs/image-ec2/out/20261125T062828-f645b284.0.png`）、seed 42、从 0 实例，按需 g7.2xlarge（us-east-1a），`compare.py` 和 `082201` 比（2.0 + 贴图在 `082201` 时没有跑，所以表里没有）：
+
+| 用例 | 工作机用时 | 原始面数 | 减面后 | 峰值显存 | 包围盒最大偏差 |
+|---|---|---|---|---|---|
+| 2mini（冷启动：提交到拿到 GLB 335 秒） | 14.3 → 14.2 秒 | 484,828 → 484,828 | 60,000 | 5.6 → 5.6 GB | 0.00% |
+| 2.0 | 36.4 → 36.1 秒 | 512,572 → 512,572 | 60,000 | 10.5 → 10.5 GB | 0.00% |
+| 2mini + 贴图 | 37.9 → 39.0 秒 | 484,828 → 484,828 | 40,000 | 22.2 → 22.1 GB | 0.00% |
+| 2.0 + 贴图 | 32.4 秒 | 512,572 | 40,000 | 22.2 GB | （同一镜像两轮之间 0.00%） |
+
+几何没有变化：面数一样，包围盒逐位相同。贴图（2048² 底色）和 `082201` 比 PSNR 44.8 dB，0.16% 的像素差超过 16 级；同一新镜像两轮之间是 67–77 dB。肉眼看不出差别：
+
+<img src="media/previs/mesh_transformers5.jpg" width="640">
+
+上：`082201`（transformers 4.48.3 / diffusers 0.31.0）；下：`20261130-021711`（transformers 5.10.4 / diffusers 0.38.0），2mini + Paint 贴图，相机在 +Z 和 +X。
+
+**内存问题和修复**：第一次 GPU 测试（镜像 `20261130-011800`）里，2mini → 2.0 之后第一次加载 Paint 时容器直接退出（日志在加载权重中途断掉，没有 Python 报错），第二台工作机上同样的顺序又成功了，所以是偶发问题。当时 worker 没有记录容器的退出原因，加上记录后，下一轮的数据显示整机内存很紧：g7.2xlarge 只有 32 GB 内存，加载完 2.0 后 `MemAvailable` 只剩 13.1 GB（进程峰值 22.2 GB），而 Paint 加载要先把约 7 GB 的 fp32 `.bin` 权重读进内存。原因是形状模型先在 CPU 上以 fp32 构建再搬到 GPU，释放的内存被 glibc 留在进程里。本机 CPU 实测：加载 2mini 后删除并 `gc`，新版本 RSS 还剩 5.7 GB（旧版本 3.5 GB），调 `malloc_trim(0)` 后回到 0.4 GB。适配层现在在每次加载模型前后调用 `malloc_trim(0)`，之后同样的顺序：
+
+| 加载完 | `MemAvailable` 修复前 → 后 | 进程峰值 修复前 → 后 |
+|---|---|---|
+| 2mini | 20.6 → 25.6 GB | 12.3 → 12.3 GB |
+| 2.0 | 13.1 → 25.6 GB | 22.2 → 17.1 GB |
+| Paint（三个模型都常驻） | 10.7 → 24.3 GB | 22.2 → 17.1 GB |
+
+第一次崩溃时没有留下 OOM 记录（加上记录前就关机了），所以不能确定就是内存不足，不过以上数据和崩溃的位置一致，修复后余量增加约 13 GB。worker（`infra/gpu_ec2/worker/worker.py`）现在会把容器的退出码、`OOMKilled`、内核里的 OOM 记录和 `free -m` 一起写进 S3 上的日志，以后再出现时能查到原因。修复后的完整一轮（四个用例）和下面的端到端检查都在同一台工作机上通过。
+
+**端到端（工作室接口）**：在 127.0.0.1:8769（单独的 `EVP_DATA`）上 `POST /api/assets/model/image3d`，`{"prompt": "一只坐着的猫", "target": {"axis": "h", "metres": 0.3}}`，474 秒完成（概念图：图像模块从 0 冷启动约 7 分钟；网格 20 秒，工作机已热；规范化 + 转台图 25 秒）。入库 `model`，`size` = **[0.310, 0.300, 0.258] 米**（高 0.3 米），60,000 面，原始面数 484,828（和 bench 的 2mini 相同，说明概念图也逐位相同），`source` 带 `prompt` / `model` / `seed` / `target`。
+
+本次用量：mesh 工作机 g7.2xlarge 按需四台，共约 0.52 小时（01:34–01:41 崩溃那一轮、01:46–01:54 诊断、02:06–02:15 加诊断信息的完整一轮、02:26–02:35 修复后的完整一轮 + 端到端），约 $1.31；图像模块 g6e.2xlarge 按需一台约 0.14 小时（端到端用完即停），约 $0.31；构建机 c7i.4xlarge 三次共约 0.52 小时，约 $0.37。合计约 $2.0。所有实例都已终止。
 
 ### 复现
 

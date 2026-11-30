@@ -25,6 +25,17 @@ ARG HY_SHA=f8db63096c8282cb27354314d896feba5ba6ff8a
 RUN git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.git /opt/hunyuan3d \
  && git -C /opt/hunyuan3d checkout $HY_SHA
 
+# diffusers >= 0.38 refuses to run local custom code unless trust_remote_code=True. Paint's
+# multiview model is a custom_pipeline from this checkout (hunyuanpaint/pipeline.py) with a
+# custom unet component (unet/modules.py in the staged weights); both are pinned (HY_SHA and
+# the weights sha in mesh.json), so opt in for that one call only (idempotent), then fail the
+# build if the call is not patched or any other from_pretrained in hy3dgen loads custom code.
+RUN f=/opt/hunyuan3d/hy3dgen/texgen/utils/multiview_utils.py \
+ && { grep -q 'trust_remote_code=True' $f \
+      || sed -i 's/custom_pipeline=custom_pipeline_path, torch_dtype=torch.float16)/custom_pipeline=custom_pipeline_path, torch_dtype=torch.float16, trust_remote_code=True)/' $f; } \
+ && grep -q 'custom_pipeline=custom_pipeline_path, torch_dtype=torch.float16, trust_remote_code=True)' $f \
+ && [ "$(grep -rl 'custom_pipeline=' --include=*.py /opt/hunyuan3d/hy3dgen)" = "$f" ]
+
 # Paint's two native extensions. No GPU on the builder, so the arch list is explicit:
 # 8.9 = L40S, 12.0 = RTX PRO 4500 / 6000 Blackwell. mesh_processor is built in place: the
 # renderer imports it relatively and would otherwise fall back to the slow pure-python copy.

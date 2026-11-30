@@ -101,6 +101,8 @@ def _load(key):
     """Load one pipeline once: a shape model name, 'paint' or 'rembg'."""
     if key in _pipes:
         return _pipes[key], 0.0
+    trim()  # leftovers of earlier jobs, before the load's own peak
+    log("loading", key, host_mem())
     t0 = time.time()
     if key == "rembg":
         p = make_rembg()
@@ -115,8 +117,9 @@ def _load(key):
             repo, subfolder=sub, variant="fp16", use_safetensors=True, device="cuda",
             dtype=torch.float16)
     dt = round(time.time() - t0, 1)
+    trim()
     _pipes[key], _load_s[key] = p, dt
-    log("loaded", key, f"{dt} s")
+    log("loaded", key, f"{dt} s", host_mem())
     return p, dt
 
 
@@ -211,6 +214,32 @@ def _image(raw: bytes, remove_bg: bool):
     return rembg(im.convert("RGB")), round(time.time() - t0, 1)
 
 
+def trim():
+    """Hand freed host memory back to the OS after a load. Models are built in fp32 on the CPU
+    and then moved to the GPU; glibc keeps the freed heap (measured on CPU: 2mini load, del,
+    gc -> RSS stays 5.7 GB with transformers 5 / diffusers 0.38, 3.5 GB with 4.48 / 0.31;
+    malloc_trim -> 0.4 GB). On a 32 GB g7.2xlarge that left ~13 GB free before Paint loads."""
+    import ctypes, gc
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+def host_mem() -> dict:
+    """Host RAM: this process's peak RSS and the machine's MemAvailable (g7.2xlarge has 32 GB,
+    and loading Paint's fp32 .bin weights is the peak)."""
+    import resource
+    avail = 0
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                avail = int(line.split()[1]) * 1024
+    return {"host_peak_rss_gb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1),
+            "host_avail_gb": round(avail / 2**30, 1)}
+
+
 def generate(p: dict) -> dict:
     import torch
     from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
@@ -249,7 +278,7 @@ def generate(p: dict) -> dict:
             "shape_s": shape_s, "post_s": post_s, "paint_s": paint_s, "rembg_s": rembg_s,
             "load_s": load_s, "paint_load_s": paint_load_s, "seed": p["seed"],
             "steps": p["steps"], "octree_resolution": p["octree_resolution"],
-            "guidance": p["guidance"], "glb_bytes": len(glb)}
+            "guidance": p["guidance"], "glb_bytes": len(glb), **host_mem()}
     log("done", meta)
     out = {"glb_b64": base64.b64encode(glb).decode(), "seconds": render_s, "meta": meta}
     if p["return_cutout"]:  # debugging aid: the RGBA image the shape model actually saw
