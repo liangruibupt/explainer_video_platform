@@ -1,0 +1,13 @@
+# Cinematic 3D Website generator: Node tooling, exact versions, installed by infra/site/setup.sh
+# into ~/.cache/explainer-video/site-node. One "name@version" per line, # comments allowed.
+# setup.sh reads every infra/site/packages*.txt, so another part can add its own
+# packages.<part>.txt (for example three for the vendored runtime) without editing this file.
+#
+# Part A (assets): GLB optimiser (infra/site/glb_tool.mjs): read/write, simplify, weld, prune,
+# meshopt compression, texture resize + WebP. KTX2 needs the external toktx binary, which this
+# box does not have; glb_tool falls back to WebP.
+@gltf-transform/core@4.5.1
+@gltf-transform/extensions@4.5.1
+@gltf-transform/functions@4.5.1
+meshoptimizer@1.3.0
+sharp@0.35.6
