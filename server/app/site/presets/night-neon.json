@@ -1,0 +1,156 @@
+{
+ "id": "night-neon",
+ "name": "夜景霓虹",
+ "summary": "深夜蓝黑、品红和青色霓虹勾边、湿润反光地面和轻雾，发光克制在几个节拍点；适合科技、城市、潮流品牌",
+ "best_for": [
+  "brand",
+  "place",
+  "story",
+  "tech"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos + Vincentwei1021/video-shotcraft",
+  "item": "https://x.com/pagustafsson/status/2108936279081566609 ; https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md",
+  "author": "@pagustafsson ; @Vincentwei1021",
+  "license": "MIT (list) / prompt by its author ; Apache-2.0",
+  "derived": "@pagustafsson 实时 WebGL 场景里“发光体 + 烟雾体积感”的夜间氛围；shotcraft R4（全画面级冲击全片 ≤3 处）与 Q4（光效不群发）约束发光的用量；配色与雾参数为我们自定"
+ },
+ "prompt": "Night neon. Deep blue-black space, wet reflective ground, thin haze. Magenta and cyan neon edges and emissive accents; bloom is noticeable but reserved: at most three big glow moments on the whole site, otherwise only small emissive details. Camera moves are smooth dolly and crane moves with occasional low angles; particles or light streaks may drift slowly.",
+ "palette": {
+  "bg": "#05060d",
+  "ink": "#eef1ff",
+  "dim": "#8a8fb3",
+  "accent": "#ff3fb4",
+  "accent2": "#2ee6ff"
+ },
+ "font": {
+  "head": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif",
+  "body": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif"
+ },
+ "type": {
+  "h1": 4.8,
+  "h2": 2.5,
+  "body": 1.05,
+  "label": 0.85
+ },
+ "moods": {
+  "neon": {
+   "light": {
+    "key": {
+     "color": "#b6c2ff",
+     "intensity": 1.2,
+     "dir": [
+      3.0,
+      7.0,
+      2.0
+     ]
+    },
+    "fill": {
+     "color": "#ff3fb4",
+     "intensity": 0.7,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#2ee6ff",
+     "intensity": 2.2,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.08
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.35
+   },
+   "fog": {
+    "color": "#0a0b1c",
+    "near": 8.0,
+    "far": 55.0
+   },
+   "ground": {
+    "roughness": 0.2,
+    "metalness": 0.4,
+    "kind": "plane",
+    "color": "#07080f"
+   },
+   "sky": {
+    "top": "#03040a",
+    "bottom": "#120d2a"
+   }
+  },
+  "pulse": {
+   "light": {
+    "key": {
+     "color": "#ffffff",
+     "intensity": 1.6,
+     "dir": [
+      -3.0,
+      6.0,
+      4.0
+     ]
+    },
+    "fill": {
+     "color": "#2ee6ff",
+     "intensity": 0.8,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ff3fb4",
+     "intensity": 2.6,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.1
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.45
+   },
+   "fog": {
+    "color": "#140a26",
+    "near": 6.0,
+    "far": 45.0
+   },
+   "ground": {
+    "roughness": 0.18,
+    "metalness": 0.4,
+    "kind": "plane",
+    "color": "#0a0814"
+   },
+   "sky": {
+    "top": "#03040a",
+    "bottom": "#1a0f33"
+   }
+  }
+ },
+ "mood_default": "neon",
+ "post": {
+  "bloom": 0.8,
+  "dof": null,
+  "grain": 0.06,
+  "vignette": 0.5
+ },
+ "layout": "left",
+ "hotspot_style": "青色发光小圆点 + 细引线 + 半透明深紫小卡片，标签字距加宽",
+ "notes": "品红 = 重点和主角，青 = 结构、数据和次要元素；大面积发光全站最多 3 处；文字不发光，保持 ink 白色和深色衬底。"
+}

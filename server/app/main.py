@@ -524,7 +524,7 @@ def file(job_id: str, name: str):
 import importlib as _importlib
 import logging as _logging
 
-for _part in ("chat", "assets", "tasks", "settings", "feedback"):  # feedback = phase 5
+for _part in ("chat", "assets", "tasks", "settings", "feedback", "site"):  # feedback = phase 5; site = 3D 网站
     try:
         app.include_router(_importlib.import_module(f"app.{_part}.api").router)
     except ModuleNotFoundError as _e:

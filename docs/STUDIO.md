@@ -98,6 +98,49 @@
 
 `POST /api/jobs` 还接受 `scenes`（固定分镜，跳过写分镜，`[{id, title, narration, ...}]`）和 `previs_plan`（固定规划，只用于 previs3d 且必须同时给 `scenes`；只做静态校验，不做外形重写）。验收用的四冲程示例就是这样提交的。
 
+## 3D 网站（`/site`）
+
+一个主题 + 可选的 3D 模型生成滚动叙事的静态网站。能力、步骤、评估和实测见 [SITE.md](SITE.md)，接口约定见 [SITE_CONTRACT.md](SITE_CONTRACT.md)。导航在「创作」组里，名字是「3D 网站」。
+
+### 页面
+
+- **`/site`（新建）**：主题、brief、网站类型（自动 / showcase / story / place / brand）、节数 4–10（默认 6）、风格预置卡片（「自动」在最前，加 6 个预置）、「样张需人工确认」和「录屏」开关。模型选择：已导入的模型（主角 / 配角、许可证标记），以及三个标签页：Sketchfab 链接（先显示名称、作者、面数和许可证卡片，再导入）、素材库、上传 GLB。下面是最近的网站列表。
+- **`/site/:id`（作品）**：步骤和备注；等待确认时显示样张截图、以前的意见和「通过」/「带意见重做」；完成后是 iframe 预览、评估报告、许可证表（链接到 `credits.html`）、录屏面板（播放和下载）和「部署」按钮。部署前浏览器弹确认框；有资产不允许部署时按钮是灰的并写明原因。
+
+`/site` 新建页：
+
+![/site 新建页](media/site/ui_sites.jpg)
+
+`/site/:id` 作品页（T2「光合作用」，无模型）：
+
+![/site/:id 作品页](media/site/ui_site.jpg)
+
+网站预览走 `GET /sites/{id}/{path}`（只读 `dist/`），前端路由用单数的 `/site`，避免和它冲突。
+
+### 接口（前缀 `/api/sites`）
+
+| 方法和路径 | 作用 |
+|---|---|
+| `POST /api/sites` | 创建：`topic`（2–500 字）、`brief`、`language`（默认 中文）、`site_type`（`auto`/`showcase`/`story`/`place`/`brand`）、`style_preset`（`auto` 或预置 id，未知返回 422）、`assets`（最多 8 个 `{id, role}`，`role` 是 `hero`/`support`，不写时第一个是主角）、`sections`（4–10）、`sample_review`、`record`、`record_seconds`（5–120，默认 30）、`local_only`。选了 `deploy_ok: false` 的模型时自动 `local_only` |
+| `GET /api/sites`、`GET /api/sites/{id}`、`DELETE /api/sites/{id}` | 列表、详情、删除 |
+| `GET /api/sites/presets` | 风格预置：`id`、`name`、`summary`、`best_for`、`palette`、`layout` |
+| `POST /api/sites/{id}/sample-review` | `{"action": "approve" \| "revise", "note": "…"}`（`note` 最多 2000 字）；任务不在「等待确认」时 409 |
+| `GET /api/sites/{id}/files`、`GET /api/sites/{id}/files/{path}` | 列出、读取任务目录里的文件（只读，只限 `research`、`design`、`sections`、`review`、`eval`、`stills` 目录和 `plan.json`、`theme.json`、`pipeline.log`、`record.mp4` 等几个文件），路径校验 |
+| `GET /api/sites/assets`、`GET /api/sites/assets/{aid}`、`GET /api/sites/assets/{aid}/thumb` | 已导入的模型、单个模型（许可证、`deploy_ok`、署名、尺寸、三角形）、缩略图 |
+| `GET /api/sites/assets/library`、`POST /api/sites/assets/library` | 素材库里可用的 GLB；从素材库导入 |
+| `GET /api/sites/assets/sketchfab/info?url=` | 读 Sketchfab 模型信息和许可证判断（`allowed`、`deploy_ok`、`reason`，以及有没有配置 token），不下载 |
+| `POST /api/sites/assets/sketchfab` | `{url, real_size_m?}` 导入；没有 token 时 409 |
+| `POST /api/sites/assets/upload` | multipart GLB + `name`、`license`、`author`、`author_url`、真实尺寸（`axis`、`value`） |
+| `POST /api/sites/{id}/deploy` | `{"confirm": true}` 才部署（否则 400）；许可证、未完成或没有 `dist/` 时 409；正在部署时 409。后台运行，结果写回 `job.json` 的 `deploy` |
+| `POST /api/sites/{id}/record` | `{seconds, to_library}`；网站没完成或正在录屏时 409 |
+| `GET /sites/{id}/{path}` | 静态预览，只读 `dist/` |
+
+Sketchfab token 按顺序读：设置 `sketchfab.token`、环境变量 `SKETCHFAB_TOKEN`、`~/.env`；接口和界面只显示有没有配置。设置页的 Sketchfab 卡片（`GET` / `PUT /api/settings/sketchfab`）显示掩码和来源（设置、环境变量或 `~/.env`），可以粘贴新 token 或清除。
+
+没有许可证的素材库 / 上传 / 图生 3D 模型，模型卡上有「我拥有这个模型的版权（勾选后才能部署）」复选框，调用 `POST /api/sites/assets/{aid}/owner`（`{"confirmed": true|false}`），写进 `asset.json` 的 `owner_confirmed`，`deploy_ok` 跟着变；模型接口返回 `owner_confirmed` 和 `needs_owner`。
+
+模型依赖：每台机器先运行一次 `infra/site/setup.sh`（装到 `~/.cache/explainer-video/site-node`）。数据在 `data/sites/<id>/`，模型在 `data/sites/_assets/`。
+
 ## 反馈与改进（`/feedback`）
 
 设计见 [DESIGN.md](DESIGN.md) 第 8 节，数据格式见 [PHASE5_CONTRACTS.md](PHASE5_CONTRACTS.md)。
@@ -248,6 +291,7 @@ scripts/studio.sh stop
 | `server/app/avatar_api.py`、`avatar_node.py` | 数字人页的接口和生成记录；`tts.polly`、`avatar.infinitetalk` 两个工作流节点 |
 | `server/app/images.py`、`media.py` | 图像页、视频页、音乐页的生成记录 |
 | `server/app/previs/` | 3D 白模预演：`plan.py` 规划、`assets_build.py` 资产构建、`shots.py` 镜头编译和渲染、`job.py` 任务里的 previs 步骤、`js/` Node 命令行（`core/` 表达式和骨架、`asset/`、`shot/`） |
+| `server/app/site/` | 3D 网站：`assets.py` 模型、`plan.py` 规划、`runtime/` + `page.py` 运行时和截图、`design.py` / `workers.py` / `review.py` 设计和 sub-agent、`presets/` 风格预置、`evaluate.py` 评估和许可证页、`pipeline.py` / `api.py` / `deploy.py` / `record.py` |
 | `server/app/workflows/` | 工作流：`nodes.py` 节点库、`validate.py` 校验、`engine.py` 编排器（缓存、审核、重跑）、`agent.py` Agent 生成和改图、`store.py` 保存、`templates/` 模板 |
 | `server/tests/` | 校验和缓存键的单元测试（pytest，不调 GPU） |
 | `web/` | React + Vite 前端 |

@@ -1,0 +1,154 @@
+{
+ "id": "golden-hour",
+ "name": "户外黄昏",
+ "summary": "低角度暖色夕阳、长影子、远处大气雾和渐变天空；镜头在开阔场景里穿行，适合地点漫游和户外叙事",
+ "best_for": [
+  "place",
+  "story",
+  "outdoor",
+  "vehicle"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/mdaman010/status/2108108452774207866",
+  "author": "@mdaman010",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "其 Three.js 微缩世界提示词里“程序化地形 + 昼夜过渡 + 镜头编排”的组合；我们只取黄昏这一段的光色和大气感，色值与雾距为我们自定"
+ },
+ "prompt": "Golden hour outdoors. Low warm sun from the side casting long shadows, cool sky fill, a gradient sky from warm horizon to deep blue, aerial haze that softens the distance. Ground is terrain or a large plane in earthy tones. The camera glides through the open scene at walking or drone height with gentle curves; later sections may drift toward dusk.",
+ "palette": {
+  "bg": "#1d1a22",
+  "ink": "#fbf3e6",
+  "dim": "#c5b49c",
+  "accent": "#ff9a3d",
+  "accent2": "#7fb2d6"
+ },
+ "font": {
+  "head": "\"Noto Serif CJK SC\",\"Songti SC\",\"Noto Sans CJK SC\",serif",
+  "body": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif"
+ },
+ "type": {
+  "h1": 4.4,
+  "h2": 2.4,
+  "body": 1.08,
+  "label": 0.85
+ },
+ "moods": {
+  "sunset": {
+   "light": {
+    "key": {
+     "color": "#ffb45e",
+     "intensity": 3.0,
+     "dir": [
+      -9.0,
+      2.5,
+      3.0
+     ]
+    },
+    "fill": {
+     "color": "#6f8fc4",
+     "intensity": 0.55,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffd7a1",
+     "intensity": 1.0,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.2
+    }
+   },
+   "env": {
+    "kind": "gradient",
+    "intensity": 0.8
+   },
+   "fog": {
+    "color": "#d9a27a",
+    "near": 25.0,
+    "far": 180.0
+   },
+   "ground": {
+    "kind": "terrain",
+    "color": "#5a4a3a",
+    "roughness": 0.95
+   },
+   "sky": {
+    "top": "#2f4e7c",
+    "bottom": "#f2a462"
+   }
+  },
+  "dusk": {
+   "light": {
+    "key": {
+     "color": "#ff7a52",
+     "intensity": 1.6,
+     "dir": [
+      -9.0,
+      1.0,
+      2.0
+     ]
+    },
+    "fill": {
+     "color": "#4d5f9a",
+     "intensity": 0.7,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffb08a",
+     "intensity": 0.8,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.18
+    }
+   },
+   "env": {
+    "kind": "gradient",
+    "intensity": 0.55
+   },
+   "fog": {
+    "color": "#7d6278",
+    "near": 20.0,
+    "far": 150.0
+   },
+   "ground": {
+    "kind": "terrain",
+    "color": "#3f3540",
+    "roughness": 0.95
+   },
+   "sky": {
+    "top": "#1c2648",
+    "bottom": "#c4687a"
+   }
+  }
+ },
+ "mood_default": "sunset",
+ "post": {
+  "bloom": 0.45,
+  "dof": null,
+  "grain": 0.05,
+  "vignette": 0.35
+ },
+ "layout": "left",
+ "hotspot_style": "暖橙色小菱形 + 细引线 + 半透明暖黑小卡片",
+ "notes": "accent（暖橙）= 标注和要点，accent2（天蓝）= 远处、对照；文案栏用半透明深色衬底保证可读；镜头不贴地高速冲刺，曲线平缓。"
+}

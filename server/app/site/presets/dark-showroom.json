@@ -1,0 +1,152 @@
+{
+ "id": "dark-showroom",
+ "name": "暗场展厅",
+ "summary": "近黑展厅、一盏硬主光加冷色轮廓光，主角从暗处被光勾出来；镜头慢绕和推近，部件标注细线小卡片",
+ "best_for": [
+  "showcase",
+  "product",
+  "vehicle",
+  "device"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos + Vincentwei1021/video-shotcraft",
+  "item": "https://x.com/YouWareAI/status/2108825933608300653 ; https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md",
+  "author": "@YouWareAI ; @Vincentwei1021",
+  "license": "MIT (list) / prompt by its author ; Apache-2.0",
+  "derived": "实时 PBR 网页体验 + 大标题两种字重的版式思路（@YouWareAI）；shotcraft Q7 物件特写（侧倾角、可感知高度、环绕、深色反差背景）和 Q4 高光只给主角一次。色值、灯光参数为我们自定"
+ },
+ "prompt": "Dark showroom. Near-black space, a single hard key light from above-front, a cool rim light that draws the silhouette, a soft dark floor that fades into fog. Camera moves are slow orbits and push-ins at a slight downward tilt, never handheld. One accent colour for hotspots and key numbers; highlight a part at most once per section.",
+ "palette": {
+  "bg": "#07080a",
+  "ink": "#f1efe9",
+  "dim": "#8d9097",
+  "accent": "#e9b44c",
+  "accent2": "#6fb7e0"
+ },
+ "font": {
+  "head": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif",
+  "body": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif"
+ },
+ "type": {
+  "h1": 4.6,
+  "h2": 2.4,
+  "body": 1.05,
+  "label": 0.82
+ },
+ "moods": {
+  "spot": {
+   "light": {
+    "key": {
+     "color": "#fff4e2",
+     "intensity": 3.2,
+     "dir": [
+      2.0,
+      8.0,
+      4.0
+     ]
+    },
+    "fill": {
+     "color": "#3a4660",
+     "intensity": 0.25,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#9cc8ff",
+     "intensity": 2.0,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.08
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.45
+   },
+   "fog": {
+    "color": "#07080a",
+    "near": 10.0,
+    "far": 45.0
+   },
+   "ground": {
+    "roughness": 0.35,
+    "metalness": 0.4,
+    "kind": "plane",
+    "color": "#0d0e11"
+   },
+   "sky": "#07080a"
+  },
+  "reveal": {
+   "light": {
+    "key": {
+     "color": "#ffffff",
+     "intensity": 2.4,
+     "dir": [
+      -4.0,
+      6.0,
+      5.0
+     ]
+    },
+    "fill": {
+     "color": "#55617a",
+     "intensity": 0.5,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#e9b44c",
+     "intensity": 1.4,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.15
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.7
+   },
+   "fog": {
+    "color": "#0a0b0e",
+    "near": 14.0,
+    "far": 60.0
+   },
+   "ground": {
+    "kind": "plane",
+    "color": "#101114",
+    "roughness": 0.6
+   },
+   "sky": {
+    "top": "#07080a",
+    "bottom": "#14161b"
+   }
+  }
+ },
+ "mood_default": "spot",
+ "post": {
+  "bloom": 0.35,
+  "dof": null,
+  "grain": 0.04,
+  "vignette": 0.45
+ },
+ "layout": "left",
+ "hotspot_style": "小琥珀色实心点 + 1px 细引线 + 半透明深色小卡片（标签大写字距、说明 dim 色）",
+ "notes": "accent（琥珀）只用于标注点和关键数字，accent2（冷蓝）只做轮廓光和次要对比；主角始终在画面非文案一侧的三分线上；每节最多一次部件高亮。"
+}

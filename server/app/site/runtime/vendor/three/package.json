@@ -1,0 +1,7 @@
+{
+ "name": "three",
+ "version": "0.178.0",
+ "license": "MIT",
+ "homepage": "https://threejs.org/",
+ "type": "module"
+}

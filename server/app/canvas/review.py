@@ -160,10 +160,16 @@ def build_prompt(ctx: "WorkContext", groups: list[list[int]], stills: list[dict]
     return "\n".join(lines)
 
 
-def parse_review(text: str, scene_ids: list[str]) -> tuple[dict | None, str]:
+def parse_review(text: str, scene_ids: list[str], *, kinds: tuple | None = None,
+                 aliases: dict | None = None, id_keys: tuple = ("scene",),
+                 out_key: str = "scene") -> tuple[dict | None, str]:
     """Robustly parse the vision answer: strips fences/prose, accepts a bare issues array,
     maps label-style scene names ('id@0.50') back to ids, coerces kinds and severities,
-    drops issues on unknown scenes. Returns (obj, '') or (None, error)."""
+    drops issues on unknown scenes. Returns (obj, '') or (None, error).
+    kinds / aliases / id_keys / out_key let other reviewers (app.site.review) reuse it with
+    their own issue kinds and unit key; the defaults are the Canvas ones."""
+    kinds = KINDS if kinds is None else tuple(kinds)
+    aliases = ALIASES if aliases is None else aliases
     t = (text or "").strip()
     t = re.sub(r"^```[a-zA-Z]*\s*\n?", "", t)
     t = re.sub(r"\n?```\s*$", "", t)
@@ -186,16 +192,16 @@ def parse_review(text: str, scene_ids: list[str]) -> tuple[dict | None, str]:
     for it in obj.get("issues") or []:
         if not isinstance(it, dict):
             continue
-        sid = str(it.get("scene") or "").strip()
+        sid = str(next((it[k] for k in id_keys if it.get(k)), "") or "").strip()
         if sid not in ids:
             sid = sid.split("@")[0].strip()
         if sid not in ids:
             continue
         kind = re.sub(r"[\s-]+", "_", str(it.get("kind") or "").strip().lower())
-        kind = kind if kind in KINDS else ALIASES.get(kind, "wrong_content")
+        kind = kind if kind in kinds else aliases.get(kind, "wrong_content")
         sev = str(it.get("severity") or "").strip().lower()
         sev = sev if sev in ("error", "warn") else ("warn" if sev.startswith(("warn", "minor", "info")) else "error")
-        out.append({"scene": sid, "severity": sev, "kind": kind,
+        out.append({out_key: sid, "severity": sev, "kind": kind,
                     "detail": str(it.get("detail") or "")[:600],
                     "fix": str(it.get("fix") or "")[:600]})
     return {"issues": out, "summary": str(obj.get("summary") or "")[:800]}, ""

@@ -1,0 +1,148 @@
+{
+ "id": "blueprint",
+ "name": "工程蓝图",
+ "summary": "蓝图蓝底 + 白色网格地面，模型可叠线框，黄色尺寸线和数字、青色只标流向；平光、正交感机位，适合结构、原理和参数",
+ "best_for": [
+  "showcase",
+  "story",
+  "engineering",
+  "specs"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/heyiamnick/status/2109174851412119558 ; https://x.com/alexalbert__/status/2102466523164274839",
+  "author": "@heyiamnick ; @alexalbert__",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "“蓝图”笔法（同色网格每五格加重、白色线框、隐藏线虚线）取自 @heyiamnick；“每个物体都能追溯到数据、用可复用的程序生成器搭场景”的思路取自 @alexalbert__ 的 3D 场景提示词；转成 3D 网格地面与线框材质，色值为我们自定"
+ },
+ "prompt": "Engineering blueprint in 3D. Blueprint-blue void, a white grid floor (every fifth line stronger), flat even light with no drama. Models may be shown with a white wireframe overlay or as clean solids with white edges. Yellow is only for dimension lines and numbers, cyan only for flows and arrows. Cameras prefer near-orthographic framings (long lens, low fov) and clean side or top views; moves are linear and calm.",
+ "palette": {
+  "bg": "#173492",
+  "ink": "#f4f7ff",
+  "dim": "#a9b9ec",
+  "accent": "#ffd34d",
+  "accent2": "#45f0dd"
+ },
+ "font": {
+  "head": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif",
+  "body": "\"Noto Sans Mono CJK SC\",\"Noto Sans CJK SC\",monospace"
+ },
+ "type": {
+  "h1": 3.8,
+  "h2": 2.1,
+  "body": 1.0,
+  "label": 0.82
+ },
+ "moods": {
+  "drafting": {
+   "light": {
+    "key": {
+     "color": "#ffffff",
+     "intensity": 1.4,
+     "dir": [
+      2.0,
+      9.0,
+      3.0
+     ]
+    },
+    "fill": {
+     "color": "#cdd8ff",
+     "intensity": 1.0,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffffff",
+     "intensity": 0.4,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.7
+    }
+   },
+   "env": {
+    "kind": "none",
+    "intensity": 0
+   },
+   "fog": {
+    "color": "#173492",
+    "near": 30.0,
+    "far": 120.0
+   },
+   "ground": {
+    "kind": "grid",
+    "color": "#ffffff",
+    "roughness": 1
+   },
+   "sky": "#173492"
+  },
+  "section": {
+   "light": {
+    "key": {
+     "color": "#ffffff",
+     "intensity": 1.8,
+     "dir": [
+      6.0,
+      6.0,
+      2.0
+     ]
+    },
+    "fill": {
+     "color": "#cdd8ff",
+     "intensity": 0.8,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#45f0dd",
+     "intensity": 0.6,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.6
+    }
+   },
+   "env": {
+    "kind": "none",
+    "intensity": 0
+   },
+   "fog": {
+    "color": "#12297a",
+    "near": 25.0,
+    "far": 100.0
+   },
+   "ground": {
+    "kind": "grid",
+    "color": "#dfe6ff",
+    "roughness": 1
+   },
+   "sky": "#12297a"
+  }
+ },
+ "mood_default": "drafting",
+ "post": {
+  "bloom": 0,
+  "dof": null,
+  "grain": 0.03,
+  "vignette": 0.15
+ },
+ "layout": "left",
+ "hotspot_style": "白色十字准星 + 黄色尺寸式引线 + 等宽字小标签（无底色）",
+ "notes": "黄 = 尺寸、数值和注释，青 = 流向、能量或数据；不用阴影和发光；数字一律带单位和出处。"
+}

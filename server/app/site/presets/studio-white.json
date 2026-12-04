@@ -1,0 +1,143 @@
+{
+ "id": "studio-white",
+ "name": "白色影棚",
+ "summary": "无缝白色影棚、大面积柔光、浅灰接地阴影；正视为主的稳定机位，信息清楚，适合产品细节和参数",
+ "best_for": [
+  "showcase",
+  "product",
+  "brand",
+  "specs"
+ ],
+ "source": {
+  "repo": "Vincentwei1021/video-shotcraft",
+  "item": "https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md",
+  "author": "@Vincentwei1021",
+  "license": "Apache-2.0",
+  "derived": "审美准则 Q3（镜头要稳、不加手持抖动）、Q6（信息密集镜头正视）、R1（关键信息落定后留出停顿）、Q11（要读的字有最低字高）；白棚色值与布光参数为我们自定"
+ },
+ "prompt": "Seamless white studio. Large soft key and fill lights, almost no fog, a pale floor that curves into the background, soft contact shadows. Steady camera, mostly frontal or three-quarter views at product height; information-dense sections face the subject squarely. Dark ink type, one saturated accent for hotspots and numbers. Let key information settle and hold before the next move.",
+ "palette": {
+  "bg": "#f3f3f1",
+  "ink": "#16171a",
+  "dim": "#6c6f76",
+  "accent": "#e2462f",
+  "accent2": "#2f6fe2"
+ },
+ "font": {
+  "head": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif",
+  "body": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif"
+ },
+ "type": {
+  "h1": 4.0,
+  "h2": 2.2,
+  "body": 1.05,
+  "label": 0.85
+ },
+ "moods": {
+  "soft": {
+   "light": {
+    "key": {
+     "color": "#ffffff",
+     "intensity": 2.0,
+     "dir": [
+      3.0,
+      7.0,
+      6.0
+     ]
+    },
+    "fill": {
+     "color": "#ffffff",
+     "intensity": 1.1,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffffff",
+     "intensity": 0.6,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.6
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 1.1
+   },
+   "fog": null,
+   "ground": {
+    "kind": "plane",
+    "color": "#ecebe8",
+    "roughness": 0.9
+   },
+   "sky": {
+    "top": "#fbfbfa",
+    "bottom": "#e9e9e6"
+   }
+  },
+  "detail": {
+   "light": {
+    "key": {
+     "color": "#fffaf2",
+     "intensity": 2.6,
+     "dir": [
+      -2.0,
+      6.0,
+      7.0
+     ]
+    },
+    "fill": {
+     "color": "#f2f5ff",
+     "intensity": 0.8,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffffff",
+     "intensity": 1.0,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.45
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 1.0
+   },
+   "fog": null,
+   "ground": {
+    "kind": "plane",
+    "color": "#e8e7e3",
+    "roughness": 0.85
+   },
+   "sky": "#f3f3f1"
+  }
+ },
+ "mood_default": "soft",
+ "post": {
+  "bloom": 0,
+  "dof": null,
+  "grain": 0.0,
+  "vignette": 0.12
+ },
+ "layout": "right",
+ "hotspot_style": "红色细圆环 + 直角引线 + 白底黑字小标签（带细描边）",
+ "notes": "accent（红）= 标注与关键数字，accent2（蓝）= 对比项或尺寸；不用发光；正文 ink 深灰黑，次要说明 dim；画面留白多，一节只讲一个点。"
+}

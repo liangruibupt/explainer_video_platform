@@ -1,0 +1,151 @@
+{
+ "id": "minimal-editorial",
+ "name": "极简杂志",
+ "summary": "米白纸色背景、大号衬线标题配克制的黑体正文、一个结构色；3D 只占画面一侧、慢速、像杂志里的配图；适合叙事、品牌和作品集",
+ "best_for": [
+  "story",
+  "brand",
+  "portfolio",
+  "culture"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos + Vincentwei1021/video-shotcraft",
+  "item": "https://x.com/Gdgtify/status/2103458245213929495 ; https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md",
+  "author": "@Gdgtify ; @Vincentwei1021",
+  "license": "MIT (list) / prompt by its author ; Apache-2.0",
+  "derived": "“高反差衬线标题 + 粗黑体承重词 + 克制小字”的编辑排版思路（@Gdgtify）；shotcraft Q11（要读的字有最低字高）和 R3（节奏宁慢勿快）；3D 部分的纸色布光为我们自定"
+ },
+ "prompt": "Minimal editorial. Warm paper-white page, large high-contrast serif headings, restrained sans body text, generous margins. The 3D scene is calm and matte like a printed illustration: soft daylight, very light fog matching the paper colour, no glow. One structural accent colour for rules, numbers and hotspots. The camera moves slowly; each section holds one idea.",
+ "palette": {
+  "bg": "#f4ecdf",
+  "ink": "#1b1a17",
+  "dim": "#7a7264",
+  "accent": "#c2452d",
+  "accent2": "#2d5c56"
+ },
+ "font": {
+  "head": "\"Noto Serif CJK SC\",\"Songti SC\",\"Source Han Serif SC\",serif",
+  "body": "\"Noto Sans CJK SC\",\"PingFang SC\",system-ui,sans-serif"
+ },
+ "type": {
+  "h1": 5.0,
+  "h2": 2.6,
+  "body": 1.1,
+  "label": 0.82
+ },
+ "moods": {
+  "paper": {
+   "light": {
+    "key": {
+     "color": "#fff6e8",
+     "intensity": 1.8,
+     "dir": [
+      4.0,
+      8.0,
+      6.0
+     ]
+    },
+    "fill": {
+     "color": "#f4ecdf",
+     "intensity": 1.0,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffffff",
+     "intensity": 0.3,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.55
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.9
+   },
+   "fog": {
+    "color": "#f4ecdf",
+    "near": 18.0,
+    "far": 80.0
+   },
+   "ground": {
+    "kind": "plane",
+    "color": "#ece2d2",
+    "roughness": 1
+   },
+   "sky": "#f4ecdf"
+  },
+  "ink": {
+   "light": {
+    "key": {
+     "color": "#fff1dc",
+     "intensity": 2.2,
+     "dir": [
+      -5.0,
+      7.0,
+      4.0
+     ]
+    },
+    "fill": {
+     "color": "#e9dfcf",
+     "intensity": 0.7,
+     "dir": [
+      -0.8,
+      0.4,
+      0.35
+     ]
+    },
+    "rim": {
+     "color": "#ffffff",
+     "intensity": 0.5,
+     "dir": [
+      -0.3,
+      0.6,
+      -0.9
+     ]
+    },
+    "ambient": {
+     "color": "#ffffff",
+     "intensity": 0.45
+    }
+   },
+   "env": {
+    "kind": "room",
+    "intensity": 0.8
+   },
+   "fog": {
+    "color": "#efe5d5",
+    "near": 15.0,
+    "far": 70.0
+   },
+   "ground": {
+    "kind": "plane",
+    "color": "#e6dac7",
+    "roughness": 1
+   },
+   "sky": {
+    "top": "#f4ecdf",
+    "bottom": "#e7dccb"
+   }
+  }
+ },
+ "mood_default": "paper",
+ "post": {
+  "bloom": 0,
+  "dof": null,
+  "grain": 0.05,
+  "vignette": 0.1
+ },
+ "layout": "left",
+ "hotspot_style": "朱红小圆点 + 细黑引线 + 无底色衬线小字标签",
+ "notes": "accent（朱红）= 编号、规则线和标注，accent2（墨绿）= 次要对照；不用发光和饱和色块；标题衬线、正文黑体；主体放在画面右侧三分之二区域。"
+}
