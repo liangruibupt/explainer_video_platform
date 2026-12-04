@@ -305,6 +305,20 @@ def test_revise_on_fresh_worker_starts_from_code_on_disk(tmp_path, monkeypatch, 
     assert w2.revise([{"scene": "b", "detail": "x"}]) == {"b": GOOD2}
 
 
+def test_cut_off_turn_is_survived_with_a_nudge(tmp_path, monkeypatch, fake_render):
+    """A reply that hits max_tokens is lost; the worker asks for smaller turns and goes on
+    (it used to end the whole worker with every scene as a fallback)."""
+    s = Script([llm.CutOff("model output was cut off at 32000 tokens"),
+                [use("submit", scene_id="a", code=GOOD)]])
+    monkeypatch.setattr(llm, "converse_tools", s)
+    w = SceneWorker(make_ctx(tmp_path), 0, [0], "")
+    assert w.run() == {"a": GOOD}
+    assert w.status == "done" and w.cutoffs == 1 and w.turns == 2
+    nudge = s.calls[1]["messages"][-1]["content"][-1]["text"]
+    assert nudge == workers.CUT_NUDGE and len(s.calls[1]["messages"]) == 1
+    assert json.loads((tmp_path / "agents" / "g0.json").read_text())["cutoffs"] == 1
+
+
 def test_system_prompt_quotes_kit_api_and_page_uses_design(tmp_path):
     """The worker prompt lists the real kit API (style.json kit_api, else design.REQUIRED_API)
     and ctx.page() builds pages with the style + kit that make_design put on the context."""

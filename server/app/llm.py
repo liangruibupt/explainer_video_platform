@@ -124,7 +124,9 @@ def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 1
         r = call(False)
     stop = r.get("stopReason")
     if stop == "max_tokens":
-        raise ValueError(f"model output was cut off at {max_tokens} tokens")
+        err = CutOff(f"model output was cut off at {max_tokens} tokens")
+        err.usage = r.get("usage") or {}
+        raise err
     return {"message": r["output"]["message"], "stopReason": stop, "usage": r.get("usage") or {}}
 
 

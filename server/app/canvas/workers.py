@@ -25,6 +25,10 @@ REVISE_TURNS = 6      # model turns per revise()
 RENDERS_PER_SCENE = 4  # render_stills calls per scene per run() / revise()
 MAX_AT = 6            # stills per render_stills call
 KEEP_IMAGE_RESULTS = 2  # older render results lose their images (keeps the context small)
+TURN_TOKENS = 32000   # max_tokens of one model turn (several scenes' code fit)
+CUT_NUDGE = ("你上一条回复超过了输出长度上限，整条丢失了（没有任何工具调用被执行）。"
+             "请每一轮只给 1 个分镜写代码（一次 render_stills），每个 draw() 控制在 180 行以内，"
+             "用 kit 帮手函数代替重复的绘制代码。")
 DEFAULT_AT = [0.1, 0.35, 0.6, 0.95]
 SUBMIT_CHECK_AT = [0.02, 0.25, 0.5, 0.75, 0.98]
 
@@ -163,9 +167,12 @@ Hard requirements:
 - submit {scene_id, code?}: final answer for a scene. Accepted only when the code passes the
   check and renders without draw() errors. Omit code to submit exactly the code of your last
   render_stills call for that scene (saves output).
-Work on all your scenes at once: you may call several tools in one turn (e.g. render every
-scene in the same turn). Typical path per scene: write -> render_stills -> fix -> render_stills
--> submit. You have a limited number of turns; submit every scene before they run out.
+You may call several tools in one turn, but one reply holds at most about 25000 tokens: send
+the full code of at most TWO scenes per turn (each draw() under about 180 lines; use the kit
+instead of repeating drawing code). A reply that runs past the limit is lost entirely.
+Typical path per scene: write -> render_stills -> fix -> render_stills -> submit (submit
+without code reuses your last render). You have a limited number of turns; submit every
+scene before they run out.
 Reply in tool calls; keep any text short.
 
 ## style.json
@@ -234,6 +241,7 @@ class SceneWorker:
         self.turns = 0
         self.rounds = 0
         self.tool_calls = 0
+        self.cutoffs = 0      # model turns lost to max_tokens
         self.status = "new"
         self.error = None
         self.usage = {"inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0,
@@ -482,7 +490,19 @@ class SceneWorker:
             if left == 2:
                 self._say(f"只剩 2 轮。请尽快 submit：{[s for s in self._pending if s not in self.submitted]}")
             self._prune_images()
-            r = llm.converse_tools(self.system, self.messages, tools)
+            try:
+                r = llm.converse_tools(self.system, self.messages, tools, max_tokens=TURN_TOKENS)
+            except ValueError as e:  # reply cut off at max_tokens: lost, ask for smaller turns
+                if "cut off" not in str(e):
+                    raise
+                used += 1
+                self.turns += 1
+                for k in self.usage:
+                    self.usage[k] += int((getattr(e, "usage", None) or {}).get(k) or 0)
+                self.cutoffs += 1
+                self.note(f"reply cut off at {TURN_TOKENS} tokens")
+                self._say(CUT_NUDGE)
+                continue
             used += 1
             self.turns += 1
             for k in self.usage:
@@ -536,6 +556,7 @@ class SceneWorker:
         ad.mkdir(parents=True, exist_ok=True)
         rep = {"group": self.ids, "turns": self.turns, "rounds": self.rounds,
                "status": self.status, "error": self.error, "tool_calls": self.tool_calls,
+               "cutoffs": self.cutoffs,
                "seconds": round(self.seconds, 1), "usage": self.usage,
                "scenes": {s: {"status": self.scene_status[s], "fallback": not self.codes.get(s),
                               "problems": self.problems.get(s, [])[:8]} for s in self.ids},
