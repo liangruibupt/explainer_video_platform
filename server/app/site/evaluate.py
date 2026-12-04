@@ -535,9 +535,9 @@ def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict],
     those rects: on screen, card not cut by the viewport, not over the copy text. A plan hotspot
     no still shows is projected with the measured camera (window.__cameraState) of the still of
     its section nearest to hotspot.at, against the measured copy rect; without that, with the
-    plan camera keys at hotspot.at against the theme's copy box (the original projection)."""
+    plan camera keys at hotspot.at (the original projection) against the measured copy text rect
+    of the nearest still, or the theme's copy box without measurements."""
     from . import plan as P
-    box = copy_box(theme)
     edge = (1 - NDC_EDGE) / 2
     bad, n = [], 0
     meas = _measured_by_section(stills)
@@ -579,7 +579,7 @@ def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict],
                 pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
                 sp = project_measured(st["camera"], pt)
                 if sp is not None or "viewMatrix" in st["camera"]:
-                    cb = _rect_frac(_copy_rect(st), st.get("viewport") or {}) or box
+                    cb = _rect_frac(_copy_rect(st), st.get("viewport") or {}) or copy_box(theme)
                     where = f"实测相机 p={st.get('p')}"
                     if sp is None:
                         bad.append((s["id"], f"{tag}：在相机后面（{where}）"))
@@ -594,6 +594,13 @@ def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict],
             if not keys or part is None or part.get("center_m") is None:
                 bad.append((s["id"], f"{tag}：找不到部件或相机"))
                 continue
+            # the measured copy text rect (nearest still) beats the theme's whole-column box
+            rects = [(st, _rect_frac(_copy_rect(st), st.get("viewport") or {})) for st in sm]
+            rects = [(st, r) for st, r in rects if r]
+            if rects:
+                box = min(rects, key=lambda x: abs(float(x[0].get("p") or 0) - at))[1]
+            else:
+                box = copy_box(theme)
             pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
             sp = project(camera_at(keys, at), pt)
             if sp is None:

@@ -443,6 +443,17 @@ def test_render_stills_real(tmp_path):
     # the procedural section draws far more than the model section
     assert rows[3]["info"]["triangles"] > rows[1]["info"]["triangles"]
     assert "bloom" in rows[3]["info"]["post"]
+    # measurements for the evaluation: camera state (null without window.__cameraState),
+    # visible hotspot rects and the copy column rect, in CSS px of the 800x450 viewport
+    for row in rows:
+        assert "camera" in row and isinstance(row["hotspots"], list)
+        assert row["viewport"] == {"w": 800, "h": 450}
+        panel = row["copy"]["panel"]
+        assert panel and 0 <= panel["x0"] < panel["x1"] <= 800
+        for hs in row["hotspots"]:
+            assert hs["opacity"] > 0.01 and hs["dot"]["x1"] > hs["dot"]["x0"]
+        if row["camera"] is not None:
+            assert len(row["camera"]["viewMatrix"]) == 16 and len(row["camera"]["projMatrix"]) == 16
 
 
 def _diff(a: Path, b: Path) -> float:
