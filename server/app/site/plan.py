@@ -49,6 +49,8 @@ MAX_HOTSPOTS, MAX_SPECS, MAX_KEYS = 6, 8, 6
 CLIP_MARGIN = 0.3          # metres around every model box the camera must stay out of
 FOV_MIN, FOV_MAX = 12, 75
 PATH_SAMPLES = 24          # samples per camera segment for the clip check
+MOTION_KINDS = ("drive", "fly", "aim", "idle")   # section.motion.kind (kit drive / fly / aim / ambient)
+MOTION_MARGIN = 0.5        # metres a moving model keeps from the other models' boxes
 MAX_PARTS_IN_PROMPT = 30
 
 APPROX = ("约", "大约", "近", "超过", "逾", "左右", "余", "~", "≈", "about", "approx",
@@ -114,6 +116,9 @@ Return ONLY a JSON object (no prose, no code fences):
                   "label": "≤{label_max} chars", "text": "≤{hotspot_max} chars", "at": 0.4}}],
     "specs": [{{"k": "≤{spec_k} chars", "v": "≤{spec_v} chars", "fact": "f3"}}],
     "mood": "<short lowercase mood name, e.g. dawn, studio, night, cold, warm>",
+    "motion": {{"asset": "<asset id of this section that moves>", "kind": "drive|fly|aim|idle",
+               "path": [{{"p": 0.0, "pos": [x, y, z], "yaw": <deg>}}, {{"p": 1.0, "pos": [x, y, z], "yaw": <deg>}}],
+               "yaw": <deg, aim only>, "pitch": <deg, aim only>}},
     "notes": "≤120 chars: what this shot shows and how it moves, for the section author"}}]}}
 
 Rules:
@@ -137,6 +142,15 @@ Rules:
   "fact"), or marked approximate with 约 / about. No unsupported numbers. No made-up facts.
 - "facts" lists only ids from the research below. "assets" lists only the given asset ids
   ([] = procedural scene only).
+- Motion: the models move, not only the camera. Every section that shows a model of a
+  vehicle, machine, creature or other object gives it a "motion": "drive" (moves on the ground
+  along path, y = 0), "fly" (moves through the air along path, y > 0), "aim" (stays in place
+  and turns its movable head / upper part to yaw, pitch), or "idle" (in place: spinning parts,
+  small idle moves). Path: 2-{max_keys} points, p from 0 to 1 increasing, pos in scene metres,
+  yaw in degrees (0 = facing +z; omitted = facing the direction of travel). The path stays
+  inside the scene (|x|,|z| ≤ scale_m, 0 ≤ y ≤ scale_m) and keeps the moving model's box at
+  least {motion_margin} m from every other model's box. Camera keys follow the moving model (aim
+  the targets at where it is at that p) and stay outside the box it sweeps.
 - Moods: reuse a small set (2-4 names) across the page; the design step turns each name into
   lights, fog and sky.{mood_rule}
 - Write title, subtitle, heading, body, labels, texts and spec cells in {language}. Count
@@ -301,6 +315,83 @@ def camera_samples(keys: list[dict], n: int = PATH_SAMPLES):
 
 # ----------------------------------------------------------------- validate
 
+def motion_problems(w: str, m, sassets: list, by_id: dict, plan: dict, assets: list[dict],
+                    scale: float | None) -> list[str]:
+    """Problems with an optional section.motion = {asset, kind, path: [{p, pos, yaw?}], yaw?,
+    pitch?}: references, path shape, scene bounds, and the moving model's box keeping
+    MOTION_MARGIN from the section's other models at every sampled path point (straight
+    segments between the points, like the camera check)."""
+    if m is None:
+        return []
+    if not isinstance(m, dict):
+        return [f"{w}: motion 必须是对象"]
+    probs = []
+    aid = m.get("asset")
+    if aid not in by_id:
+        probs.append(f"{w}: motion.asset {aid!r} 不存在")
+    elif aid not in sassets:
+        probs.append(f"{w}: motion.asset {aid!r} 不在本节的 assets 里")
+    kind = m.get("kind")
+    if kind not in MOTION_KINDS:
+        probs.append(f"{w}: motion.kind {kind!r} 不在 {MOTION_KINDS} 中")
+    for f in ("yaw", "pitch"):
+        if m.get(f) is not None and _num(m.get(f)) is None:
+            probs.append(f"{w}: motion.{f} 必须是数字（度）")
+    path = m.get("path")
+    if path is None:
+        if kind in ("drive", "fly"):
+            probs.append(f"{w}: motion.kind={kind} 需要 path")
+        return probs
+    if not isinstance(path, list) or len(path) < 2:
+        return probs + [f"{w}: motion.path 至少要 2 个点"]
+    if len(path) > MAX_KEYS:
+        probs.append(f"{w}: motion.path 超过 {MAX_KEYS} 个点")
+    good = []
+    for j, k in enumerate(path):
+        kp = _num(k.get("p")) if isinstance(k, dict) else None
+        pos = _vec(k.get("pos")) if isinstance(k, dict) else None
+        if kp is None or not 0 <= kp <= 1:
+            probs.append(f"{w}: motion.path[{j}].p 必须在 0..1")
+        if pos is None:
+            probs.append(f"{w}: motion.path[{j}].pos 不是三维坐标")
+        if isinstance(k, dict) and k.get("yaw") is not None and _num(k.get("yaw")) is None:
+            probs.append(f"{w}: motion.path[{j}].yaw 必须是数字（度）")
+        if kp is not None and pos is not None:
+            good.append({"p": kp, "pos": pos})
+    ps = [k["p"] for k in good]
+    if good and len(good) == len(path):
+        if ps != sorted(ps) or len(set(ps)) != len(ps):
+            probs.append(f"{w}: motion.path 的 p 必须递增")
+        if ps[0] != 0 or ps[-1] != 1:
+            probs.append(f"{w}: motion.path 第一个 p 必须是 0，最后一个是 1")
+    if kind == "fly" and any(k["pos"][1] <= 0 for k in good[1:-1]):
+        probs.append(f"{w}: motion.kind=fly 的路径中段 y 必须大于 0")
+    good.sort(key=lambda k: k["p"])
+    box = _bbox(by_id[aid]) if aid in by_id else None
+    k_sc = (placements(plan).get(aid) or {}).get("scale") or 1.0
+    # the mover's footprint at any yaw: a square of its larger horizontal half-extent
+    half = max(box[1][0] - box[0][0], box[1][2] - box[0][2]) * k_sc / 2 if box else 0.0
+    height = (box[1][1] - box[0][1]) * k_sc if box else 0.0
+    others = {o: b for o, b in scene_boxes(plan, assets, used=set(sassets)).items() if o != aid}
+    out_of_scene, hit = False, set()
+    for kp, pos in camera_samples(good):
+        if scale is not None and not out_of_scene and (
+                abs(pos[0]) + half > scale or abs(pos[2]) + half > scale
+                or pos[1] < -0.5 or pos[1] + height > scale):
+            out_of_scene = True
+            probs.append(f"{w}: motion.path 在 p={kp:.2f} 超出场景范围（scale_m={scale}），"
+                         f"位置 {[round(x, 2) for x in pos]}")
+        lo = [pos[0] - half, pos[1], pos[2] - half]
+        hi = [pos[0] + half, pos[1] + height, pos[2] + half]
+        for o, b in others.items():
+            if o not in hit and all(lo[i] < b[1][i] + MOTION_MARGIN and b[0][i] - MOTION_MARGIN < hi[i]
+                                    for i in range(3)):
+                hit.add(o)
+                probs.append(f"{w}: motion.path 在 p={kp:.2f} 让 {aid} 撞进模型 {o}"
+                             f"（含 {MOTION_MARGIN} m 余量），位置 {[round(x, 2) for x in pos]}")
+    return probs
+
+
 def validate_plan(plan: dict, assets: list[dict], *, facts: dict | None = None,
                   moods: list[str] | None = None) -> list[str]:
     """Problems with a SitePlan (Chinese, one line each); [] = OK.
@@ -440,6 +531,8 @@ def validate_plan(plan: dict, assets: list[dict], *, facts: dict | None = None,
                     probs.append(f"{w}: 相机在 p={kp:.2f} 进入模型 {aid} 的包围盒"
                                  f"（含 {CLIP_MARGIN} m 余量），位置 {[round(x, 2) for x in pos]}")
 
+        probs += motion_problems(w, s.get("motion"), sassets, by_id, plan, assets, scale)
+
         # Hotspots.
         hs = s.get("hotspots") if isinstance(s.get("hotspots"), list) else []
         if len(hs) > MAX_HOTSPOTS:
@@ -505,6 +598,34 @@ def _slug(s, i: int) -> str:
 def _cut(s, n: int) -> str:
     s = re.sub(r"\s+", " ", str(s or "")).strip()
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _norm_motion(m, sassets: list) -> dict | None:
+    """Clean section.motion; None when it is unusable (asset not in the section, unknown kind)."""
+    if not isinstance(m, dict) or m.get("asset") not in sassets:
+        return None
+    kind = str(m.get("kind") or "").strip().lower()
+    if kind not in MOTION_KINDS:
+        return None
+    out = {"asset": m["asset"], "kind": kind}
+    path = []
+    for k in m.get("path") or []:
+        if not isinstance(k, dict):
+            continue
+        pos, p = _vec(k.get("pos")), _num(k.get("p"))
+        if pos is None or p is None:
+            continue
+        row = {"p": round(min(1.0, max(0.0, p)), 3), "pos": [round(x, 3) for x in pos]}
+        if _num(k.get("yaw")) is not None:
+            row["yaw"] = round(_num(k.get("yaw")), 2)
+        path.append(row)
+    path.sort(key=lambda k: k["p"])
+    if path:
+        out["path"] = path
+    for f in ("yaw", "pitch"):
+        if _num(m.get(f)) is not None:
+            out[f] = round(_num(m.get(f)), 2)
+    return out
 
 
 def normalise(raw: dict, assets: list[dict], facts: dict | None, *, site_type: str,
@@ -595,6 +716,9 @@ def normalise(raw: dict, assets: list[dict], facts: dict | None, *, site_type: s
                "body": T(s.get("body"), BODY_MAX), "facts": sf, "assets": sa,
                "camera": {"keys": keys, "ease": ease}, "hotspots": hs, "specs": specs,
                "mood": _slug(s.get("mood"), 0) if s.get("mood") else "default"}
+        mo = _norm_motion(s.get("motion"), sa)
+        if mo:
+            sec["motion"] = mo
         if s.get("notes"):
             sec["notes"] = _cut(s.get("notes"), 200)
         secs.append(sec)
@@ -667,6 +791,10 @@ def _asset_block(assets: list[dict]) -> str:
                 head += f"\n    {p['name']}" + (f" @ {[round(x, 2) for x in c]}" if c else "")
         else:
             head += "\n  parts: none (no hotspots on this model)"
+        mv = [m for m in a.get("movable") or [] if isinstance(m, dict) and m.get("name")
+              and m.get("quality") != "rough"]
+        if mv:
+            head += "\n  movable parts: " + ", ".join(f"{m['name']} ({m.get('kind')})" for m in mv)
         rows.append(head)
     return "\n\nModels (box coordinates are before placement; placement moves them):\n" + "\n".join(rows)
 
@@ -699,7 +827,7 @@ def build_prompt(topic: str, brief: str, assets: list[dict], facts: dict | None,
         lang_code=_lang_code(language), site_type_field=st_field, kinds="|".join(KINDS),
         kinds_list=", ".join(KINDS), heading_max=HEADING_MAX, body_max=BODY_MAX,
         eases="|".join(EASES), label_max=LABEL_MAX, hotspot_max=HOTSPOT_TEXT_MAX,
-        spec_k=SPEC_K_MAX, spec_v=SPEC_V_MAX, max_keys=MAX_KEYS, margin=CLIP_MARGIN,
+        spec_k=SPEC_K_MAX, spec_v=SPEC_V_MAX, max_keys=MAX_KEYS, margin=CLIP_MARGIN, motion_margin=MOTION_MARGIN,
         fov_min=FOV_MIN, fov_max=FOV_MAX, max_hotspots=MAX_HOTSPOTS, mood_rule=mood_rule,
         language=language)
     user = f"Topic: {topic}\nLanguage: {language}\nSections: {sections}"

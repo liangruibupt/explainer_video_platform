@@ -379,3 +379,81 @@ def test_prompts_are_topic_neutral():
     for word in ("tank", "坦克", "ztz", "z-10", "直升机", "photosynth", "光合", "咖啡", "coffee",
                  "military", "装备"):
         assert word not in src, word
+
+
+# ------------------------------------------------------------ section.motion (motion A)
+
+def two_model_plan(motion):
+    p = good_plan()
+    p["scene"]["placements"] = [{"asset": "demo-a", "pos": [0, 0, 0], "rot_y": 0},
+                                {"asset": "demo-b", "pos": [8, 0, 0], "rot_y": 0}]
+    p["sections"][1]["assets"] = ["demo-a", "demo-b"]
+    p["sections"][1]["camera"] = cam((4, 3, 14), (-4, 3, 14))
+    p["sections"][1]["motion"] = motion
+    return p
+
+
+def test_motion_valid_drive_fly_aim():
+    drive = {"asset": "demo-a", "kind": "drive",
+             "path": [{"p": 0, "pos": [-8, 0, -6], "yaw": 90}, {"p": 0.6, "pos": [0, 0, -6]},
+                      {"p": 1, "pos": [4, 0, -6]}]}
+    assert sp.validate_plan(two_model_plan(drive), [ASSET, ASSET_B]) == []
+    fly = {"asset": "demo-a", "kind": "fly", "path": [{"p": 0, "pos": [-10, 6, 0]}, {"p": 1, "pos": [10, 6, 0]}]}
+    assert sp.validate_plan(two_model_plan(fly), [ASSET, ASSET_B]) == []   # passes over demo-b
+    aim = {"asset": "demo-a", "kind": "aim", "yaw": 40, "pitch": -5}
+    assert sp.validate_plan(two_model_plan(aim), [ASSET, ASSET_B]) == []
+
+
+def test_motion_path_into_other_model_and_out_of_scene():
+    hit = {"asset": "demo-a", "kind": "drive", "path": [{"p": 0, "pos": [-6, 0, 0]}, {"p": 1, "pos": [12, 0, 0]}]}
+    probs = sp.validate_plan(two_model_plan(hit), [ASSET, ASSET_B])
+    assert any("撞进模型 demo-b" in x for x in probs), probs
+    near = {"asset": "demo-a", "kind": "drive", "path": [{"p": 0, "pos": [-6, 0, 0]}, {"p": 1, "pos": [5.2, 0, 0]}]}
+    assert any("撞进模型 demo-b" in x for x in sp.validate_plan(two_model_plan(near), [ASSET, ASSET_B]))  # margin
+    out = {"asset": "demo-a", "kind": "drive", "path": [{"p": 0, "pos": [0, 0, -6]}, {"p": 1, "pos": [0, 0, -19.5]}]}
+    assert any("超出场景范围" in x for x in sp.validate_plan(two_model_plan(out), [ASSET, ASSET_B]))
+    high = {"asset": "demo-a", "kind": "fly", "path": [{"p": 0, "pos": [0, 10, -6]}, {"p": 1, "pos": [0, 19, -6]}]}
+    assert any("超出场景范围" in x for x in sp.validate_plan(two_model_plan(high), [ASSET, ASSET_B]))
+
+
+def test_motion_shape_problems():
+    bad = {"asset": "demo-b", "kind": "warp", "yaw": "left",
+           "path": [{"p": 0.2, "pos": [0, 0, -6]}, {"p": 0.1, "pos": [1, 0]}, {"p": 1, "pos": [2, 0, -6], "yaw": "x"}]}
+    p = good_plan()
+    p["sections"][1]["motion"] = bad
+    probs = sp.validate_plan(p, [ASSET, ASSET_B])
+    for want in ("motion.asset 'demo-b' 不在本节的 assets 里", "motion.kind 'warp'", "motion.yaw 必须是数字",
+                 "motion.path[1].pos", "motion.path[2].yaw"):
+        assert any(want in x for x in probs), (want, probs)
+    p["sections"][1]["motion"] = {"asset": "demo-a", "kind": "drive"}
+    assert any("需要 path" in x for x in sp.validate_plan(p, [ASSET]))
+    p["sections"][1]["motion"] = {"asset": "demo-a", "kind": "drive",
+                                  "path": [{"p": 0.2, "pos": [0, 0, -6]}, {"p": 0.1, "pos": [1, 0, -6]}]}
+    probs = sp.validate_plan(p, [ASSET])
+    assert any("p 必须递增" in x for x in probs) and any("第一个 p 必须是 0" in x for x in probs)
+    p["sections"][1]["motion"] = {"asset": "demo-a", "kind": "fly",
+                                  "path": [{"p": 0, "pos": [0, 0, -6]}, {"p": 0.5, "pos": [0, 0, -8]}, {"p": 1, "pos": [0, 5, -6]}]}
+    assert any("y 必须大于 0" in x for x in sp.validate_plan(p, [ASSET]))
+    p["sections"][1]["motion"] = "drive"
+    assert any("motion 必须是对象" in x for x in sp.validate_plan(p, [ASSET]))
+
+
+def test_motion_kept_by_normalise_and_in_prompt(fake_ask):
+    calls, replies = fake_ask
+    raw = good_plan()
+    raw["sections"][0]["motion"] = {"asset": "demo-a", "kind": "Drive", "junk": 1,
+                                    "path": [{"p": 1, "pos": [4, 0, -6]}, {"p": 0, "pos": [-4, 0, -6], "yaw": "90"},
+                                             {"p": 0.5}]}
+    raw["sections"][1]["motion"] = {"asset": "ghost", "kind": "drive"}
+    replies.append(raw)
+    mv_asset = dict(ASSET, movable=[{"name": "turret", "kind": "yaw", "quality": "ok"},
+                                    {"name": "flap", "kind": "pitch", "quality": "rough"}])
+    plan = sp.write_plan("t", "", [mv_asset], FACTS, sections=4, site_type="showcase")
+    m = plan["sections"][0]["motion"]
+    assert m == {"asset": "demo-a", "kind": "drive",
+                 "path": [{"p": 0.0, "pos": [-4.0, 0.0, -6.0], "yaw": 90.0}, {"p": 1.0, "pos": [4.0, 0.0, -6.0]}]}
+    assert "motion" not in plan["sections"][1]
+    assert sp.validate_plan(plan, [mv_asset]) == []
+    sysp, u = calls[0]["system"], calls[0]["user"]
+    assert '"motion"' in sysp and "drive|fly|aim|idle" in sysp and "the models move" in sysp
+    assert "movable parts: turret (yaw)" in u and "flap" not in u

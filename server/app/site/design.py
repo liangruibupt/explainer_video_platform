@@ -395,7 +395,8 @@ def pick_sample(plan: dict) -> str:
 
 SITE_TYPE_NOTES = {
     "showcase": "showcase: one or a few hero models; the camera orbits and pushes in on parts; "
-                "hotspots and spec tables carry the facts; neutral backdrop that flatters materials.",
+                "hotspots and spec tables carry the facts; neutral backdrop that flatters materials; "
+                "the models themselves move (drive / fly / aim / spinning parts), the sample shows how.",
     "story": "story: the scene changes with the chapters; models are props; the copy leads; "
              "procedural elements (particles, diagrams in space, terrain) carry each idea.",
     "place": "place: the camera travels through one large scene; landmarks are revealed in turn; "
@@ -412,7 +413,8 @@ Write:
    column layout, hotspot style, notes). The runtime kit builds lights, environment, fog,
    ground and sky from the mood parameters; nothing about the scene is hard-coded elsewhere.
 2. The SAMPLE section module: the reference every engineer copies for look, camera language,
-   density and how to use the kit.
+   density and how to use the kit. When the sample shows a model, it MUST move that model
+   (kit drive / fly / aim / spinPart or rotorDisc), so every section copies model motion.
 
 """ + W.SECTION_RULES + """
 
@@ -475,7 +477,9 @@ Check every still for CONCRETE, VISIBLE defects:
 - text_over_model: the text column overlaps the subject so either becomes hard to read.
 - clipped / overlap / unreadable: text cut off, text over text, poor contrast or tiny text.
 - empty: an empty or flat frame (plain background, nothing lit) at p >= 0.3.
-- static: settled stills that look identical although the copy or hotspots move on.
+- static: settled stills that look identical although the copy or hotspots move on, or a
+  vehicle / machine / creature model that stays frozen in place across the stills while only
+  the camera moves (it should drive, fly, aim or spin parts).
 - wrong_content: the picture does not show what the brief says; invented numbers; garbled
   characters (tofu boxes).
 - style: an incoherent look (clashing colours, muddy lighting) -- only when clearly visible.
