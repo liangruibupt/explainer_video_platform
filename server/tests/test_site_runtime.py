@@ -757,6 +757,10 @@ export default {
     marker = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.6), new T.MeshStandardMaterial({ color: 0xff8a3d }));
     ctx.group.add(marker);
     ctx.kit.ambient((t) => { ctx.assets.rover.root.rotation.y = t * 1.5; });
+    // the documented kit API: ambient() returns an unregister function (regression: it returned a handle)
+    const un = ctx.kit.ambient(() => {});
+    if (typeof un !== 'function') throw new Error('kit.ambient must return an unregister function');
+    un();
   },
   update(ctx, p) {
     ctx.kit.camPath([{ p: 0, pos: [8, 3, 8], target: [0, 1, 0], fov: 35 },

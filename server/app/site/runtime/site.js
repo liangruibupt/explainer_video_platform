@@ -111,8 +111,15 @@ stage.addAmbient = (owner, fn) => {
   stage.ambientFns.push(h);
   return { remove() { h.on = false; const k = stage.ambientFns.indexOf(h); if (k >= 0) stage.ambientFns.splice(k, 1); } };
 };
+// kit.ambient(fn) returns an unregister FUNCTION (the documented kit API); it also carries .remove()
+// so code written against the handle form keeps working.
 function bindAmbient(kit, owner) {
-  kit.ambient = (fn) => stage.addAmbient(owner, fn);
+  kit.ambient = (fn) => {
+    const h = stage.addAmbient(owner, fn);
+    const un = () => h.remove();
+    un.remove = un;
+    return un;
+  };
 }
 
 // ---------------------------------------------------------------- assets
