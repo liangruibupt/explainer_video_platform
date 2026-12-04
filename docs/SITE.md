@@ -106,7 +106,7 @@ Sketchfab 许可证规则（`check_license`）：
 
 Sketchfab API token 按顺序读：设置 `sketchfab.token` → 环境变量 `SKETCHFAB_TOKEN` → `~/.env`。代码绝不打印、记日志或提交它；导入出错时错误信息里不带 token。
 
-没有许可证的素材库 / 上传 / 图生 3D 资产，在用户确认是自己的素材之前 `deploy_ok` 为 false：模型选择里有「确认我有权使用」复选框，存成 `asset.json` 的 `owner_confirmed`（集成步骤加入）。<!-- TODO(acceptance): 确认 owner_confirmed 的接口字段名和界面文字 -->
+没有许可证的素材库 / 上传 / 图生 3D 资产，在用户确认是自己的素材之前 `deploy_ok` 为 false：模型卡上有「我拥有这个模型的版权（勾选后才能部署）」复选框，调用 `POST /api/sites/assets/{aid}/owner`（`{"confirmed": true|false}`），存成 `asset.json` 的 `owner_confirmed`；模型接口返回 `owner_confirmed` 和 `needs_owner`。
 
 ### 资产记录
 
@@ -129,9 +129,19 @@ Sketchfab API token 按顺序读：设置 `sketchfab.token` → 环境变量 `SK
 
 ### 部件和标注
 
-部件先从节点名和包围盒提取前 30 个（名字、中心、包围盒、尺寸、三角形数），plan 用它们放标注。Sketchfab 导出的节点大多叫 `Object_N`、材质是 UUID，名字没有意义，部件往往是按材质切的大块而不是真实零件。所以集成步骤加了 `assets.label_parts(asset_id)`：用运行时从 4–6 个角度渲染带贴图的静帧，一次 Opus 视觉调用返回有名字的区域 `[{name, center_m, bbox_m}]`，以 `source: "vision"` 合并进 `parts`，plan 用它们放标注。提示词是通用的，不针对任何一类模型。<!-- TODO(acceptance): label_parts 实测：每个模型的角度数、返回的部件名、用时和成本 -->
+部件先从节点名和包围盒提取前 30 个（名字、中心、包围盒、尺寸、三角形数），plan 用它们放标注。Sketchfab 导出的节点大多叫 `Object_N`、材质是 UUID，名字没有意义，部件往往是按材质切的大块而不是真实零件。所以集成步骤加了 `assets.label_parts(asset_id)`：用运行时从 4–6 个角度渲染带贴图的静帧，一次 Opus 视觉调用返回有名字的区域 `[{name, center_m, bbox_m}]`，以 `source: "vision"` 合并进 `parts`，plan 用它们放标注。提示词是通用的，不针对任何一类模型。
 
-缩略图 `thumb.jpg`：资产部分复用 3D 预演的转台渲染，它的加载器不支持 meshopt，所以是不带贴图的白模；集成步骤改成用运行时渲染带贴图的静帧，转台视频变成可选。<!-- TODO(acceptance): 确认 thumb.jpg 已换成带贴图的运行时静帧 -->
+T1 实测（每个模型 6 个角度、一次视觉调用）：
+
+| 资产 | 视觉标注部件数 | 部分部件名 |
+|---|---|---|
+| `chinese-ztz-99a-42manako` | 14 | hull、left-track、right-track、side-skirts、turret、main-gun、commander-sight、smoke-launchers |
+| `chinese-zlt-11-42manako` | 13 | hull、turret、main-gun-barrel、wheel-axle-1-front … wheel-axle-4-rear、roof-machine-gun、smoke-grenade-launchers |
+| `changhe-z-10-42manako` | 14 | main-rotor、fuselage、cockpit-canopy、nose-sensor-turret、nose-gun、stub-wings、weapon-pods、tail-boom |
+
+每个模型单独的用时和成本没有记录；整个资产步骤（导入、优化、尺寸、三次视觉标注）95.4 秒、4 次调用、$0.25。
+
+缩略图 `thumb.jpg`：资产部分复用 3D 预演的转台渲染，它的加载器不支持 meshopt，所以是不带贴图的白模；集成步骤改成用运行时渲染带贴图的静帧（`optimize(..., thumb=True)`，覆盖转台的白模帧；渲染失败时保留原来的缩略图），转台视频变成可选。
 
 ## 规划（plan）
 
@@ -176,7 +186,7 @@ kit（`kit.js` 的 `makeKit(ctx)`，函数清单是 `page.KIT_API`，写进 sub-
 
 代码在 `server/app/site/design.py`、`workers.py`、`review.py`。
 
-- **设计约定** `theme.json`：`palette`（bg、ink、dim、accent、accent2）、`font`、`type`（rem）、`moods`（每个 mood 的 light、env、fog、ground、sky）、`mood_default`、`post`（bloom、dof、grain、vignette）、`layout`（文案栏在 left / right / center）、`hotspot_style`、`notes`。plan 先于 design 运行，所以 plan 起 mood 名，design 给每个名字补上参数。mood 和后期参数的格式以运行时 `kit.js` 为准（集成步骤统一了两边的格式，写进接口约定）。<!-- TODO(acceptance): 统一后的 mood 参数格式链接到 SITE_CONTRACT 对应小节 -->
+- **设计约定** `theme.json`：`palette`（bg、ink、dim、accent、accent2）、`font`、`type`（rem）、`moods`（每个 mood 的 light、env、fog、ground、sky）、`mood_default`、`post`（bloom、dof、grain、vignette）、`layout`（文案栏在 left / right / center）、`hotspot_style`、`notes`。plan 先于 design 运行，所以 plan 起 mood 名，design 给每个名字补上参数。mood 和后期参数的格式以运行时 `kit.js` 为准（集成步骤统一了两边的格式，写进接口约定，见 [SITE_CONTRACT §6.1](SITE_CONTRACT.md#61-mood-和-post-的格式集成时统一以运行时-kitjs-为准)）。
 - **样板节**：在预置（或自动选的预置）上写 `theme.json` 和样板节，截图 5 个 p 值，一次视觉检查，最多 2 轮。
 - **sub-agent**：`SectionWorker` 继承 Canvas 精细模式的 `app.canvas.workers.SceneWorker`（导入，不复制），复用笔记、消息管理、图片裁剪、最佳版本、轮数和报告。提示词写明 `check_section` 的规则（不能用 `window`、`import`，一切经 `ctx`）和 kit 函数清单。
 - **统一检查**：复用 `app.canvas.review` 的分组、总览图和重试，另加上面的 5 种 issue；`perf` 按 40 万三角形 / 每帧 300 draw call 的预算判断，用场景的 `calls`（含阴影），`frame_calls` 单独报告。
@@ -238,7 +248,7 @@ kit（`kit.js` 的 `makeKit(ctx)`，函数清单是 `page.KIT_API`，写进 sub-
 
 `server/app/site/record.py`：Chromium（SwiftShader）里按帧调用 `__seek`，截图经管道交给 FFmpeg，生成 1920×1080、30 fps 的 `record.mp4`；Playwright 直接提供 `dist/`，不开端口、不联网。可以勾选「导入素材库」（`source.type = "site"`），作为讲解视频的素材。
 
-实测：一个 2D canvas 演示页录 6 秒用了 65 秒，约每帧 0.36 秒，所以 30 秒至少 3 分钟；three.js 网站在 SwiftShader 下更慢。<!-- TODO(acceptance): three.js 网站真实录屏的用时（秒数、每帧耗时、MP4 大小） -->
+实测：一个 2D canvas 演示页录 6 秒用了 65 秒，约每帧 0.36 秒，所以 30 秒至少 3 分钟；three.js 网站在 SwiftShader 下更慢：T1（三个模型）录 15 秒（450 帧，1920×1080、30 fps）用了 716 秒，约每帧 1.6 秒，MP4 16.6 MB。6 秒片段：[t1_record_6s.mp4](media/site/t1_record_6s.mp4)。
 
 ## 在工作室里用
 
@@ -274,17 +284,72 @@ T1 三个模型的导入实测（不调 Bedrock，下载 + 优化约 2 分钟）
 
 ### 结果
 
-<!-- TODO(acceptance): 三个用例的结果表：每步和总用时、Bedrock 成本（按用量计量）、选到的预置、退回标题节的节、统一检查 error 前 → 后、评估（必须项 / 建议项）、dist 大小和首屏大小、三角形和 draw call、许可证页 -->
+数据在 [docs/media/site/acceptance.json](media/site/acceptance.json)。三个用例 2026-12-04 并行跑完一次；看图后修了运行时、评估和减面，再用当前代码（`57b7db8`）重新打包、重新评估三个 dist，不重新调用 Bedrock。所以用时和成本是第一次运行的，dist、三角形、draw call 和评估是重新打包后的。
 
-<!-- TODO(acceptance): T1 各节 p=0.5 的总览图（内嵌图片，旁边写模型署名：by 42manako, CC BY 4.0, modified） -->
+| | T1 showcase | T2 story | T3 brand |
+|---|---|---|---|
+| 标题 | 钢铁三层：中国陆军新一代主战装备 | 光合作用：叶片里的太阳能工厂 | 焙光 · 咖啡烘焙工作室 |
+| 节数 | 6 | 6 | 5 |
+| 「自动」选到的预置 | `dark-showroom` 暗场展厅 | `minimal-editorial` 极简杂志 | `night-neon` 夜景霓虹 |
+| 检索 | 26.8 秒 / $0.12 | 14.4 秒 / $0.09 | 20.6 秒 / $0.11 |
+| 规划 | 73.4 秒 / $0.31 | 28.4 秒 / $0.10 | 26.8 秒 / $0.08 |
+| 模型导入与优化 | 95.4 秒 / $0.25 | 不用模型 | 不用模型 |
+| 样张与设计约定 | 304.3 秒 / $0.91 | 226.6 秒 / $0.73 | 209.0 秒 / $0.69 |
+| 并行写节 | 240.2 秒 / $2.11（5 组） | 227.2 秒 / $2.38（3 组） | 210.6 秒 / $1.72（2 组） |
+| 统一检查 | 238.6 秒 / $0.96 | 41.8 秒 / $0.07 | 277.1 秒 / $1.18 |
+| 评估 | 37.9 秒 | 35.7 秒 | 33.2 秒 |
+| 录屏 | 566.7 秒（15 秒视频） | 未选 | 未选 |
+| 总用时（不含录屏） | 1022 秒 | 599 秒 | 773 秒 |
+| Bedrock 成本（按用量计量） | $4.65，36 次调用 | $3.37，20 次 | $3.78，24 次 |
+| 退回标题节的节 | 无 | 无 | 无 |
+| 统一检查 error 前 → 后 | 3 → 2（4 个 warn） | 0 → 0（2 个 warn） | 3 → 1（6 个 warn） |
+| 评估必须项 | 7/7 通过 | 7/7 通过 | 7/7 通过 |
+| 评估建议项 | 5 通过，`vision_hotspot_copy` 未开启 | 3 通过，`camera_clip`、`hotspots_shown` 不适用，`vision_hotspot_copy` 未开启 | 同 T2 |
+| dist / 首屏 | 10.5 MB（43 个文件）/ 9.6 MB | 2.9 MB（40）/ 2.0 MB | 2.9 MB（39）/ 2.0 MB |
+| 每帧最多三角形 | 384,918（compare@0.15） | 173,038（outro@0.15） | 66,204（roast@0.5） |
+| 最多 draw call（场景 pass 含阴影 / 含后期整帧） | 156 / 170 | 16 / 16 | 13 / 27 |
+| 标注 | 18 个都在画面内、不压文案；11 个计划标注都在各自时刻显示 | 17 个都在画面内、不压文案 | 9 个都在画面内、不压文案 |
+| 许可证页 | 有，3 个模型都允许部署 | 有，没有外部模型 | 有，没有外部模型 |
 
-<!-- TODO(acceptance): T2 各节 p=0.5 的总览图（内嵌图片） -->
+第一次运行时统一检查剩下的 error：T1 是 ztl-11 中段镜头过近、车尾被右边缘裁掉，以及 compare 节每帧 572,835 三角形超出 40 万预算（减面修复后重新打包是 384,918）；T3 是 origin 末帧热点卡片被右边缘裁切（重新打包后评估的 `hotspots` 按截图实测 9 个标注都在画面内）。
 
-<!-- TODO(acceptance): T3 各节 p=0.5 的总览图（内嵌图片） -->
+T1 各节 p=0.5：
 
-<!-- TODO(acceptance): T1 录屏（15 秒，或 6 秒片段）链接 -->
+![T1 各节 p=0.5 总览](media/site/acc_t1.jpg)
 
-<!-- TODO(acceptance): 看图后修掉的问题和重跑的结果 -->
+模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
+
+T2 各节 p=0.5：
+
+![T2 各节 p=0.5 总览](media/site/acc_t2.jpg)
+
+T3 各节 p=0.5：
+
+![T3 各节 p=0.5 总览](media/site/acc_t3.jpg)
+
+T1 录屏：15 秒、1920×1080、30 fps，450 帧，录制 716 秒，MP4 16.6 MB（留在作业目录，不提交）。仓库里是 6 秒片段 [t1_record_6s.mp4](media/site/t1_record_6s.mp4) 和抽帧图：
+
+![T1 录屏抽帧](media/site/t1_record_frames.jpg)
+
+#### 看图后修掉的问题
+
+| 问题 | 修复 | 提交 |
+|---|---|---|
+| kit 粒子的 `drift` 写成一个数时得到 NaN 位置，three.js 控制台报错（T3 第一次评估 `js_errors` 不通过） | `drift` 可以是数；sub-agent 能看到控制台错误 | `48decd6` |
+| 程序化地形和地面共面，块状闪烁 | 地形下沉并加 polygonOffset | `48decd6` |
+| T1 对比节每帧约 57 万三角形，超出 40 万预算（第一次评估 `triangles` 不通过） | 配角恢复 3 万面预算；超预算的节不接受 submit；减面在 UV 接缝停住时（ZTL-11 只能到 9.4 万）按图元分配预算、保留接缝，必要时用 meshopt Permissive | `48decd6`、`65c148e`、`fcbcd8b`、`1abe16e`、`0a288fb` |
+| 光滑无限地面把主光、轮廓光反射成一大团，bloom 后压住文案 | 地面粗糙度至少 0.55、金属度最多 0.3 | `9315994` |
+| 标注压住文案栏或出画 | 统一检查把标注投影检查作为 error 交回作者；plan 提示词说明文案栏占屏幕一侧；运行时把标注卡片限制在文案栏外；评估用截图里实测的标注和文案栏矩形 | `65c148e`、`a84148a`、`a00fa51`、`48863a6` |
+| 计划里的标注有的节没有显示 | 运行时在每个计划标注的时刻自己显示它；评估加 `hotspots_shown` | `e4bb38d` |
+| 标题单字成行、字号太小、文案背板太硬、标注卡片太淡 | 平衡标题换行（`fitHeadings`）、字号下限、文案栏柔和渐变背板、标注卡片实底 + 模糊 | `a84148a`、`ec09a69` |
+
+重新打包后的评估：T1 第一次 `triangles` 不通过、`hotspots` 建议项不通过，中间一次只剩 `hotspots`，现在全部通过；T3 第一次 `js_errors` 不通过，现在全部通过；T2 一直通过，现在 `hotspots` 也有了实测结果。T1 资产 web.glb 合计从 227,926 降到 163,238 三角形。
+
+修复前后（T1 parts-99a p=0.3 和 ztl-11 p=0.6，修复后显示计划标注「复合防护」，标注卡片是实底）：
+
+![T1 修复前后](media/site/before_after_t1.jpg)
+
+模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
 
 ## 各部分的实测
 
@@ -299,13 +364,22 @@ T1 三个模型的导入实测（不调 Bedrock，下载 + 优化约 2 分钟）
 
 设计实测里视觉检查的 warning 是对的：标注卡片带了底色（主题要求无底色）、粒子飘过参数表、一个六边形贴近右边缘；结尾节的树没有接地阴影，看起来有点悬空。
 
-## 限制
+## 已知限制
 
 - 单页、4–10 节、纯静态，没有后端交互。
-- 这台机器没有 GPU：截图和录屏都是 SwiftShader 软件渲染，截图约 1–1.4 秒一张，录屏比实时慢很多；在用户的浏览器里是硬件 WebGL，性能数字以评估里的三角形和 draw call 为准。
+- 这台机器没有 GPU：截图和录屏都是 SwiftShader 软件渲染，着色器编译后截图约 1–1.4 秒一张；录屏约每帧 1.6 秒（T1 15 秒录了 716 秒）；在用户的浏览器里是硬件 WebGL，性能数字以评估里的三角形和 draw call 为准。
 - 运行时预加载全部模型，首屏大小 ≈ 所有模型之和，模型多时受 15 MB 首屏预算限制。
 - 贴图只用 WebP（没有 KTX2 编码器）。
 - 部件名来自节点名时没有意义（Sketchfab 常见），标注依赖视觉标注部件；校验器查不出标注挂错部件，靠 sub-agent 自查和统一检查。
 - 景深（BokehPass）要多渲染一遍场景，默认关。
-- 部署只写了代码和 mock 测试，还没有真实部署过；删除网站不删 S3 上的文件；地址要带 `index.html`。
+- 部署只写了代码和 mock 测试，验收没有创建任何真实 AWS 资源；删除网站不删 S3 上的文件；地址要带 `index.html`。
 - `build_page` 用硬链接把模型放进 `dist/`；重建 `web.glb` 时要写新文件再改名，不能原地改写，否则已有的 `dist/` 跟着变。
+- 统一检查还不会把评估的 `hotspots_shown` 缺失交回写节的作者改；现在运行时自己在计划时刻显示每个标注，所以 T1 通过。
+- 有的节自己画的卡片会压住 3D 物体（T2）。
+- 标题会在词中间断行（T3「焙光，自 / 家烘焙咖啡」）：`fitHeadings` 只处理单字成行。
+- 物体会被画面右边缘切掉（T3 roast）。
+- 深色直升机在深色天空上对比度低（T1）；对比节里的模型在画面里偏小（T1）。
+- 参数表逐行出现，所以 p=0.5 的静帧里可能有淡出或空着的行。这是设计如此，不是错误。
+- 整个标注淡入的过程中，标注卡片看起来很淡。
+- ZTL-11 减到 3 万面时 UV 块很碎，近看仍有部分贴图拉伸。
+- 「自动」预置按 plan 和关键词选。
