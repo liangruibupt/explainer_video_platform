@@ -416,3 +416,14 @@ def test_console_errors_count_and_budget_guard():
     assert W.over_budget({"triangles": 526_243, "calls": 12})[0].startswith("526243 triangles")
     assert W.over_budget({"triangles": 1000, "calls": 301})[0].startswith("301 draw calls")
     assert W.over_budget({"triangles": 400_000, "calls": 300}) == []
+
+
+def test_global_review_adds_projected_hotspot_problems(sd, fake_page, monkeypatch):
+    """Acceptance: evaluate found hotspots over the copy column that the review never sent
+    back; the review now adds evaluate.hotspot_problems as error issues of their section."""
+    from app.site import evaluate as E
+    monkeypatch.setattr("app.llm.ask_images", lambda *a, **k: json.dumps({"issues": [], "summary": "ok"}))
+    monkeypatch.setattr(E, "hotspot_problems", lambda plan, theme, assets: (1, [("s3", "s3/x：压住文案栏")]))
+    res = R.global_review(sd, {s: mod(s) for s in sd.ids}, [["s0", "s1"], ["s3", "s4"]])
+    hs = [i for i in res["issues"] if i["kind"] == "hotspot_misplaced"]
+    assert hs and hs[0]["section"] == "s3" and hs[0]["severity"] == "error" and "文案栏" in hs[0]["detail"]

@@ -429,7 +429,10 @@ def copy_box(theme: dict) -> tuple[float, float, float, float]:
     return COPY_BOX.get(theme.get("layout") or "left", COPY_BOX["left"])
 
 
-def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
+def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict]) -> tuple[int, list[tuple[str, str]]]:
+    """(number of hotspots, [(section id, problem)]): each plan hotspot's part centre projected
+    with the section camera at hotspot.at must be on screen, in front of the camera and outside
+    the copy column (theme.layout). Shared by check_hotspots and the global review."""
     from . import plan as P
     box = copy_box(theme)
     edge = (1 - NDC_EDGE) / 2
@@ -442,22 +445,27 @@ def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
             meta = assets.get(h.get("asset")) or {}
             part = next((q for q in meta.get("parts") or [] if q.get("name") == h.get("part")), None)
             if not keys or part is None or part.get("center_m") is None:
-                bad.append(f"{tag}：找不到部件或相机")
+                bad.append((s["id"], f"{tag}：找不到部件或相机"))
                 continue
             at = float(h.get("at", 0.5))
             pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
             sp = project(camera_at(keys, at), pt)
             if sp is None:
-                bad.append(f"{tag}：在相机后面（p={at}）")
+                bad.append((s["id"], f"{tag}：在相机后面（p={at}）"))
                 continue
             x, y, _ = sp
             if not (edge <= x <= 1 - edge and edge <= y <= 1 - edge):
-                bad.append(f"{tag}：出画（{x:.2f}, {y:.2f}）")
+                bad.append((s["id"], f"{tag}：出画（{x:.2f}, {y:.2f}）"))
             elif box[0] <= x <= box[2] and box[1] <= y <= box[3]:
-                bad.append(f"{tag}：压住文案栏（{x:.2f}, {y:.2f}）")
+                bad.append((s["id"], f"{tag}：压住文案栏（屏幕 {x:.2f}, {y:.2f}；文案栏 x {box[0]:.2f}–{box[2]:.2f}）"))
+    return n, bad
+
+
+def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
+    n, bad = hotspot_problems(plan, theme, assets)
     if not n:
         return _skip("hotspots", "没有标注")
-    return _check("hotspots", not bad, len(bad), 0, "；".join(bad[:6]) or f"{n} 个标注都在画面内、不压文案")
+    return _check("hotspots", not bad, len(bad), 0, "；".join(m for _, m in bad[:6]) or f"{n} 个标注都在画面内、不压文案")
 
 
 def _len(t) -> int:

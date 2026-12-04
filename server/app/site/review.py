@@ -202,6 +202,20 @@ def global_review(sd: "SiteContext", sources: dict, groups: list[list[str]], log
     for sid, pf in perf.items():
         for it in D.perf_issues([pf], f"{sid}: "):
             auto.append({"section": sid, **it})
+    # the evaluation's deterministic hotspot check (part centre projected with the section's
+    # camera keys): problems found here go back to the section author instead of only into the
+    # final report
+    from . import evaluate as E
+    try:
+        _, hs = E.hotspot_problems(sd.plan, sd.theme or {}, {a["id"]: a for a in sd.assets or []})
+    except Exception:  # noqa: BLE001 - a broken measurement never blocks the review
+        hs = []
+    for sid, msg in hs:
+        if sid in ids:
+            auto.append({"section": sid, "severity": "error", "kind": "hotspot_misplaced",
+                         "detail": f"标注投影检查：{msg}"[:600],
+                         "fix": "让这个部件落在文案栏另一侧的画面里：在 update 里给相机目标点加偏移（把主体推到"
+                                "画面非文案一侧），或换一个可见的部件"})
     sheets = []
     if paths:
         (out / "sheet.jpg").write_bytes(contact_sheet(paths, cols=4, cell_w=CELL_W, labels=labels))

@@ -325,15 +325,11 @@ def test_preset_passed_to_design(monkeypatch, tmp_path):
     assert ("design", "minimal-editorial") in fk.calls
 
 
-def test_support_model_reduced_only_over_scene_budget(monkeypatch, tmp_path):
+def test_support_model_reduced_to_support_budget(monkeypatch, tmp_path):
     fk = Fakes(tmp_path)
     setup(monkeypatch, tmp_path, fk)
     fk.assets["hero-a"]["web"] = {"file": "web.glb", "triangles": 120_000}
     fk.assets["prop-b"]["web"] = {"file": "web.glb", "triangles": 120_000}
-    P.run(make(fk, assets=["hero-a", "prop-b"]))
-    assert not any(c[0] == "optimize" for c in fk.calls)       # 240k <= MODEL_TRIS
-    fk.calls.clear()
-    fk.assets["prop-b"]["web"] = {"file": "web.glb", "triangles": 250_000}
     P.run(make(fk, assets=["hero-a", "prop-b"]))
     assert ("optimize", "prop-b", P.SUPPORT_TRIS) in fk.calls
     assert not any(c[0] == "optimize" and c[1] == "hero-a" for c in fk.calls)

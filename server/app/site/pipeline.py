@@ -25,7 +25,6 @@ SITE_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 SITE_TYPES = ("auto", "showcase", "story", "place", "brand")
 LIVE = ("queued", "running", "waiting_review")
 HERO_TRIS, SUPPORT_TRIS = 150_000, 30_000   # web.glb budgets (contract §3.2)
-MODEL_TRIS = 320_000                        # all models together (the frame budget is 400k)
 REVIEW_POLL_SECONDS = 2.0
 MAX_SAMPLE_REVISIONS = 3
 RECORD_SECONDS = 30
@@ -400,21 +399,18 @@ class Run:
         if not self.metas:
             self.set_note("assets", "不用模型，只用程序化场景")
             return
-        # A hero keeps up to HERO_TRIS. A support model keeps its web.glb while all models
-        # together stay inside the scene budget (MODEL_TRIS); otherwise it is reduced to
-        # SUPPORT_TRIS (contract §3.2).
-        total = sum(int((m.get("web") or {}).get("triangles") or 0) for m in self.metas)
+        # Contract §3.2: hero ≤ HERO_TRIS, support ≤ SUPPORT_TRIS. The frame budget (400k) counts
+        # the shadow pass too, so every model is drawn twice: a compare shot with a 124k hero and
+        # a 124k support model measured 573k in acceptance; the support budget is what keeps it in.
         out = []
         for m in self.metas:
             web = m.get("web") or {}
             tris = int(web.get("triangles") or 0)
-            hero = m.get("role") == "hero"
-            budget = HERO_TRIS if hero or total <= MODEL_TRIS else SUPPORT_TRIS
+            budget = HERO_TRIS if m.get("role") == "hero" else SUPPORT_TRIS
             if web.get("file") and 0 < tris <= budget:
                 out.append(m)
                 continue
             r = A.optimize(m["id"], budget, log=self.note)
-            total += int((r.get("web") or {}).get("triangles") or 0) - tris
             out.append((r or A.load_asset(m["id"])) | {"role": m.get("role")})
         self.metas = out
         tris = sum(int((m.get("web") or {}).get("triangles") or 0) for m in out)

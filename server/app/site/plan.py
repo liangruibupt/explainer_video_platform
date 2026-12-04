@@ -128,6 +128,10 @@ Rules:
 - With 2+ models give each a placement so they do not overlap (leave at least 1 m between boxes).
 - Hotspots only on parts listed for that asset (exact name), only for assets in that section's
   "assets"; "at" = the p where the hotspot appears. At most {max_hotspots} per section.
+- Framing: the page's copy column covers about 40% of the screen on one side (usually the
+  left). Aim the camera so the subject and its hotspot parts sit in the other 60% (put the
+  target a little toward the copy side of the subject, so the subject appears off-centre away
+  from the text), and keep the whole subject inside the frame with some margin.
 - Numbers: a number, date, size or statistic may appear in heading, body, hotspot text or specs
   only when a listed fact states it (put the fact id in the section's "facts" or the spec's
   "fact"), or marked approximate with 约 / about. No unsupported numbers. No made-up facts.
