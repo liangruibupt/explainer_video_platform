@@ -40,6 +40,7 @@ const PRESETS = {
   top: { key: { color: '#ffffff', intensity: 2.5, dir: [0.05, 1, 0.1] },
          hemi: { sky: '#ffffff', ground: '#202020', intensity: 0.3 } },
 };
+const GROUND_MIN_ROUGHNESS = 0.55;
 const DEFAULT_MOOD = { light: 'studio', env: 'room', fog: null, ground: 'disc', sky: 'bg' };
 
 const EASES = {
@@ -342,7 +343,10 @@ export function makeKit(ctx) {
       return m;
     };
     const std = () => new THREE.MeshStandardMaterial({ color: st.color(spec.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.04).getHexString()),
-                                                       roughness: spec.roughness ?? 0.85, metalness: spec.metalness ?? 0 });
+                                                       // a glossy infinite floor mirrors the key / rim lights
+                                                       // into one huge highlight that bloom blows up: keep it satin
+                                                       roughness: Math.max(GROUND_MIN_ROUGHNESS, spec.roughness ?? 0.85),
+                                                       metalness: Math.min(0.3, spec.metalness ?? 0) });
     if (spec.kind === 'plane') plane(std());
     else if (spec.kind === 'shadow') plane(new THREE.ShadowMaterial({ opacity: spec.opacity ?? 0.35 }));
     else if (spec.kind === 'disc' || spec.kind === 'grid') {
