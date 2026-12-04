@@ -54,7 +54,7 @@ KIT_API = [
     {"name": "textIn(el, p, at, dur)", "does": "fade/slide 'heading' | 'body' | 'kicker' | 'aside' or an element"},
     {"name": "specTable(el, rows, p, at, span)", "does": "table of [{k, v, fact}] into el, rows revealed in turn"},
     {"name": "rand(seed)", "does": "deterministic PRNG function; .range(lo, hi), .pick(arr)"},
-    {"name": "terrain(opts)", "does": "procedural heightfield {size, res, height, scale, flat, seed, color, color2, faceted, wire}; flat centre"},
+    {"name": "terrain(opts)", "does": "procedural heightfield {size, res, height, scale, flat, seed, color, color2, faceted, wire, fade}; flat centre; fade = [from, to] rim fade into the fog colour (else palette bg), as fractions of the half size (default [0.35, 0.95]), false = off; returns {object, heightAt}"},
     {"name": "grid(opts)", "does": "fading line grid {size, step, color, opacity, y}"},
     {"name": "particles(opts)", "does": "drifting points {count, area:[x,y,z], size, color, seed, drift ([x,y,z] or one number), additive}; handle.set(t)"},
     {"name": "skyline(opts)", "does": "ring of instanced blocks with lit windows {count, radius, depth, height:[lo,hi], gap, seed, color, window_color, lit}"},
@@ -71,7 +71,7 @@ KIT_API = [
      "does": "fake rotor for fused geometry: translucent motion-blurred disc over the part's bbox, turned by rpm at time t (seconds, e.g. p * 8); follows the model"},
     {"name": "dust(asset, amount, phase, heading)", "does": "dust cloud behind the model's base; amount 0..1, phase (e.g. distance) moves it, heading (deg) = travel direction (default the model's yaw); drive() calls it"},
     {"name": "muzzleFlash(asset, part, p, at, {dur=0.04})", "does": "flash + light at the far end of a part (barrel), peaking at p = at; follows an aimed movable part; returns intensity 0..1"},
-    {"name": "ambient(fn)", "does": "register fn(t) (t seconds) for idle motion (rotors, breathing, slow yaw) the runtime runs between scrolls; call in setup; returns unregister"},
+    {"name": "ambient(fn)", "does": "register fn(t) (t seconds) for idle motion (rotors, breathing, slow yaw) the runtime runs between scrolls (in capture t follows the scroll); call in setup; returns an unregister function: const stop = ambient(fn); stop() removes it"},
     {"name": "groundAt(x, z)", "does": "height of the visible ground (terrain, else 0) at world x, z"},
 ]
 
