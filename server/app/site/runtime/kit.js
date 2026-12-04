@@ -137,6 +137,16 @@ export function makeKit(ctx) {
   const theme = ctx.theme || {};
   const S = st.S;
   const group = ctx.group || scene;   // section-local objects
+  // A colour `dl` lighter in sRGB lightness, as '#rrggbb'. THREE.Color.offsetHSL works in the
+  // linear working space, where +0.06 turns a near-black palette bg into a mid grey; default
+  // ground / terrain / skyline colours are derived from bg with this instead.
+  const _hsl = {};
+  function lift(c, dl) {
+    const x = (c && c.isColor ? c : st.color(c)).clone();
+    x.getHSL(_hsl, THREE.SRGBColorSpace);
+    x.setHSL(_hsl.h, _hsl.s, clamp(_hsl.l + dl), THREE.SRGBColorSpace);
+    return '#' + x.getHexString();
+  }
   const _v = new THREE.Vector3();
 
   function moodSpec(m) {
@@ -342,7 +352,7 @@ export function makeKit(ctx) {
       g.add(m);
       return m;
     };
-    const std = () => new THREE.MeshStandardMaterial({ color: st.color(spec.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.04).getHexString()),
+    const std = () => new THREE.MeshStandardMaterial({ color: st.color(spec.color, lift('bg', 0.04)),
                                                        // a glossy infinite floor mirrors the key / rim lights
                                                        // into one huge highlight that bloom blows up: keep it satin
                                                        roughness: Math.max(GROUND_MIN_ROUGHNESS, spec.roughness ?? 0.85),
@@ -560,18 +570,23 @@ export function makeKit(ctx) {
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
-    const c1 = st.color(o.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.06).getHexString());
-    const c2 = st.color(o.color2 || o.peak, '#' + c1.clone().offsetHSL(0, 0, 0.18).getHexString());
+    const c1 = st.color(o.color, lift('bg', 0.06));
+    const c2 = st.color(o.color2 || o.peak, lift(c1, 0.18));
     const tmp = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      const r = Math.hypot(x, z);
-      const m = ease('smoothstep', (r - flat) / Math.max(flat, 1e-3));
+    // analytic height of the heightfield at local (x, z); drive() follows it
+    const heightAt = (x, z) => {
+      const m = ease('smoothstep', (Math.hypot(x, z) - flat) / Math.max(flat, 1e-3));
       const n = nz(x * sc + 17.3, z * sc - 4.1);
       const y = (n - 0.35) * hgt * m * (o.ridged ? 2 * Math.abs(n - 0.5) + 0.5 : 1);
       // sunk a little: the flat centre must never be coplanar with the mood's ground plane
       // (z-fighting shows as blocky patches)
-      pos.setY(i, Math.max(y, o.floor ?? -hgt) - sink);
+      return Math.max(y, o.floor ?? -hgt) - sink;
+    };
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const m = ease('smoothstep', (Math.hypot(x, z) - flat) / Math.max(flat, 1e-3));
+      const n = nz(x * sc + 17.3, z * sc - 4.1);
+      pos.setY(i, heightAt(x, z));
       tmp.copy(c1).lerp(c2, clamp(n * m * 1.4));
       cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
     }
@@ -580,10 +595,46 @@ export function makeKit(ctx) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.roughness ?? 0.95,
                                                  metalness: 0, flatShading: !!o.faceted, wireframe: !!o.wire,
                                                  polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+    // rim fade (o.fade = [from, to] as fractions of the half size, false = off): the lit surface
+    // blends into the fog colour (else the palette bg) before the heightfield ends, so a terrain
+    // wider than the mood's fog reach never shows as a lit light band with a hard edge
+    const fade = o.fade === false ? null : (Array.isArray(o.fade) ? o.fade : [0.35, 0.95]);
+    if (fade) {
+      mat.userData.fade = { from: fade[0], to: fade[1] };
+      // Everything is baked into the shader (and so into the program key): the fade range and the
+      // end colour without fog (the palette bg). With fog the rim ends in fogColor, which three
+      // uploads itself. (A custom uniform or the emissive uniform as the end colour rendered
+      // wrong colours here, so no extra uniform is used.)
+      const f = (x) => Number(x).toFixed(4);
+      const bgc = st.color('bg');
+      const glsl = `smoothstep(${f(fade[0])}, ${f(fade[1])}, length(tP) / ${f(size / 2)})`;
+      const noFog = `vec3(${f(bgc.r)}, ${f(bgc.g)}, ${f(bgc.b)})`;
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 tP;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntP = position.xz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 tP;')
+          .replace('#include <fog_fragment>', `#ifdef USE_FOG\n vec3 tEnd = fogColor;\n#else\n vec3 tEnd = ${noFog};\n#endif\n`
+            + `gl_FragColor.rgb = mix(gl_FragColor.rgb, tEnd, ${glsl});\n#include <fog_fragment>`);
+      };
+      mat.customProgramCacheKey = () => 'terrain-fade:' + glsl + noFog;
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'terrain';
     mesh.receiveShadow = true;
-    return { object: mesh, set() {} };
+    // the heightfield is a grid of triangles: interpolate the mesh vertices bilinearly so a
+    // vehicle sits on what is drawn, not on the finer analytic surface
+    const cell = size / res;
+    const vtx = (ix, iz) => pos.getY(clamp(iz, 0, res) * (res + 1) + clamp(ix, 0, res));
+    mesh.userData.heightAt = (x, z) => {
+      if (Math.abs(x) > size / 2 || Math.abs(z) > size / 2) return null;
+      const u = (x + size / 2) / cell, v = (z + size / 2) / cell;
+      const ix = Math.min(Math.floor(u), res - 1), iz = Math.min(Math.floor(v), res - 1);
+      const fx = u - ix, fz = v - iz;
+      return lerp(lerp(vtx(ix, iz), vtx(ix + 1, iz), fx), lerp(vtx(ix, iz + 1), vtx(ix + 1, iz + 1), fx), fz);
+    };
+    st.terrains = (st.terrains || []).filter((t) => t.parent);
+    st.terrains.push(mesh);
+    return { object: mesh, heightAt: mesh.userData.heightAt, set() {} };
   }
   function terrain(o = {}) { const h = makeTerrain(o); add(h.object, o); return h; }
 
@@ -680,7 +731,7 @@ export function makeKit(ctx) {
     const gap = o.gap ?? 0;                       // radians left open in front (+z)
     const r = rand(o.seed ?? 11);
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: st.color(o.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.05).getHexString()),
+    const mat = new THREE.MeshStandardMaterial({ color: st.color(o.color, lift('bg', 0.05)),
                                                  roughness: 0.8, metalness: 0.1 });
     const win = st.color(o.windows === false ? '#000000' : (o.window_color || 'accent2'));
     const lit = o.lit ?? 0.35;
@@ -722,6 +773,462 @@ export function makeKit(ctx) {
     return { object: inst, set() {} };
   }
 
+  // ----- motion (contract: models move, not only the camera). Every helper sets its objects from
+  // the rest pose and its own arguments, so the same inputs always give the same frame.
+  //
+  // asset.meta.movable = [{name, node: "mv_<name>", kind: spin|yaw|pitch|roll, axis (model space),
+  // pivot_m, parent, quality}] -- a movable part is its own node whose origin is the pivot.
+  const DEG = Math.PI / 180;
+  function isVisible(o) {
+    for (let x = o; x; x = x.parent) if (!x.visible) return false;
+    return true;
+  }
+  // Height of the visible ground at world (x, z): the highest visible terrain there, else 0.
+  function groundAt(x, z) {
+    let best = null;
+    for (const m of st.terrains || []) {
+      if (!m.parent || !isVisible(m) || !m.userData.heightAt) continue;
+      m.updateMatrixWorld(true);
+      const l = m.worldToLocal(new THREE.Vector3(x, 0, z));
+      const h = m.userData.heightAt(l.x, l.z);
+      if (h == null) continue;
+      const w = m.localToWorld(new THREE.Vector3(l.x, h, l.z)).y;
+      if (best == null || w > best) best = w;
+    }
+    return best == null ? 0 : best;
+  }
+  function movableOf(assetId) {
+    const a = assetOf(assetId);
+    return Array.isArray(a.meta.movable) ? a.meta.movable.filter((m) => m && m.quality !== 'rough') : [];
+  }
+  function restLocal(o) {
+    const r = o.userData.__rest;
+    return new THREE.Matrix4().compose(r ? r.pos : o.position, r ? r.quat : o.quaternion, r ? r.scale : o.scale);
+  }
+  // node's rest matrix relative to the asset root (model space)
+  function restInModel(node, root) {
+    const m = new THREE.Matrix4();
+    for (let x = node; x && x !== root; x = x.parent) m.premultiply(restLocal(x));
+    return m;
+  }
+  function mvInfo(assetId, spec) {
+    const a = assetOf(assetId);
+    a.__mv = a.__mv || {};
+    if (a.__mv[spec.name] !== undefined) return a.__mv[spec.name];
+    const node = a.root.getObjectByName(spec.node || `mv_${spec.name}`) || null;
+    if (!node) { a.__mv[spec.name] = null; return null; }
+    if (!node.userData.__rest) {
+      node.userData.__rest = { pos: node.position.clone(), quat: node.quaternion.clone(), scale: node.scale.clone(), vis: node.visible };
+    }
+    const M = restInModel(node, a.root);
+    const P = restInModel(node.parent, a.root);
+    const q = new THREE.Quaternion();
+    M.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+    const axisM = new THREE.Vector3(...(spec.axis || (spec.kind === 'yaw' || spec.kind === 'spin' ? [0, 1, 0] : [1, 0, 0])));
+    if (axisM.lengthSq() < 1e-9) axisM.set(0, 1, 0);
+    axisM.normalize();
+    const axisL = axisM.clone().applyQuaternion(q.clone().invert()).normalize();
+    const pivot = spec.pivot_m ? new THREE.Vector3(...spec.pivot_m) : new THREE.Vector3().setFromMatrixPosition(M);
+    // size of the part in its own frame (spin radius, barrel length)
+    const box = new THREE.Box3();
+    node.updateMatrixWorld(true);
+    const inv = node.matrixWorld.clone().invert();
+    node.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+    });
+    const info = { spec, node, M, P, Pinv: P.clone().invert(), axisM, axisL, pivot, box, angle: 0 };
+    a.__mv[spec.name] = info;
+    return info;
+  }
+  function ancestorIsNode(info, parentInfo) {
+    for (let x = info.node.parent; x; x = x.parent) if (x === parentInfo.node) return true;
+    return false;
+  }
+  // model-space rotation of every movable ancestor that is not already a scene-graph ancestor
+  function ancestorMatrix(assetId, info, depth = 0) {
+    const m = new THREE.Matrix4();
+    const par = info.spec.parent;
+    if (!par || depth > 6) return m;
+    const ps = movableOf(assetId).find((x) => x.name === par);
+    const pi = ps && mvInfo(assetId, ps);
+    if (!pi || ancestorIsNode(info, pi)) return m;
+    const rot = new THREE.Matrix4().makeTranslation(pi.pivot.x, pi.pivot.y, pi.pivot.z)
+      .multiply(new THREE.Matrix4().makeRotationAxis(pi.axisM, pi.angle))
+      .multiply(new THREE.Matrix4().makeTranslation(-pi.pivot.x, -pi.pivot.y, -pi.pivot.z));
+    return ancestorMatrix(assetId, pi, depth + 1).multiply(rot);
+  }
+  function applyMv(assetId, info) {
+    const local = info.Pinv.clone().multiply(ancestorMatrix(assetId, info)).multiply(info.M)
+      .multiply(new THREE.Matrix4().makeRotationAxis(info.axisL, info.angle));
+    local.decompose(info.node.position, info.node.quaternion, info.node.scale);
+    info.node.updateMatrixWorld(true);
+  }
+  function setMv(assetId, name, angle) {
+    const spec = movableOf(assetId).find((x) => x.name === name || x.node === name);
+    const info = spec && mvInfo(assetId, spec);
+    if (!info) return false;
+    info.angle = angle;
+    applyMv(assetId, info);
+    // children that are not scene-graph descendants follow by hand
+    for (const s of movableOf(assetId)) {
+      if (s.parent !== spec.name) continue;
+      const ci = mvInfo(assetId, s);
+      if (ci && !ancestorIsNode(ci, info)) applyMv(assetId, ci);
+    }
+    return true;
+  }
+  // Rotate movable part `name` by `turns` full turns about its axis. Returns false when the model
+  // has no such movable part (fused geometry): use rotorDisc for rotors then.
+  function spinPart(assetId, name, turns) {
+    return setMv(assetId, name, (Number(turns) || 0) * Math.PI * 2);
+  }
+  // Point the movable yaw part (turret, head) and pitch part (gun, arm) in degrees, from rest.
+  // Missing angles mean 0. No-op (returns false) when the model has no such parts.
+  function aim(assetId, { yaw = 0, pitch = 0 } = {}) {
+    const mv = movableOf(assetId);
+    const y = mv.find((x) => x.kind === 'yaw');
+    const pt = mv.find((x) => x.kind === 'pitch' && (!y || x.parent === y.name)) || mv.find((x) => x.kind === 'pitch');
+    let ok = false;
+    if (y) ok = setMv(assetId, y.name, (Number(yaw) || 0) * DEG) || ok;
+    if (pt) ok = setMv(assetId, pt.name, (Number(pitch) || 0) * DEG) || ok;
+    return ok;
+  }
+
+  // path = [{p, pos: [x, y, z], yaw? (deg)}]; position along a Catmull-Rom through the keys,
+  // linear in p between keys; yaw from the keys, else from the direction of travel (+Z forward).
+  function pathEval(path, p) {
+    const ks = [...(path || [])].filter((k) => k && Array.isArray(k.pos)).sort((a, b) => (a.p ?? 0) - (b.p ?? 0));
+    if (!ks.length) return null;
+    const pp = clamp(p, ks[0].p ?? 0, ks[ks.length - 1].p ?? 1);
+    let i = 0;
+    while (i < ks.length - 2 && pp > (ks[i + 1].p ?? 1)) i++;
+    const a = ks[i], b = ks[Math.min(i + 1, ks.length - 1)];
+    const pa = a.p ?? 0, pb = b.p ?? 1;
+    const t = ks.length === 1 || pb <= pa ? 0 : clamp((pp - pa) / (pb - pa));
+    const P = (k) => k.pos;
+    const p0 = P(ks[Math.max(i - 1, 0)]), p1 = P(a), p2 = P(b), p3 = P(ks[Math.min(i + 2, ks.length - 1)]);
+    const pos = new THREE.Vector3(...[0, 1, 2].map((j) => (ks.length >= 3
+      ? catmull(p0[j] ?? 0, p1[j] ?? 0, p2[j] ?? 0, p3[j] ?? 0, t) : lerp(p1[j] ?? 0, p2[j] ?? 0, t))));
+    let yaw = null;
+    if (a.yaw != null && (b.yaw != null || a === b)) {
+      const ya = Number(a.yaw), yb = Number(b.yaw ?? a.yaw);
+      const d = ((((yb - ya) % 360) + 540) % 360) - 180;   // shortest turn
+      yaw = ya + d * t;
+    }
+    return { pos, yaw };
+  }
+  function pathSample(path, p) {
+    const e = pathEval(path, p);
+    if (!e) return null;
+    const h = 0.004;
+    const a = pathEval(path, p - h).pos, b = pathEval(path, p + h).pos;
+    const dir = b.clone().sub(a);
+    const flat = Math.hypot(dir.x, dir.z);
+    if (e.yaw == null) {
+      e.yaw = flat > 1e-6 ? Math.atan2(dir.x, dir.z) / DEG : 0;
+      if (flat <= 1e-6) {   // standing still: keep the heading of the nearest moving stretch
+        for (let k = 1; k <= 20 && flat <= 1e-6; k++) {
+          for (const q of [p - k * 0.02, p + k * 0.02]) {
+            const u = pathEval(path, q - h).pos, v = pathEval(path, q + h).pos;
+            if (Math.hypot(v.x - u.x, v.z - u.z) > 1e-6) { e.yaw = Math.atan2(v.x - u.x, v.z - u.z) / DEG; k = 99; break; }
+          }
+        }
+      }
+    }
+    e.climb = Math.atan2(dir.y, Math.max(flat, 1e-6));
+    return e;
+  }
+  const _odo = {};
+  // distance travelled along the path from its start to p (sampled, cached per path)
+  function odometer(path, p) {
+    const k = keyOf(path);
+    let tab = _odo[k];
+    if (!tab) {
+      tab = [0];
+      let prev = pathEval(path, 0).pos;
+      for (let i = 1; i <= 128; i++) {
+        const cur = pathEval(path, i / 128).pos;
+        tab.push(tab[i - 1] + cur.distanceTo(prev));
+        prev = cur;
+      }
+      _odo[k] = tab;
+    }
+    const u = clamp(p) * 128, i = Math.min(Math.floor(u), 127);
+    return lerp(tab[i], tab[i + 1], u - i);
+  }
+  function modelSize(a) {
+    const bb = a.meta.bbox_m;
+    if (bb) return new THREE.Vector3(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]).multiplyScalar(a.root.scale.x);
+    return new THREE.Box3().setFromObject(a.root).getSize(new THREE.Vector3());
+  }
+  function spinRadius(info) {
+    const s = info.box.getSize(new THREE.Vector3());
+    const ax = info.axisL;
+    // the two extents across the axis; the larger one is the wheel diameter
+    const dims = [s.x, s.y, s.z].map((v, i) => ({ v, w: Math.abs([ax.x, ax.y, ax.z][i]) })).sort((x, y) => x.w - y.w);
+    return Math.max(1e-3, Math.max(dims[0].v, dims[1].v) / 2);
+  }
+  // Drive an asset along a ground path. terrain: follow the visible ground and tilt to it;
+  // bob: body bounce in model heights; dust: kick up dust behind it while moving.
+  // Movable spin parts (wheels, tracks' sprockets) roll with the distance travelled.
+  function drive(assetId, path, p, { terrain = true, bob = 0.02, dust: kick = true } = {}) {
+    const a = assetOf(assetId);
+    const e = pathSample(path, p);
+    if (!e) return null;
+    const size = modelSize(a);
+    const yawR = e.yaw * DEG;
+    let y = e.pos.y, pitch = 0, roll = 0;
+    if (terrain) {
+      const fx = Math.sin(yawR), fz = Math.cos(yawR);
+      const L = Math.max(size.z, 0.1) * 0.45, W = Math.max(size.x, 0.1) * 0.45;
+      const hF = groundAt(e.pos.x + fx * L, e.pos.z + fz * L), hB = groundAt(e.pos.x - fx * L, e.pos.z - fz * L);
+      const hR = groundAt(e.pos.x - fz * W, e.pos.z + fx * W), hL = groundAt(e.pos.x + fz * W, e.pos.z - fx * W);
+      const hC = groundAt(e.pos.x, e.pos.z);
+      y = Math.max(hC, (hF + hB + hL + hR) / 4) + e.pos.y;
+      pitch = -Math.atan2(hF - hB, 2 * L);
+      roll = Math.atan2(hL - hR, 2 * W);
+    }
+    const dist = odometer(path, p);
+    const len = Math.max(size.z, size.x, 0.5);
+    if (bob) y += Math.sin((dist / len) * Math.PI * 4) * bob * size.y * Math.min(1, dist / (len * 0.25));
+    a.root.position.set(e.pos.x, y, e.pos.z);
+    a.root.rotation.set(pitch, yawR, roll, 'YXZ');
+    a.root.updateMatrixWorld(true);
+    let turned = 0;
+    for (const s of movableOf(assetId)) {
+      if (s.kind !== 'spin') continue;
+      const info = mvInfo(assetId, s);
+      if (!info || Math.abs(info.axisM.y) > 0.5) continue;   // rotors / radar dishes are not wheels
+      const r = spinRadius(info) * a.root.scale.x;
+      // wheel axes point sideways; roll forward (sign so +Z travel turns the tread forward)
+      const sgn = info.axisM.x >= 0 ? 1 : -1;
+      setMv(assetId, s.name, sgn * dist / r);
+      turned++;
+    }
+    const speed = Math.abs(odometer(path, Math.min(1, p + 0.01)) - odometer(path, Math.max(0, p - 0.01))) / 0.02;
+    if (kick) {   // trail opposite the direction of travel (also right for reversing)
+      const u = pathEval(path, p - 0.004).pos, v = pathEval(path, p + 0.004).pos;
+      const head = Math.hypot(v.x - u.x, v.z - u.z) > 1e-6 ? Math.atan2(v.x - u.x, v.z - u.z) / DEG : e.yaw;
+      dust(assetId, clamp(speed / (len * 3)), dist, head);
+    }
+    return { pos: a.root.position.clone(), yaw: e.yaw, distance: dist, wheels: turned };
+  }
+  // Fly an asset along a path: banks into turns (bank = strength), pitches with climb, and
+  // hovers (bob in model heights) where it is slow. Movable spin parts (rotors, props) turn.
+  function fly(assetId, path, p, { hover = 0.15, bank = 1, spin = 30 } = {}) {
+    const a = assetOf(assetId);
+    const e = pathSample(path, p);
+    if (!e) return null;
+    const size = modelSize(a);
+    const h = 0.01;
+    const ya = pathSample(path, p - h).yaw, yb = pathSample(path, p + h).yaw;
+    const turn = ((((yb - ya) % 360) + 540) % 360) - 180;     // deg per 0.02 p
+    const len = Math.max(size.z, size.x, 0.5);
+    const speed = odometer(path, Math.min(1, p + h)) - odometer(path, Math.max(0, p - h));
+    const rollR = clamp(-turn * 0.06 * bank, -0.65, 0.65) * clamp(speed / (len * 0.2));
+    const slow = 1 - clamp(speed / (len * 0.3));
+    const y = e.pos.y + Math.sin(p * Math.PI * 6) * hover * size.y * (0.25 + 0.75 * slow);
+    a.root.position.set(e.pos.x, y, e.pos.z);
+    a.root.rotation.set(-e.climb * clamp(speed / (len * 0.1)), e.yaw * DEG, rollR, 'YXZ');
+    a.root.updateMatrixWorld(true);
+    for (const s of movableOf(assetId)) if (s.kind === 'spin') spinPart(assetId, s.name, p * spin);
+    return { pos: a.root.position.clone(), yaw: e.yaw, bank: rollR / DEG };
+  }
+
+  // --- section-local effect objects, made once per (asset, part) and placed every call
+  const _fx = {};
+  function fxObject(key, make) {
+    if (!_fx[key] || !_fx[key].parent) { _fx[key] = make(); group.add(_fx[key]); }
+    return _fx[key];
+  }
+  // place a section-local object at a pose given in the asset's (or one of its nodes') frame
+  function placeIn(obj, frameObj, localMatrix) {
+    group.updateMatrixWorld(true);
+    frameObj.updateMatrixWorld(true);
+    obj.matrixAutoUpdate = false;
+    obj.matrix.copy(group.matrixWorld).invert().multiply(frameObj.matrixWorld).multiply(localMatrix);
+    obj.matrixWorldNeedsUpdate = true;
+  }
+  // rest box of a part in model space: movable node, named node, or the vision part's bbox
+  function partBoxModel(assetId, part) {
+    const a = assetOf(assetId);
+    const spec = movableOf(assetId).find((x) => x.name === part || x.node === part);
+    const info = spec && mvInfo(assetId, spec);
+    if (info && !info.box.isEmpty()) return { box: info.box.clone().applyMatrix4(info.M), info };
+    const { node, meta } = partNode(assetId, part);
+    if (meta && meta.bbox_m) return { box: new THREE.Box3(new THREE.Vector3(...meta.bbox_m[0]), new THREE.Vector3(...meta.bbox_m[1])), info: null };
+    if (node) {
+      const box = new THREE.Box3();
+      const M = restInModel(node, a.root);
+      node.updateMatrixWorld(true);
+      const inv = node.matrixWorld.clone().invert();
+      node.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        box.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+      });
+      if (!box.isEmpty()) return { box: box.applyMatrix4(M), info: null };
+    }
+    throw new Error(`unknown part ${part} of ${assetId}`);
+  }
+  let _discTex = null;
+  function discTexture() {
+    if (_discTex) return _discTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d');
+    const img = g.createImageData(256, 256);
+    for (let yy = 0; yy < 256; yy++) for (let xx = 0; xx < 256; xx++) {
+      const dx = (xx - 127.5) / 127.5, dy = (yy - 127.5) / 127.5;
+      const r = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
+      // two blurred blades + a faint full disc, fading at the hub and the tip
+      const blade = Math.pow(0.5 + 0.5 * Math.cos(2 * th), 6);
+      const ring = r > 0.08 && r < 1 ? Math.min(1, (1 - r) * 12) * Math.min(1, (r - 0.08) * 10) : 0;
+      const v = ring * (0.25 + 0.75 * blade) * (0.55 + 0.45 * r);
+      const i = (yy * 256 + xx) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * clamp(v));
+    }
+    g.putImageData(img, 0, 0);
+    _discTex = new THREE.CanvasTexture(cv);
+    return _discTex;
+  }
+  // Fake rotor: a translucent motion-blurred disc over the part's bbox, turning at rpm at time t
+  // (seconds). For rotors fused with the body (no movable part). opts: color, opacity, scale, axis.
+  function rotorDisc(assetId, partName, { rpm = 300, t = 0, color = '#d8dde3', opacity = 0.45, scale = 1.05, axis } = {}) {
+    const a = assetOf(assetId);
+    const { box, info } = partBoxModel(assetId, partName);
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+    let ax = axis ? new THREE.Vector3(...axis) : info ? info.axisM.clone() : null;
+    if (!ax) {   // the thinnest extent of the part is the disc normal
+      const d = [s.x, s.y, s.z];
+      const k = d.indexOf(Math.min(...d));
+      ax = new THREE.Vector3(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
+    }
+    ax.normalize();
+    const across = [s.x, s.y, s.z].map((v, i) => v * Math.sqrt(Math.max(0, 1 - [ax.x, ax.y, ax.z][i] ** 2)));
+    const radius = Math.max(...across) / 2 * scale;
+    const disc = fxObject(`rotor:${assetId}:${partName}`, () => {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64),
+        new THREE.MeshBasicMaterial({ map: discTexture(), color: st.color(color), transparent: true, opacity,
+                                      depthWrite: false, side: THREE.DoubleSide }));
+      m.name = '__rotorDisc';
+      m.renderOrder = 2;
+      return m;
+    });
+    disc.material.opacity = opacity;
+    const angle = ((Number(rpm) || 0) / 60) * (Number(t) || 0) * Math.PI * 2;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
+    const L = new THREE.Matrix4().compose(c, q, new THREE.Vector3(radius, radius, radius));
+    placeIn(disc, a.root, L);
+    disc.visible = isVisible(a.root);
+    return disc;
+  }
+  // Dust kicked up behind an asset at its base; amount 0..1; phase (e.g. the distance travelled)
+  // moves the puffs. Deterministic in its inputs.
+  function dust(assetId, amount = 1, phase, heading) {
+    const a = assetOf(assetId);
+    const N = 160;
+    const pts = fxObject(`dust:${assetId}`, () => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      const mat = new THREE.PointsMaterial({ map: sprite(), color: st.color('#b8a58a'), transparent: true,
+                                             opacity: 0, depthWrite: false, sizeAttenuation: true });
+      const o = new THREE.Points(geo, mat);
+      o.name = '__dust';
+      o.frustumCulled = false;
+      return o;
+    });
+    const size = modelSize(a);
+    const hd = Number.isFinite(Number(heading)) ? Number(heading) * DEG : a.root.rotation.y;
+    // extent along / across the travel direction in the model's frame
+    const rel = hd - a.root.rotation.y;
+    const len = Math.max(Math.abs(Math.cos(rel)) * size.z + Math.abs(Math.sin(rel)) * size.x, 0.5);
+    const wid = Math.max(Math.abs(Math.sin(rel)) * size.z + Math.abs(Math.cos(rel)) * size.x, 0.5);
+    const ph = Number.isFinite(Number(phase)) ? Number(phase) : 0;
+    const r = rand(`${assetId}:dust`);
+    const arr = pts.geometry.attributes.position.array;
+    const amt = clamp(amount);
+    for (let i = 0; i < N; i++) {
+      const sx = r() - 0.5, sp = r(), sh = r();
+      const life = (((ph / len) * 1.5 + sp) % 1 + 1) % 1;      // 0 new .. 1 old
+      // in model space: behind the rear (-Z), spreading and rising with age
+      arr[i * 3] = sx * wid * (0.8 + life * 1.6);
+      arr[i * 3 + 1] = (0.05 + life * 0.5 * sh) * size.y;
+      arr[i * 3 + 2] = -len * 0.45 - life * len * 1.2;
+    }
+    pts.geometry.attributes.position.needsUpdate = true;
+    pts.material.size = Math.max(size.y, 0.3) * 0.5;
+    pts.material.opacity = 0.45 * amt;
+    pts.visible = amt > 0.01 && isVisible(a.root);
+    // follow the heading and position, not the tilt; base on the ground, not the bobbing body
+    const base = a.root.position.clone();
+    const gy = groundAt(base.x, base.z);
+    if (Math.abs(base.y - gy) < size.y * 0.5) base.y = gy;
+    const m = new THREE.Matrix4().makeRotationY(hd).setPosition(base);
+    group.updateMatrixWorld(true);
+    pts.matrixAutoUpdate = false;
+    pts.matrix.copy(group.matrixWorld).invert().multiply(m);
+    pts.matrixWorldNeedsUpdate = true;
+    return pts;
+  }
+  // Muzzle flash at the far end of a part (barrel), peaking at p = at for ~0.04 of the section.
+  // Follows the part when it is movable (aimed). Returns the flash intensity 0..1.
+  function muzzleFlash(assetId, partName, p, at = 0.5, { dur = 0.04, color = '#ffc070', size = 1 } = {}) {
+    const a = assetOf(assetId);
+    const { box, info } = partBoxModel(assetId, partName);
+    const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    const d = [s.x, s.y, s.z];
+    const k = d.indexOf(Math.max(...d));
+    // the end of the longest extent that is farther from the model's centre
+    const bb = a.meta.bbox_m;
+    const centre = bb ? new THREE.Vector3(...[0, 1, 2].map((j) => (bb[0][j] + bb[1][j]) / 2)) : new THREE.Vector3();
+    const tip = c.clone();
+    const sgn = (c.getComponent(k) - centre.getComponent(k)) >= 0 ? 1 : -1;
+    tip.setComponent(k, c.getComponent(k) + sgn * d[k] / 2);
+    let frame = a.root, local = tip;
+    if (info) { frame = info.node; local = tip.clone().applyMatrix4(info.M.clone().invert()); }
+    const x = (p - at) / Math.max(dur, 1e-3);
+    const I = x < 0 ? clamp(1 + x * 4) * (x > -0.25 ? 1 : 0) : Math.exp(-x * 3) * (x < 1.5 ? 1 : 0);
+    const thick = Math.max(Math.min(...d.filter((_, j) => j !== k)), 0.05);
+    const fl = fxObject(`flash:${assetId}:${partName}`, () => {
+      const g = new THREE.Group();
+      g.name = '__muzzleFlash';
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprite(), color: st.color(color), transparent: true,
+                                                              blending: THREE.AdditiveBlending, depthWrite: false }));
+      const light = new THREE.PointLight(st.color(color), 0, 0, 2);
+      g.add(spr, light);
+      return g;
+    });
+    const [spr, light] = fl.children;
+    const sc = thick * 6 * size * (0.6 + 0.4 * I);
+    const L = new THREE.Matrix4().setPosition(local);
+    placeIn(fl, frame, L);
+    // undo the frame's scale on the sprite
+    const ws = new THREE.Vector3();
+    frame.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), ws);
+    spr.scale.setScalar(sc * a.root.scale.x / Math.max(ws.x, 1e-6));
+    spr.material.opacity = I;
+    light.intensity = I * 40 * thick * thick * 100;
+    light.distance = thick * 60;
+    fl.visible = I > 0.01 && isVisible(a.root);
+    return I;
+  }
+  // Register fn(t) (t in seconds) for idle motion; the runtime's ambient loop calls it (live page;
+  // in capture mode t comes from the scroll position). Call it in setup; the same function source
+  // registered again by this section replaces the earlier one. Returns an unregister function.
+  // The runtime (site.js) owns the loop: it rebinds kit.ambient per section to stage.addAmbient. This
+  // fallback delegates to the same registry when it exists, so there is one ambient implementation.
+  function ambient(fn) {
+    if (typeof fn !== 'function') return () => {};
+    const sid = (ctx.section && ctx.section.id) || '__world';
+    if (typeof st.addAmbient === 'function') { const h = st.addAmbient(sid, fn); return () => h.remove(); }
+    return () => {};
+  }
+
   const procedural = { terrain, grid, particles, skyline };
   function make(spec) {
     const f = procedural[spec && spec.kind];
@@ -733,6 +1240,7 @@ export function makeKit(ctx) {
     camPath, lookAt, ease, reveal, lightRig, envMap, fog, ground, sky, mood, bloom, dof,
     hotspot, partWorldPos, highlight, explode, bounds, textIn, specTable, rand, clamp, lerp,
     terrain, grid, particles, skyline, make, S,
+    drive, fly, spinPart, aim, rotorDisc, dust, muzzleFlash, ambient, groundAt,
   };
 }
 

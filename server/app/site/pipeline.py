@@ -557,9 +557,21 @@ class Run:
         self.set_note("sections", f"{len(self.groups)} 组 sub-agent，{len(ids)} 节"
                       + (f"，{fb} 节用标题节兜底" if fb else ""))
 
+    def _sample_worker(self):
+        """A fresh one-section SectionWorker for the design sample (reference: the design's
+        sample source; its revise() starts a new conversation from sections/<sample>.js).
+        Its index follows the group workers so its agents/g<k>.json does not overwrite theirs."""
+        from . import workers as W
+        try:
+            return W.SectionWorker(self.sd or self.context(), len(self.workers), [self.sample_id],
+                                   self.sample_src, log=self.note)
+        except Exception as e:  # noqa: BLE001 - no sample worker means the sample keeps its source
+            self.note(f"sample worker failed: {e}")
+            return None
+
     def review(self) -> None:
-        """global review -> the owning workers revise their error sections once (in parallel)
-        -> one more review -> per section keep the version with fewer errors."""
+        """global review -> the owning workers revise their error sections once (in parallel;
+        the design sample, in no group, gets its own fresh one-section worker) -> one more review -> per section keep the version with fewer errors."""
         from . import review as R
         rv = R.global_review(self.sd, self.sources, self.groups, log=self.note) or {}
         issues = rv.get("issues") or []
@@ -569,6 +581,12 @@ class Run:
         for w, g in zip(self.workers, self.groups):
             for sid in g:
                 owner[sid] = w
+        # the design sample is in no group: give it its own one-section worker when it has errors
+        sample = self.sample_id
+        if sample and sample in errs and sample not in owner and self.sources.get(sample):
+            w = self._sample_worker()
+            if w is not None:
+                owner[sample] = w
         todo: dict = {}
         for sid, iss in errs.items():
             w = owner.get(sid)

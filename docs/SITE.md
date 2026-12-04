@@ -182,6 +182,82 @@ kit（`kit.js` 的 `makeKit(ctx)`，函数清单是 `page.KIT_API`，写进 sub-
 
 实测（运行时的 4 节演示站，1600×900）：着色器编译过以后一张约 1–1.4 秒；每种新外观的第一张 3–5.5 秒（编译着色器）；10 张共 22.6 秒，页面加载 0.65 秒。
 
+## 模型运动
+
+网站里动的不只是相机，模型自己也动：车辆在地面上开，直升机在空中飞，炮塔转向，轮子和旋翼转。
+
+### 规划里的 `motion`
+
+每节可以有一个 `motion = {asset, kind, path: [{p, pos, yaw?}], yaw?, pitch?}`。`kind` 有四种：
+
+| kind | 意思 | 写节时用的 kit 函数 |
+|---|---|---|
+| `drive` | 沿路径在地面上开（y = 0） | `drive` |
+| `fly` | 沿路径在空中飞（路径中段 y > 0） | `fly` |
+| `aim` | 原地，转动可动的上部（炮塔、头部）和俯仰部件（炮管、臂） | `aim` |
+| `idle` | 原地，旋转部件和小幅待机动作 | `ambient`、`spinPart`、`rotorDisc` |
+
+规划提示词要求：每一节里出现的车辆、机器、生物等模型都要有 `motion`，相机关键帧跟着运动的模型走，并且不进入它扫过的空间。`validate_plan` 检查 asset 在本节里、kind 合法；路径有 2 个以上的点，`p` 从 0 递增到 1，`yaw` 是数字（度，0 朝 +Z，省略时朝行进方向）；路径不出场景范围（`scale_m`）；沿路径采样，运动模型的包围盒和本节其他模型至少保持 0.5 m。代码在 `server/app/site/plan.py` 的 `motion_problems`。
+
+### kit 里的运动函数
+
+都只依赖参数和 p（函数清单在 `page.KIT_API`）：
+
+- `drive(asset, path, p, {terrain, bob, dust})`：沿路径开，贴着可见地面（`groundAt`）起伏和倾斜，按模型高度轻微颠簸，扬尘，按行驶距离转动可动的轮子。
+- `fly(asset, path, p, {hover, bank, spin})`：沿路径飞，转弯时侧倾，爬升时俯仰，低速时悬停晃动，转动可动的旋翼和螺旋桨。
+- `aim(asset, {yaw, pitch})`：转动可动的 yaw 部件（炮塔），pitch 部件（炮管）挂在 yaw 部件上一起转；模型没有这些部件时什么都不做，返回 false。
+- `spinPart(asset, name, turns)`：把一个可动部件绕它的轴转若干圈。
+- `rotorDisc(asset, part, {rpm, t, ...})`：旋翼和机身连在一起拆不开时的替代品：在部件包围盒上画一个半透明、带运动模糊的旋转圆盘。
+- `dust(asset, amount, phase, heading)`：模型底部后方的尘土，朝行进反方向拖尾；`drive` 自动调用。
+- `muzzleFlash(asset, part, p, at, {dur})`：部件远端（炮口）的闪光和点光源，在 `p = at` 时最亮，跟着瞄准后的炮管。
+
+### 常驻动画和可复现截图
+
+旋翼、悬停、慢速转动这类「没有滚动也在动」的效果用 `kit.ambient(fn)` 注册（在 setup 里调用，返回取消注册的函数），或者由节模块导出 `ambient(ctx, t)`。运行时（`runtime/site.js`）对 `t` 有两种取法：
+
+- **浏览时**：一个常驻循环在两次滚动之间用真实时间（秒）调用它们，用户停下不滚时旋翼也在转。
+- **截图、录屏、`__seek`、以及系统设置了减少动态效果（`prefers-reduced-motion`）时**：`t = 全局进度 × 总时长`（每单位节长 2 秒），一帧只取决于 p，所以截图和录屏可以复现。
+
+### 拆出可动部件
+
+Sketchfab 模型通常是按材质切的几大块网格，轮子、炮塔并不是单独的节点。`assets.split_movable(asset_id)` 把它们拆出来：
+
+1. 候选来自视觉标注的部件（`source: "vision"`），按通用规则分类：名字里有 rotor / propeller / wheel / axle 等的是 `spin`；turret / cupola / head 是 `yaw`；名字是 gun / barrel 且细长的是 `pitch`，挂在它碰到的 yaw 部件上；高处又平又薄、覆盖大半个模型的圆盘也当旋翼。hull、track、skirt、door 等永远不拆。
+2. `infra/site/glb_tool.mjs split` 按每个部件的选择区域（旋翼是盘形带，轮子是圆柱，成对的轮子按 x 镜像）把三角形分进新节点 `mv_<name>`，节点原点就是转轴。原模型留作 `web.unsplit.glb`，再次拆分从它开始。
+3. **质量门**：一个部件有超过 15% 的三角形跨过选择区域边界，或者拆出来的三角形太少，就判为粗糙，不拆、不列出，其余部件重拆一次（最多 3 轮）。看图后觉得不对的部件可以用 `reject` 或 `quality: "rough"` 手工否掉。结果写进 `asset.json` 的 `movable`（名字、类型、轴、转轴点、父部件），没拆的写进 `movable_rough` 并注明原因。
+
+### T1 实测
+
+T1 带运动重新生成一次：683 秒、$3.49。之后的修复轮修掉暗色背景下地形发灰的问题，重新打包，再做一轮审查和修改：4 次调用、$0.60；评估通过（`js_errors` 0、可部署）；审查第一次 1 个 error，修改后仍剩 1 个，另有 5 个 warning（上一轮是 2 个 error，修改后剩 8 个）。数字来自 [motion_t1.json](media/site/motion_t1.json)。
+
+每行一节，p = 0.1 / 0.4 / 0.7 / 0.95：
+
+![T1 模型运动截图表](media/site/motion_t1.jpg)
+
+模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
+
+图里 ZTL-11 沿路径开过来，轮子转动，车后扬尘；Z-10 飞过城市，旋翼是一个半透明旋转圆盘；99A 跟着路径移动和转向。
+
+### T1 录屏
+
+用当前代码（`feat/site-motion` 7a35dd1）从同一份 plan、theme、节代码和模型重新打包，再用 `app.site.record` 录屏：15 秒、1920×1080、30 fps，共 450 帧；墙钟 777 秒，每帧 1.73 秒（SwiftShader 软件渲染）；MP4 20.0 MB（CRF 18）；页面错误 0。
+
+每隔 64 帧（约 2.1 秒）取一帧：
+
+![T1 录屏 8 帧](media/site/t1_motion_frames.jpg)
+
+模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
+
+6 秒片段（第 6–12 秒，ZTL-11 行驶、Z-10 飞行、三者对比，CRF 23，4.4 MB）：[t1_motion_6s.mp4](media/site/t1_motion_6s.mp4)
+
+看到的：ZTL-11 开过来时 8 个轮子在转，车后有扬尘；Z-10 的旋翼是圆盘，在暗背景上偏亮、偏不透明；对比节里两辆车一起开，Z-10 在后上方飞；各节的部件卡片都在画面上。99A 的炮塔没有转：它的炮塔、炮管在 `movable_rough` 里，`aim` 什么都不做，整车一起转向。天空大体是暗色，但 99A 部件节和 ZTL-11 节的地平线发灰蓝，Z-10 节的城市背景偏暖红，各节之间不完全一致。
+
+### 限制
+
+- T1 三个模型里只有 ZTL-11 的轮子拆成功了。99A 的炮塔、炮管和 Z-10 的旋翼按规则拆出来以后，看图发现不对，都被手工否掉了：Sketchfab 模型的网格是按材质切的，用包围盒选三角形会把车体或机身一起切下来一块。所以 Z-10 的旋翼是替代的圆盘（`rotorDisc`），99A 的炮塔和炮管不能单独转动，整车一起动。
+- 履带不会滚动。
+- 要做真正的关节运动（炮塔转、炮管俯仰、旋翼和履带转），需要部件本来就分开或者带骨骼的模型。
+
 ## 设计、sub-agent 和统一检查
 
 代码在 `server/app/site/design.py`、`workers.py`、`review.py`。

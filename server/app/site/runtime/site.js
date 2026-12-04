@@ -23,6 +23,13 @@ const MODS = readJSON('site-sections', {}) || {};
 const ASSETS = readJSON('site-assets', []) || [];
 const SECTIONS = PLAN.sections || [];
 const CAPTURE = new URLSearchParams(location.search).has('capture');
+// Ambient motion (idle spin, rotors, hover): fn(t) registered with kit.ambient and a section's
+// optional export ambient(ctx, t). Live: a runtime loop feeds wall-clock seconds. Capture mode,
+// any __seek call, and prefers-reduced-motion: t = globalP x totalSeconds (2 s per length unit),
+// so a frame depends only on the progress.
+const AMBIENT_SEC_PER_UNIT = 2;
+const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+let ambientLive = !CAPTURE && !REDUCED;
 
 window.__errors = [];
 window.__ready = false;
@@ -96,6 +103,24 @@ const stage = makeStage({ THREE, scene, camera, renderer, theme: THEME, plan: PL
                           post: { bloom: bloomPass, bokeh } });
 stage.RoomEnvironment = RoomEnvironment;
 stage.CSS2DObject = CSS2DObject;
+// owner '__world' runs in every section; a section id runs only while that section is shown
+stage.ambientFns = [];
+stage.addAmbient = (owner, fn) => {
+  if (typeof fn !== 'function') throw new Error('ambient(fn): fn must be a function of t (seconds)');
+  const h = { owner, fn, on: true };
+  stage.ambientFns.push(h);
+  return { remove() { h.on = false; const k = stage.ambientFns.indexOf(h); if (k >= 0) stage.ambientFns.splice(k, 1); } };
+};
+// kit.ambient(fn) returns an unregister FUNCTION (the documented kit API); it also carries .remove()
+// so code written against the handle form keeps working.
+function bindAmbient(kit, owner) {
+  kit.ambient = (fn) => {
+    const h = stage.addAmbient(owner, fn);
+    const un = () => h.remove();
+    un.remove = un;
+    return un;
+  };
+}
 
 // ---------------------------------------------------------------- assets
 const assets = {};
@@ -161,6 +186,7 @@ world.name = '__world';
 scene.add(world);
 const worldKit = makeKit({ THREE, scene, camera, renderer, theme: THEME, plan: PLAN, stage, assets, dom,
                            group: world, section: { id: '__world', assets: [] } });
+bindAmbient(worldKit, '__world');
 const worldProc = [];
 
 const secs = [];   // {sec, mod, ctx, start, len, fallback}
@@ -174,6 +200,7 @@ async function loadSections() {
     scene.add(group);
     const ctx = { THREE, scene, camera, renderer, theme: THEME, plan: PLAN, section: sec, assets, dom, group, stage, world };
     ctx.kit = makeKit(ctx);
+    bindAmbient(ctx.kit, sec.id);
     watchHotspots(ctx);
     let mod = null;
     if (MODS[sec.id]) {
@@ -202,6 +229,7 @@ function toFallback(e) {
   clearGroup(e.ctx.group);
   e.ctx.__hs.made.length = 0;
   e.ctx.__hs.claims.clear();
+  stage.ambientFns = stage.ambientFns.filter((h) => h.owner !== e.sec.id);
   e.mod = makeFallback(e.sec); e.fallback = true;
 }
 function clearGroup(g) { while (g.children.length) g.remove(g.children[0]); }
@@ -331,6 +359,48 @@ function frame(i, p, gp) {
     }
   }
   showPlanHotspots(e, p);
+  runAmbient(e, ambientTime(gp));
+}
+
+// ---------------------------------------------------------------- ambient time
+let liveT0 = null;   // performance.now() of the first live ambient frame
+const perfNow = () => (window.performance ? performance.now() : 0);
+function ambientTime(gp) {
+  if (ambientLive && liveT0 != null) return (perfNow() - liveT0) / 1000;
+  return clamp(gp) * total * AMBIENT_SEC_PER_UNIT;
+}
+function hasAmbient(e) {
+  if (e && typeof e.mod.ambient === 'function') return true;
+  return stage.ambientFns.some((h) => h.on && (h.owner === '__world' || (e && h.owner === e.sec.id)));
+}
+function runAmbient(e, t) {
+  stage.ambientT = t;
+  for (const h of stage.ambientFns.slice()) {
+    if (!h.on || (h.owner !== '__world' && h.owner !== e.sec.id)) continue;
+    try { h.fn(t); } catch (x) { h.on = false; err(h.owner, 'ambient', x); }
+  }
+  if (typeof e.mod.ambient === 'function') {
+    try { e.mod.ambient(e.ctx, t); } catch (x) { e.mod.ambient = null; err(e.sec.id, 'ambient', x); }
+  }
+}
+// Live loop: re-renders the current scroll position every animation frame while the shown
+// section (or the world) has ambient motion. Stops for good on the first __seek (capture,
+// recording) and never starts under prefers-reduced-motion.
+let ambientRaf = 0;
+function ambientTick() {
+  ambientRaf = 0;
+  if (!ambientLive) return;
+  if (liveT0 == null) liveT0 = perfNow();
+  const e = secs[cur];
+  if (!anim && hasAmbient(e)) render(shown);   // a pending scroll tick renders this frame anyway
+  ambientRaf = requestAnimationFrame(ambientTick);
+}
+function startAmbient() {
+  if (ambientLive && !ambientRaf) ambientRaf = requestAnimationFrame(ambientTick);
+}
+function stopAmbient() {
+  ambientLive = false;
+  if (ambientRaf) { cancelAnimationFrame(ambientRaf); ambientRaf = 0; }
 }
 function draw() {
   renderer.info.reset();
@@ -515,7 +585,7 @@ function render(gp, force = false, hint = null) {
   camState = snapCamera();
   draw();
   $('progress').style.width = `${(clamp(gp) * 100).toFixed(3)}%`;
-  window.__state = { section: secs[i].sec.id, p, globalP: gp };
+  window.__state = { section: secs[i].sec.id, p, globalP: gp, t: stage.ambientT };
 }
 function info() {
   const r = renderer.info;
@@ -554,6 +624,7 @@ function onResize() {
 }
 function seek(gp, hint) {
   if (anim) { cancelAnimationFrame(anim); anim = 0; }
+  stopAmbient();
   gp = clamp(Number(gp) || 0);
   target = shown = gp;
   expectGP = gp;
@@ -601,6 +672,9 @@ async function boot() {
   shown = target = scrollGP();
   render(shown, true);
   document.body.classList.add('ready');
+  window.__ambient = () => ({ live: ambientLive, running: !!ambientRaf, reduced: REDUCED, capture: CAPTURE,
+                              t: stage.ambientT ?? null, fns: stage.ambientFns.length });
   window.__ready = true;
+  startAmbient();
 }
 boot().catch((e) => { err('__site', 'boot', e); window.__ready = true; document.body.classList.add('ready'); });

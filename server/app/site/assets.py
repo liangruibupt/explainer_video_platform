@@ -483,6 +483,7 @@ def optimize(asset_id: str, budget_tris: int | None = None, log=None, *, turntab
             web, prev = Path(td) / "web.glb", Path(td) / "preview.glb"
             res = _tool(["optimize", raw, web, prev, json.dumps(opts)])
             web.replace(d / "web.glb")
+            (d / "web.unsplit.glb").unlink(missing_ok=True)  # stale: split again below
             tt = _turntable(prev, res["bbox_m"], d, log) if turntable else {}
         rec = load_asset(asset_id)  # re-read: keep anything written meanwhile
         rec["budget_tris"] = budget
@@ -513,6 +514,15 @@ def optimize(asset_id: str, budget_tris: int | None = None, log=None, *, turntab
             if not rec.get("thumb"):
                 rec["thumb"] = tt.get("thumb.jpg")
         _write(d, rec)
+    if rec.get("movable_specs"):  # the rebuilt web.glb has no movable nodes yet
+        try:
+            rec = split_movable(asset_id, rec["movable_specs"], log=log, reject=rec.get("movable_reject") or ())
+        except AssetError as e:
+            _say(log, f"可动部件重新拆分失败：{str(e)[:200]}")
+            with _lock(asset_id):
+                rec = load_asset(asset_id)
+                rec["movable"] = []
+                _write(d, rec)
     if thumb:
         try:  # textured thumbnail through the site runtime (replaces the clay frame)
             rec = make_thumb(asset_id, log=log)
@@ -826,4 +836,255 @@ def label_parts(asset_id: str, log=None, *, ask_images=None, force: bool = False
         rec["thumb"], rec["thumb_kind"] = "thumb.jpg", "textured"
         _write(d, rec)
     _say(log, f"{asset_id}：视觉标注 {len(parts)} 个部件（{what}）")
+    return rec
+
+
+# ---------------------------------------------------------------- movable parts
+
+MOVABLE_KINDS = ("spin", "yaw", "pitch", "roll")
+ROUGH_CROSSING = 0.15    # share of a part's triangles that cross its region boundary
+MIN_PART_TRIS = 8
+_SPIN_WORDS = {"rotor", "rotors", "propeller", "propellers", "prop", "props", "fan", "fans", "blade", "blades",
+               "wheel", "wheels", "tire", "tires", "tyre", "tyres", "axle", "rim", "rims", "impeller", "turbine"}
+_YAW_WORDS = {"turret", "cupola", "turntable", "head"}
+_PITCH_WORDS = {"gun", "guns", "barrel", "barrels", "cannon", "howitzer", "autocannon"}
+_NEVER = {"track", "tracks", "tread", "treads", "skirt", "skirts", "rack", "basket", "bin", "box", "launcher",
+          "launchers", "gear", "door", "hatch", "deck", "grille", "drum", "drums", "antenna", "body", "hull",
+          "fuselage", "chassis", "frame"}
+
+
+def _ext(b):
+    return [b[1][i] - b[0][i] for i in range(3)]
+
+
+def _vol(b):
+    e = _ext(b)
+    return max(0.0, e[0]) * max(0.0, e[1]) * max(0.0, e[2])
+
+
+def _overlap(a, b) -> float:
+    return _vol([[max(a[0][i], b[0][i]) for i in range(3)], [min(a[1][i], b[1][i]) for i in range(3)]]) \
+        if all(min(a[1][i], b[1][i]) > max(a[0][i], b[0][i]) for i in range(3)) else 0.0
+
+
+def _rotor_like(b, model) -> bool:
+    """A flat thin disc high up spanning much of the model (seen from above)."""
+    e, m = _ext(b), _ext(model)
+    span = max(e[0], e[2])
+    return (span > 0 and e[1] <= 0.12 * span and b[0][1] >= model[0][1] + 0.7 * m[1]
+            and span >= 0.5 * max(m[0], m[2]))
+
+
+def _long_thin(b) -> bool:
+    e = _ext(b)
+    L = max(e[0], e[2])
+    return L > 0 and L >= 2.5 * min(e[0], e[2]) and L >= 2.5 * e[1]
+
+
+def classify_part(part: dict, model_bbox) -> str | None:
+    """spin | yaw | pitch | None for one vision part, from its name and its box (generic)."""
+    words = set(re.split(r"[^a-z0-9]+", str(part.get("name") or "").lower())) - {""}
+    b = part["bbox_m"]
+    if words & _NEVER and not words & _SPIN_WORDS:
+        return None
+    if words & _SPIN_WORDS:
+        return "spin"
+    if words & _PITCH_WORDS and _long_thin(b):
+        return "pitch"
+    if words & _YAW_WORDS:
+        return "yaw"
+    if _rotor_like(b, model_bbox):
+        return "spin"
+    return None
+
+
+def _shrink(b, k=0.04):
+    e = _ext(b)
+    return [[b[0][i] + e[i] * k for i in range(3)], [b[1][i] - e[i] * k for i in range(3)]]
+
+
+def _region(spec: dict, model_bbox) -> dict:
+    """The selection region (glb_tool split) for one spec with a bbox_m."""
+    b, kind = spec["bbox_m"], spec["kind"]
+    e = _ext(b)
+    c = [(b[0][i] + b[1][i]) / 2 for i in range(3)]
+    r = {"name": spec["name"], "kind": kind, "parent": spec.get("parent"),
+         "outer": [list(b[0]), list(b[1])]}   # crossing is measured against the full box
+    if kind != "spin":
+        lo, hi = _shrink(b)
+        if kind == "yaw":   # a block sitting on something: raise the floor a bit more
+            lo[1] = b[0][1] + 0.08 * e[1]
+            top = spec.get("_body_top")
+            if top is not None and b[0][1] < top < b[0][1] + 0.6 * e[1]:
+                # the box reaches down into the body it sits on: start at the body's top
+                lo[1] = max(lo[1], top + 0.02 * e[1])
+        r.update(min=lo, max=hi)
+        return r
+    thin = e.index(min(e))
+    others = [i for i in range(3) if i != thin]
+    if _rotor_like(b, model_bbox) or e[thin] <= 0.5 * min(e[o] for o in others):
+        # rotor / propeller / fan: a disc about its thinnest extent; for a rotor over a body the
+        # bottom of the box is the top of that body, so only a band above it is taken
+        lo, hi = [list(x) for x in b]
+        lo[thin] = b[0][thin] + 0.15 * e[thin]
+        hi[thin] = b[1][thin] + 0.05 * e[thin]
+        # the vision box is approximate: blade tips may poke out of it
+        r.update(min=lo, max=hi, cyl={"axis": thin, "c": [c[i] for i in others],
+                                       "r": max(e[i] for i in others) / 2 * 1.08})
+        for i in others:
+            lo[i], hi[i] = lo[i] - 0.08 * e[i], hi[i] + 0.08 * e[i]
+            r["outer"][0][i], r["outer"][1][i] = lo[i], hi[i]
+        return r
+    # wheel-like: the horizontal axis whose extent differs most from the other two
+    ax = max((0, 2), key=lambda i: abs(e[i] - sum(e[j] for j in range(3) if j != i) / 2))
+    oth = [i for i in range(3) if i != ax]
+    d = sum(e[i] for i in oth) / 2
+    lo, hi = [list(x) for x in b]
+    r["cyl"] = {"axis": ax, "c": [c[i] for i in oth], "r": d / 2 * 0.98}
+    if ax == 0 and e[0] > 1.2 * d and abs(c[0]) < 0.1 * e[0]:
+        # one box over the wheels of both sides: only the outer bands, mirrored in x
+        lo[0], hi[0] = b[1][0] - 0.45 * d, b[1][0] + 0.02 * d
+        r["mirror_x"] = True
+    r.update(min=lo, max=hi)
+    return r
+
+
+def movable_specs(rec: dict) -> list[dict]:
+    """Movable candidates [{name, kind, parent, bbox_m}] from the vision parts (generic rules:
+    rotor-like flat discs and wheels spin, a turret yaws, a long thin gun pitches and rides on the
+    yaw part it touches; a candidate mostly inside another of the same kind is part of it)."""
+    model = rec.get("bbox_m") or [[0, 0, 0], [1, 1, 1]]
+    vis = [p for p in rec.get("parts") or [] if p.get("source") == "vision" and p.get("bbox_m")]
+    cands = []
+    for p in vis:
+        k = classify_part(p, model)
+        if k:
+            cands.append({"name": p["name"], "kind": k, "parent": None, "bbox_m": p["bbox_m"]})
+    out = []
+    for c in cands:  # drop attachments that sit inside a larger part of the same kind
+        inside = any(o is not c and o["kind"] == c["kind"] and _vol(o["bbox_m"]) > _vol(c["bbox_m"])
+                     and _overlap(o["bbox_m"], c["bbox_m"]) > 0.6 * _vol(c["bbox_m"]) for o in cands)
+        if not inside:
+            out.append(c)
+    yaws = [c for c in out if c["kind"] == "yaw"]
+    for c in out:
+        if c["kind"] != "pitch":
+            continue
+        g = 0.2 * max(_ext(c["bbox_m"]))   # a gun's rear end sits in or next to its mount
+        grow = [[v - g for v in c["bbox_m"][0]], [v + g for v in c["bbox_m"][1]]]
+        touch = [y for y in yaws if _overlap(grow, y["bbox_m"]) > 0]
+        if touch:
+            c["parent"] = max(touch, key=lambda y: _overlap(grow, y["bbox_m"]))["name"]
+    return out
+
+
+def _order(specs: list[dict]) -> list[dict]:
+    """Children before parents, then smaller before larger (first matching region wins)."""
+    depth = {}
+
+    def dep(s, seen=()):
+        if s["name"] in depth:
+            return depth[s["name"]]
+        p = next((o for o in specs if o["name"] == s.get("parent") and o["name"] not in seen), None)
+        depth[s["name"]] = 0 if p is None else dep(p, (*seen, s["name"])) + 1
+        return depth[s["name"]]
+    return sorted(specs, key=lambda s: (-dep(s), _vol(s["bbox_m"])))
+
+
+def _check_specs(specs, rec) -> list[dict]:
+    by = {p["name"]: p for p in rec.get("parts") or [] if p.get("bbox_m")}
+    out = []
+    for s in specs:
+        if not isinstance(s, dict) or s.get("kind") not in MOVABLE_KINDS:
+            raise AssetError(f"可动部件 {s!r}：kind 只能是 {' / '.join(MOVABLE_KINDS)}")
+        name = slug(s.get("name") or "")
+        bb = s.get("bbox_m") or (by.get(s.get("name")) or {}).get("bbox_m")
+        if not name or not bb:
+            raise AssetError(f"可动部件 {s.get('name')!r}：没有这个部件，也没有给 bbox_m")
+        out.append({"name": name, "kind": s["kind"], "parent": slug(s["parent"]) if s.get("parent") else None,
+                    "bbox_m": bb,
+                    "_own_box": bool(s.get("bbox_m")) and s["bbox_m"] != (by.get(s.get("name")) or {}).get("bbox_m"),
+                    **({"quality": s["quality"]} if s.get("quality") else {})})
+    names = {s["name"] for s in out}
+    vis = [p for p in rec.get("parts") or [] if p.get("source") == "vision" and p.get("bbox_m")]
+    for s in out:
+        if s["parent"] not in names:
+            s["parent"] = None
+        if s["kind"] == "yaw":  # the body it sits on: the largest other part under it
+            under = [p for p in vis if p["name"] != s["name"] and p["name"] not in names
+                     and _overlap(p["bbox_m"], s["bbox_m"]) > 0 and p["bbox_m"][0][1] < s["bbox_m"][0][1]]
+            if under:
+                s["_body_top"] = max(under, key=lambda p: _vol(p["bbox_m"]))["bbox_m"][1][1]
+    return out
+
+
+def split_movable(asset_id: str, specs: list[dict] | None = None, log=None, *,
+                  reject=()) -> dict:
+    """Split movable parts out of web.glb into nodes mv_<name> (origin = pivot) and write
+    asset.json `movable`. specs [{name, kind, parent?, bbox_m?, quality?}] (bbox_m defaults to the
+    part of that name); None derives them from the vision parts (movable_specs). A split whose
+    triangles cross the region boundary too often (> 15 %) or that takes almost nothing is rated
+    rough; rough parts and the names in `reject` (or specs with quality "rough", e.g. after a
+    visual check) are not split and not listed. The original stays as web.unsplit.glb; running
+    it again starts from that file. Returns asset.json."""
+    d = _dir(asset_id)
+    rec = load_asset(asset_id)
+    if not (rec.get("web") or {}).get("file"):
+        raise AssetError("还没有 web.glb，先优化模型")
+    specs = _check_specs(movable_specs(rec) if specs is None else specs, rec)
+    model = rec.get("bbox_m")
+    rejected = {slug(x) for x in reject} | {s["name"] for s in specs if s.get("quality") == "rough"}
+    unsplit = d / "web.unsplit.glb"
+    with _lock(asset_id):
+        if not unsplit.is_file():
+            shutil.copyfile(d / "web.glb", unsplit)
+        report: dict[str, dict] = {}
+        live = [s for s in specs if s["name"] not in rejected]
+        res = {"parts": []}
+        with tempfile.TemporaryDirectory(prefix="evp-site-split-", dir=d) as td:
+            out = Path(td) / "web.glb"
+            for _ in range(3):  # split, drop rough parts, split again without them
+                names = {s["name"] for s in live}
+                for s in live:
+                    if s["parent"] not in names:
+                        s["parent"] = None
+                regions = [_region(s, model) for s in _order(live)]
+                res = _tool(["split", unsplit, out, json.dumps(regions)]) if regions else {"parts": []}
+                rough = set()
+                for p in res["parts"]:
+                    q = "ok" if p["triangles"] >= MIN_PART_TRIS and p["crossing_ratio"] <= ROUGH_CROSSING else "rough"
+                    report[p["name"]] = dict(p, quality=q)
+                    if q == "rough":
+                        rough.add(p["name"])
+                if not rough:
+                    break
+                live = [s for s in live if s["name"] not in rough]
+            if live:
+                out.replace(d / "web.glb")
+            else:
+                shutil.copyfile(unsplit, d / "web.glb")
+        rec = load_asset(asset_id)
+        kinds = {s["name"]: s for s in specs}
+        movable, skipped = [], []
+        for s in specs:
+            p = report.get(s["name"]) or {}
+            if s["name"] in {x["name"] for x in live} and p.get("node"):
+                movable.append({"name": s["name"], "node": p["node"], "kind": s["kind"],
+                                "axis": p["axis"], "pivot_m": p["pivot_m"], "parent": p.get("parent"),
+                                "triangles": p["triangles"], "quality": "ok"})
+            else:
+                why = "visual" if s["name"] in rejected else (
+                    "empty" if not p.get("triangles") else f"crossing {p.get('crossing_ratio')}")
+                skipped.append({"name": s["name"], "kind": kinds[s["name"]]["kind"], "quality": "rough",
+                                "triangles": p.get("triangles", 0), "reason": why})
+        rec["movable"] = movable
+        rec["movable_rough"] = skipped
+        # kept for rebuilds (optimize re-splits); a part's box is re-read then (it may be rescaled)
+        rec["movable_specs"] = [{k: v for k, v in s.items() if not k.startswith("_")
+                                 and (k != "bbox_m" or s["_own_box"])} for s in specs]
+        rec["movable_reject"] = sorted(rejected)
+        rec["web"] = dict(rec["web"], bytes=(d / "web.glb").stat().st_size, unsplit="web.unsplit.glb")
+        _write(d, rec)
+    _say(log, f"{asset_id}：可动部件 {[m['name'] for m in movable]}"
+              + (f"，粗糙未拆 {[s['name'] for s in skipped]}" if skipped else ""))
     return rec

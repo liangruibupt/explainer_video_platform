@@ -55,6 +55,7 @@ class Fakes:
         self.design_feedback = []
         self.fail_sections = False
         self.eval_raises = False
+        self.sample_fix = "/*fixed*/s1"
 
 
 def setup(monkeypatch, tmp_path, fk: Fakes):
@@ -134,8 +135,17 @@ def setup(monkeypatch, tmp_path, fk: Fakes):
         assert sample_src.startswith("export default")
         return {sid: f"src {sid}" for g in groups for sid in g}, [Worker(g) for g in groups]
 
+    class SectionWorker:
+        def __init__(self, sd, k, ids, sample_src, log=None):
+            fk.calls.append(("sample_worker", k, list(ids), sample_src))
+            self.ids = list(ids)
+
+        def revise(self, issues):
+            fk.calls.append(("revise_sample", [i["section"] for i in issues]))
+            return {s: fk.sample_fix for s in self.ids}
+
     install(monkeypatch, "workers", SiteContext=FakeSiteContext, plan_groups=plan_groups,
-            run_workers=run_workers)
+            run_workers=run_workers, SectionWorker=SectionWorker)
 
     def global_review(sd, sources, groups, log=None):
         fk.review_rounds.append(dict(sources))
@@ -227,6 +237,57 @@ def test_review_revision_round_keeps_better(monkeypatch, tmp_path):
     assert final["errors_before"] == 1 and final["errors_left"] == 0 and final["kept"] == {"s2": "revised"}
     assert (P.site_dir(sid) / "sections" / "s2.js").read_text() == "/*fixed*/s2"
     assert "1 个 error 已修复" in P.step_of(P.read_job(sid), "review")["note"]
+
+
+def _review_with_sample_errors(monkeypatch, fk, second):
+    def global_review(sd, sources, groups, log=None):
+        fk.review_rounds.append(dict(sources))
+        if len(fk.review_rounds) == 1:
+            return {"issues": [{"section": "s1", "severity": "error", "kind": "overlap",
+                                "detail": "a"},
+                               {"section": "s2", "severity": "error", "kind": "camera_clip",
+                                "detail": "b"}], "summary": "two"}
+        return {"issues": second(sources), "summary": "after"}
+
+    install(monkeypatch, "review", global_review=global_review)
+
+
+def test_review_revises_sample_with_its_own_worker(monkeypatch, tmp_path):
+    fk = Fakes(tmp_path)
+    setup(monkeypatch, tmp_path, fk)
+    _review_with_sample_errors(monkeypatch, fk, lambda src: [])
+    sid = make(fk)
+    P.run(sid)
+    assert P.read_job(sid)["status"] == "done"
+    # a fresh one-section worker for the sample, numbered after the 3 group workers,
+    # with the design's sample source as reference
+    sw = [c for c in fk.calls if c[0] == "sample_worker"]
+    assert sw == [("sample_worker", 3, ["s1"], "export default {id:'s1'}")]
+    assert ("revise_sample", ["s1"]) in fk.calls and ("revise", ["s2"]) in fk.calls
+    assert fk.review_rounds[1]["s1"] == "/*fixed*/s1"   # in the same second review
+    final = json.loads((P.site_dir(sid) / "review" / "final.json").read_text())
+    assert final["kept"] == {"s1": "revised", "s2": "revised"} and final["errors_left"] == 0
+    assert (P.site_dir(sid) / "sections" / "s1.js").read_text() == "/*fixed*/s1"
+
+
+def test_review_sample_revision_not_better_keeps_original(monkeypatch, tmp_path):
+    fk = Fakes(tmp_path)
+    setup(monkeypatch, tmp_path, fk)
+    _review_with_sample_errors(monkeypatch, fk, lambda src: [
+        {"section": "s1", "severity": "error", "kind": "overlap", "detail": "still"}])
+    sid = make(fk)
+    P.run(sid)
+    final = json.loads((P.site_dir(sid) / "review" / "final.json").read_text())
+    assert final["kept"] == {"s1": "original", "s2": "revised"}
+    assert final["errors_before"] == 2 and final["errors_left"] == 1
+    assert (P.site_dir(sid) / "sections" / "s1.js").read_text() == "export default {id:'s1'}"
+
+
+def test_review_without_sample_errors_makes_no_sample_worker(monkeypatch, tmp_path):
+    fk = Fakes(tmp_path)
+    setup(monkeypatch, tmp_path, fk)
+    P.run(make(fk))
+    assert not any(c[0] == "sample_worker" for c in fk.calls)
 
 
 def test_sample_review_revise_then_approve(monkeypatch, tmp_path):

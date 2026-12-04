@@ -481,11 +481,216 @@ async function optimizeCmd([inp, webOut, previewOut, optsJson]) {
   };
 }
 
-const COMMANDS = { inspect: inspectCmd, optimize: optimizeCmd };
+// ---- movable parts -------------------------------------------------------------------------
+// split: move the triangles of each region into its own node mv_<name> whose origin is the
+// pivot (docs/SITE_CONTRACT.md, movable parts). Regions are in model space (the scene's world
+// space: metres, +Y up, +Z forward). Each triangle goes to the FIRST region containing its
+// centroid, so callers list nested parts (a gun on a turret) before their parents.
+//   region: {name, kind: spin|yaw|pitch|roll, parent: name|null, min, max,
+//            mirror_x (test |x|), cyl: {axis: 0|1|2, c: [a, b], r} (distance from a line)}
+// The pivot and axis come from the selected geometry: spin = bbox centre about its thinnest
+// extent; yaw = base centre (xz centre, min y) about +Y; pitch / roll = the end of the long
+// horizontal extent nearest the parent pivot (or the model centre), about the horizontal axis
+// across it (pitch) or along it (roll).
+function mat3Of(m) { // column-major 4x4 -> row-major 3x3
+  return [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]];
+}
+function inv3T(a) { // inverse transpose of a row-major 3x3
+  const [[a0, a1, a2], [b0, b1, b2], [c0, c1, c2]] = a;
+  const A = b1 * c2 - b2 * c1, B = -(b0 * c2 - b2 * c0), C = b0 * c1 - b1 * c0;
+  const det = a0 * A + a1 * B + a2 * C || 1e-12;
+  const inv = [
+    [A, -(a1 * c2 - a2 * c1), a1 * b2 - a2 * b1],
+    [B, a0 * c2 - a2 * c0, -(a0 * b2 - a2 * b0)],
+    [C, -(a0 * c1 - a1 * c0), a0 * b1 - a1 * b0],
+  ].map((r) => r.map((v) => v / det));
+  return [0, 1, 2].map((i) => [0, 1, 2].map((j) => inv[j][i]));
+}
+const mul3 = (m, v) => [0, 1, 2].map((i) => m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2]);
+const norm3 = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+const xform = (M, v) => [0, 1, 2].map((i) => M[i] * v[0] + M[i + 4] * v[1] + M[i + 8] * v[2] + M[i + 12]);
+
+export function inRegion(r, p, pad = 0) {
+  const q = r.mirror_x ? [Math.abs(p[0]), p[1], p[2]] : p;
+  for (let i = 0; i < 3; i++) if (q[i] < r.min[i] - pad || q[i] > r.max[i] + pad) return false;
+  if (r.cyl) {
+    const o = [0, 1, 2].filter((i) => i !== r.cyl.axis);
+    if (Math.hypot(q[o[0]] - r.cyl.c[0], q[o[1]] - r.cyl.c[1]) > r.cyl.r + pad) return false;
+  }
+  return true;
+}
+
+export function pivotOf(region, bb, ref) {
+  const kind = region.kind;
+  const c = bb[0].map((v, i) => (v + bb[1][i]) / 2);
+  const ext = bb[1].map((v, i) => v - bb[0][i]);
+  if (kind === "yaw") return { pivot: [c[0], bb[0][1], c[2]], axis: [0, 1, 0] };
+  if (kind === "spin" && region.cyl) { // the region's own axis line (wheel axle, rotor mast)
+    const a = region.cyl.axis, o = [0, 1, 2].filter((i) => i !== a);
+    const pivot = c.slice();
+    pivot[o[0]] = region.cyl.c[0];
+    pivot[o[1]] = region.cyl.c[1];
+    if (region.mirror_x && a === 0) pivot[0] = 0;
+    return { pivot, axis: [0, 1, 2].map((k) => (k === a ? 1 : 0)) };
+  }
+  if (kind === "spin") {
+    const i = ext.indexOf(Math.min(...ext));
+    return { pivot: c, axis: [0, 1, 2].map((k) => (k === i ? 1 : 0)) };
+  }
+  const L = ext[0] > ext[2] ? 0 : 2; // long horizontal axis
+  const end = Math.abs(bb[0][L] - ref[L]) <= Math.abs(bb[1][L] - ref[L]) ? bb[0][L] : bb[1][L];
+  const pivot = c.slice();
+  pivot[L] = end;
+  const along = [0, 1, 2].map((k) => (k === L ? 1 : 0));
+  const across = L === 0 ? [0, 0, 1] : [1, 0, 0];
+  return { pivot, axis: kind === "roll" ? along : across };
+}
+
+async function splitCmd([inp, out, regionsJson]) {
+  const regions = JSON.parse(regionsJson || "[]");
+  const rw = await io();
+  const doc = await rw.read(inp);
+  await doc.transform(fn.dequantize());
+  const sc = sceneOf(doc);
+  const [smin, smax] = bounds(sc);
+  const centre = smin.map((v, i) => (v + smax[i]) / 2);
+  // mesh users, to clone meshes shared by several nodes before editing their indices
+  const users = new Map();
+  sc.traverse((n) => { const m = n.getMesh(); if (m) users.set(m, (users.get(m) || 0) + 1); });
+  const sel = regions.map(() => []); // [{prim, M, tris: [i0, i1, i2, ...]}]
+  const stat = regions.map(() => ({ triangles: 0, crossing: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }));
+  const meshNodes = [];
+  sc.traverse((n) => { if (n.getMesh() && !n.getSkin() && !n.getExtension("EXT_mesh_gpu_instancing")) meshNodes.push(n); });
+  for (const n of meshNodes) {
+    let mesh = n.getMesh();
+    const M = n.getWorldMatrix();
+    let cloned = false;
+    for (let pi = 0; pi < mesh.listPrimitives().length; pi++) {
+      let prim = mesh.listPrimitives()[pi];
+      const idx = prim.getIndices(), pos = prim.getAttribute("POSITION");
+      if (prim.getMode() !== 4 || !pos || prim.listTargets().length) continue;
+      const vc = pos.getCount();
+      const W = new Float32Array(vc * 3), el = [0, 0, 0];
+      for (let i = 0; i < vc; i++) { pos.getElement(i, el); const w = xform(M, el); W[i * 3] = w[0]; W[i * 3 + 1] = w[1]; W[i * 3 + 2] = w[2]; }
+      const ix = idx ? Array.from({ length: idx.getCount() }, (_, i) => idx.getScalar(i)) : Array.from({ length: vc }, (_, i) => i);
+      const keep = [];
+      const got = regions.map(() => []);
+      for (let t = 0; t + 2 < ix.length; t += 3) {
+        const v = [ix[t], ix[t + 1], ix[t + 2]];
+        const cen = [0, 1, 2].map((k) => (W[v[0] * 3 + k] + W[v[1] * 3 + k] + W[v[2] * 3 + k]) / 3);
+        const r = regions.findIndex((g) => inRegion(g, cen));
+        if (r < 0) { keep.push(...v); continue; }
+        got[r].push(...v);
+        const s = stat[r];
+        s.triangles++;
+        const pad = 0.02 * Math.max(...regions[r].max.map((x, i) => x - regions[r].min[i]));
+        // crossing: a vertex outside the part's full (unshrunk) box
+        const ob = regions[r].outer ? { ...regions[r], min: regions[r].outer[0], max: regions[r].outer[1] } : regions[r];
+        const cross = v.some((i) => !inRegion(ob, [W[i * 3], W[i * 3 + 1], W[i * 3 + 2]], pad));
+        if (cross) s.crossing++;
+        for (const i of v) for (let k = 0; k < 3; k++) { s.min[k] = Math.min(s.min[k], W[i * 3 + k]); s.max[k] = Math.max(s.max[k], W[i * 3 + k]); }
+        if (!cross) { // pivots come from the triangles fully inside the region
+          s.inner = s.inner || [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+          for (const i of v) for (let k = 0; k < 3; k++) { s.inner[0][k] = Math.min(s.inner[0][k], W[i * 3 + k]); s.inner[1][k] = Math.max(s.inner[1][k], W[i * 3 + k]); }
+        }
+      }
+      if (keep.length === ix.length) continue;
+      if (!cloned && users.get(mesh) > 1) {
+        users.set(mesh, users.get(mesh) - 1);
+        mesh = mesh.clone();
+        n.setMesh(mesh);
+        cloned = true;
+        prim = mesh.listPrimitives()[pi];
+      }
+      got.forEach((tris, r) => { if (tris.length) sel[r].push({ prim, M, tris }); });
+      if (!keep.length) { mesh.removePrimitive(prim); pi--; continue; }
+      const big = vc > 65535;
+      const acc = doc.createAccessor().setType("SCALAR").setArray(big ? new Uint32Array(keep) : new Uint16Array(keep));
+      prim.setIndices(acc);
+    }
+  }
+  // pivots (parents first, so a child knows its parent's pivot)
+  const byName = new Map(regions.map((r, i) => [r.name, i]));
+  const piv = new Array(regions.length);
+  const order = [];
+  const visit = (i, seen = new Set()) => {
+    if (piv[i] !== undefined || seen.has(i)) return;
+    seen.add(i);
+    const p = byName.get(regions[i].parent);
+    if (p !== undefined) visit(p, seen);
+    const s = stat[i];
+    if (!s.triangles) { piv[i] = null; return; }
+    const ref = p !== undefined && piv[p] ? piv[p].pivot : centre;
+    piv[i] = pivotOf(regions[i], s.inner || [s.min, s.max], ref);
+    order.push(i);
+  };
+  regions.forEach((_, i) => visit(i));
+  const parentNode = sc.listChildren().length === 1 ? sc.listChildren()[0] : null;
+  const nodes = new Map();
+  const outParts = [];
+  for (const i of order) {
+    const r = regions[i], { pivot, axis } = piv[i];
+    const mesh = doc.createMesh(`mv_${r.name}`);
+    for (const { prim, M, tris } of sel[i]) {
+      const used = [...new Set(tris)].sort((a, b) => a - b);
+      const remap = new Map(used.map((v, k) => [v, k]));
+      const np = doc.createPrimitive().setMode(4).setMaterial(prim.getMaterial());
+      const R = mat3Of(M), N = inv3T(R);
+      for (const sem of prim.listSemantics()) {
+        const a = prim.getAttribute(sem);
+        const size = a.getElementSize();
+        const arr = new Float32Array(used.length * size);
+        const e = new Array(size).fill(0);
+        used.forEach((v, k) => {
+          a.getElement(v, e);
+          let o = e;
+          if (sem === "POSITION") o = xform(M, e).map((x, j) => x - pivot[j]);
+          else if (sem === "NORMAL") o = norm3(mul3(N, e));
+          else if (sem === "TANGENT") o = [...norm3(mul3(R, e)), e[3]];
+          for (let j = 0; j < size; j++) arr[k * size + j] = o[j];
+        });
+        const na = doc.createAccessor().setType(a.getType()).setArray(arr)
+          .setNormalized(sem.startsWith("COLOR") ? a.getNormalized() : false);
+        np.setAttribute(sem, na);
+      }
+      const ni = tris.map((v) => remap.get(v));
+      np.setIndices(doc.createAccessor().setType("SCALAR").setArray(used.length > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)));
+      mesh.addPrimitive(np);
+    }
+    // the mesh sits on a child node: quantisation may rewrite that child's transform, while
+    // mv_<name> keeps its origin at the pivot
+    const node = doc.createNode(`mv_${r.name}`).addChild(doc.createNode(`mv_${r.name}_mesh`).setMesh(mesh));
+    const p = byName.get(r.parent);
+    const pn = p !== undefined ? nodes.get(p) : null;
+    if (pn) {
+      node.setTranslation(pivot.map((v, j) => v - piv[p].pivot[j]));
+      pn.addChild(node);
+    } else if (parentNode && parentNode.getMatrix().every((v, j) => Math.abs(v - (j % 5 === 0 ? 1 : 0)) < 1e-9)) {
+      node.setTranslation(pivot);
+      parentNode.addChild(node);
+    } else {
+      node.setTranslation(pivot);
+      sc.addChild(node);
+    }
+    nodes.set(i, node);
+    const s = stat[i];
+    outParts.push({ name: r.name, node: `mv_${r.name}`, kind: r.kind, axis, pivot_m: r3(pivot),
+      parent: pn ? r.parent : null, triangles: s.triangles, crossing: s.crossing,
+      crossing_ratio: round(s.crossing / Math.max(1, s.triangles), 3), bbox_m: [r3(s.min), r3(s.max)] });
+  }
+  for (let i = 0; i < regions.length; i++) if (!piv[i]) outParts.push({ name: regions[i].name, node: null, triangles: 0, crossing: 0, crossing_ratio: 0 });
+  await doc.transform(fn.prune());
+  for (const m of doc.getRoot().listMeshes()) for (const q of m.listPrimitives()) fn.compactPrimitive(q);
+  await doc.transform(fn.prune(), fn.meshopt({ encoder: MeshoptEncoder, level: "medium" }));
+  writeFileSync(out, await rw.writeBinary(doc));
+  return { triangles: sceneTris(doc), parts: outParts };
+}
+
+const COMMANDS = { inspect: inspectCmd, optimize: optimizeCmd, split: splitCmd };
 
 const [cmd, ...args] = process.argv.slice(2);
 if (!COMMANDS[cmd]) {
-  process.stderr.write("usage: glb_tool.mjs inspect <in.glb> | optimize <in.glb> <web.glb> <preview.glb> '<opts json>'\n");
+  process.stderr.write("usage: glb_tool.mjs inspect <in.glb> | optimize <in.glb> <web.glb> <preview.glb> '<opts json>' | split <web.unsplit.glb> <web.glb> '<regions json>'\n");
   process.exit(1);
 }
 COMMANDS[cmd](args).then(
