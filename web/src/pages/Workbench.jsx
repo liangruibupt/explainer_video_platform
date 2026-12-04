@@ -12,6 +12,13 @@ const QUICK = [
   '光合作用的两个阶段：光反应和暗反应',
 ]
 
+const MODES = [
+  { id: 'fast', label: '快速', hint: '约 3–5 分钟、约 $1：每段一次 Opus 写绘制代码，按画风统一检查一次' },
+  { id: 'fine', label: '精细', hint: '约 10 分钟、约 $3：先做样张和设计约定（可人工确认），sub-agent 并行写分镜' },
+]
+const presetName = (presets, id) => (id === 'auto' ? '自动（按主题挑）'
+  : (presets.find((p) => p.id === id) || {}).name || id)
+
 export default function Workbench() {
   const nav = useNavigate()
   const [topic, setTopic] = useState('')
@@ -23,6 +30,10 @@ export default function Workbench() {
   const [clips, setClips] = useState(0)
   const [renderer, setRenderer] = useState('html')
   const [sampleReview, setSampleReview] = useState(false)
+  const [mode, setMode] = useState('fast')
+  const [stylePreset, setStylePreset] = useState('auto')
+  const [presets, setPresets] = useState([])
+  useEffect(() => { api('/presets').then(setPresets).catch(() => {}) }, [])
   const [musicChoices, setMusicChoices] = useState({ synth: '合成垫乐', none: '无音乐' })
   useEffect(() => { api('/music').then(setMusicChoices).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
@@ -36,7 +47,8 @@ export default function Workbench() {
       const j = await api('/jobs', {
         method: 'POST',
         body: JSON.stringify({ topic, seconds, ratio, captions, music, illustrations, clips, renderer,
-                               sample_review: renderer === 'html' && sampleReview }),
+                               ...(renderer === 'html' ? { mode, style_preset: stylePreset } : {}),
+                               sample_review: renderer === 'html' && mode === 'fine' && sampleReview }),
       })
       nav(`/jobs/${j.id}`)
     } catch (e) { setErr(e.message); setBusy(false) }
@@ -97,7 +109,7 @@ export default function Workbench() {
             <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} />
             <span />逐字字幕
           </label>
-          {renderer === 'html' && (
+          {renderer === 'html' && mode === 'fine' && (
             <label className="toggle" title="设计样张做好后先停下，你看过样张和设计约定，点「通过」或写意见让它重做，再并行写其余分镜">
               <input type="checkbox" checked={sampleReview} onChange={(e) => setSampleReview(e.target.checked)} />
               <span />样张需人工确认
@@ -108,6 +120,38 @@ export default function Workbench() {
           </button>
         </div>
       </div>
+      {renderer === 'html' && (
+        <div className="canvas-opts">
+          <div className="mode-row">
+            <div className="seg" role="radiogroup" aria-label="Canvas 模式">
+              {MODES.map((m) => (
+                <button key={m.id} role="radio" aria-checked={mode === m.id}
+                        className={mode === m.id ? 'on' : ''} onClick={() => setMode(m.id)}>{m.label}</button>
+              ))}
+            </div>
+            <span className="muted">{MODES.find((m) => m.id === mode).hint}</span>
+          </div>
+          <div className="preset-head">画风 <span className="muted">{presetName(presets, stylePreset)}</span></div>
+          <div className="preset-grid" role="radiogroup" aria-label="画风">
+            <button role="radio" aria-checked={stylePreset === 'auto'}
+                    className={`preset-card auto ${stylePreset === 'auto' ? 'on' : ''}`}
+                    onClick={() => setStylePreset('auto')} title="按主题和分镜自动挑一个画风">
+              <span className="thumb"><b>自动</b><small>按主题挑</small></span>
+              <span className="name">自动</span>
+            </button>
+            {presets.map((p) => (
+              <button key={p.id} role="radio" aria-checked={stylePreset === p.id}
+                      className={`preset-card ${stylePreset === p.id ? 'on' : ''}`}
+                      onClick={() => setStylePreset(p.id)} title={`${p.summary}（适合：${(p.best_for || []).join('、')}）`}>
+                <span className="thumb">
+                  {p.preview ? <img src={p.preview} alt="" loading="lazy" /> : <small>{p.id}</small>}
+                </span>
+                <span className="name">{p.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {err && <div className="error">{err}</div>}
 
       <div className="quick">
