@@ -262,7 +262,22 @@ ctx = {THREE, scene, camera, renderer, kit, theme, plan, section, assets: {id: {
 - Look: use theme colours (ctx.theme.palette) and the section mood
   (ctx.kit.lightRig / envMap / fog of section.mood or theme.mood_default) so every section
   looks like the same site. Match the reference section's look and density.
-- Only state facts given in the brief; no invented numbers."""
+- Only state facts given in the brief; no invented numbers.
+- MODELS MOVE. Every section that shows a vehicle, machine, creature or other object model
+  must move the model itself, not only orbit the camera around a frozen model:
+  ground vehicles ctx.kit.drive(asset, path, p) (follows the terrain, tilts, bobs, dust, wheels
+  roll); aircraft, boats, drones, birds ctx.kit.fly(asset, path, p) (banks into turns, hovers);
+  turrets, heads, arms ctx.kit.aim(asset, {yaw, pitch}) over p; wheels, rotors, propellers,
+  dishes ctx.kit.spinPart(asset, name, turns) when the model lists that part under
+  "movable", else ctx.kit.rotorDisc(asset, part, {rpm, t: p * 8}) as a fake spinning disc;
+  ctx.kit.muzzleFlash / ctx.kit.dust for accents. Even a close-up or a parts section adds
+  a small motion (a slow aim, a part turning, a short roll forward). When section.motion is
+  given ({asset, kind: drive|fly|aim|idle, path: [{p, pos, yaw}], yaw?, pitch?}) follow it: its
+  path is checked to stay clear of the other models and inside the scene. Moving models carry
+  their hotspots (hotspots follow parts) -- keep the camera following the moving model
+  (aim camPath targets at ctx.kit.bounds(asset) centre). Positions and yaw are world metres /
+  degrees, +Z is a model's forward. Motion is a function of p only (no clocks);
+  ctx.kit.ambient(fn) in setup registers idle motion fn(t) the runtime runs between scrolls."""
 
 WORKER_SYSTEM = """You are a section sub-agent of a cinematic 3D website generator. The site is
 one scroll-driven page built with three.js; every section is one camera move plus copy. You
@@ -320,6 +335,9 @@ def assets_text(assets: list[dict], max_parts: int = 30) -> str:
              "bbox_m": a.get("bbox_m"),
              "parts": [{"name": p.get("name"), "center_m": p.get("center_m")}
                        for p in (a.get("parts") or [])[:max_parts]]}
+        mv = [{"name": m.get("name"), "kind": m.get("kind"), "parent": m.get("parent")}
+              for m in (a.get("movable") or []) if isinstance(m, dict) and m.get("quality") != "rough"]
+        r["movable"] = mv or "none (fused geometry: move the whole model; rotorDisc for rotors)"
         rows.append(json.dumps(r, ensure_ascii=False))
     return "\n".join(rows) or "(no models: this site is procedural only)"
 
@@ -344,7 +362,7 @@ def section_brief(ctx: SiteContext, sid: str) -> dict:
     s = ctx.section(sid)
     i = ctx.index(sid)
     keep = {k: s.get(k) for k in ("id", "kind", "heading", "body", "assets", "camera", "hotspots",
-                                  "specs", "mood") if s.get(k) not in (None, [], "")}
+                                  "specs", "mood", "motion") if s.get(k) not in (None, [], "")}
     keep["position"] = f"section {i + 1} of {len(ctx.scenes)}"
     claims = facts_of(ctx.facts, s.get("facts") or [])
     if claims:

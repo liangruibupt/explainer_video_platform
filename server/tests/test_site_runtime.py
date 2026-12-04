@@ -767,6 +767,159 @@ export default {
 """
 
 
+# ------------------------------------------------------------------------------- motion helpers (motion A)
+MOTION_NODE = r"""
+import * as THREE from '%(three)s';
+import { makeKit, makeStage } from '%(kit)s';
+const renderer = { toneMappingExposure: 1 };
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 1000);
+const stage = makeStage({ THREE, scene, camera, renderer, theme: {}, plan: { scene: { scale_m: 20 } } });
+const box = (sx, sy, sz) => new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial());
+const cyl = (r, l) => { const g = new THREE.CylinderGeometry(r, r, l, 16); g.rotateZ(Math.PI / 2); return new THREE.Mesh(g, new THREE.MeshBasicMaterial()); };
+// a tank-like model: +Z forward, turret (yaw) on the body, gun (pitch) parented by meta only
+// (not in the scene graph), one wheel (spin, axis x), a nested sensor (yaw) inside the turret node
+const root = new THREE.Group(); root.name = 'tank';
+const body = box(3, 1, 5); body.position.set(0, 0.9, 0);
+const tur = new THREE.Group(); tur.name = 'mv_turret'; tur.position.set(0, 1.4, -0.3);
+const tm = box(1.8, 0.6, 2); tm.position.set(0, 0.3, 0); tur.add(tm);
+const gun = new THREE.Group(); gun.name = 'mv_gun'; gun.position.set(0, 1.7, 0.6);
+const gm = box(0.2, 0.2, 3); gm.position.set(0, 0, 1.5); gun.add(gm);
+const wheel = new THREE.Group(); wheel.name = 'mv_wheel'; wheel.position.set(1.6, 0.5, 1.5);
+wheel.add(cyl(0.5, 0.4));
+const sensor = new THREE.Group(); sensor.name = 'mv_sensor'; sensor.position.set(0.5, 0.6, 0); tur.add(sensor);
+sensor.add(box(0.2, 0.2, 0.2));
+root.add(body, tur, gun, wheel);
+scene.add(root);
+root.traverse((o) => { o.userData.__rest = { pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), vis: true }; });
+const meta = { bbox_m: [[-1.5, 0, -2.5], [1.5, 2, 2.5]], parts: [{ name: 'hull', node: 'nohull', bbox_m: [[-1.5, 0.4, -2.5], [1.5, 1.4, 2.5]] }],
+  movable: [
+    { name: 'turret', node: 'mv_turret', kind: 'yaw', axis: [0, 1, 0], pivot_m: [0, 1.4, -0.3], parent: null, quality: 'ok' },
+    { name: 'gun', node: 'mv_gun', kind: 'pitch', axis: [1, 0, 0], pivot_m: [0, 1.7, 0.6], parent: 'turret', quality: 'ok' },
+    { name: 'wheel', node: 'mv_wheel', kind: 'spin', axis: [1, 0, 0], pivot_m: [1.6, 0.5, 1.5], parent: null, quality: 'ok' },
+    { name: 'sensor', node: 'mv_sensor', kind: 'spin', axis: [0, 1, 0], pivot_m: [0.5, 2.0, -0.3], parent: 'turret', quality: 'ok' },
+    { name: 'bad', node: 'mv_bad', kind: 'spin', axis: [0, 1, 0], quality: 'rough' }] };
+const assets = { tank: { root, meta }, plain: { root: new THREE.Group(), meta: { bbox_m: [[-1, 0, -1], [1, 1, 1]] } } };
+scene.add(assets.plain.root);
+const kit = makeKit({ THREE, scene, camera, renderer, theme: {}, plan: {}, stage, assets, dom: {}, section: { id: 's', assets: ['tank'] }, group: scene });
+const W = (o) => { o.updateMatrixWorld(true); return new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).toArray().map((v) => +v.toFixed(4)); };
+const tipOf = () => { gm.updateMatrixWorld(true); return gm.localToWorld(new THREE.Vector3(0, 0, 1.5)).toArray().map((v) => +v.toFixed(3)); };
+const out = {};
+out.tip0 = tipOf();
+out.aimOk = kit.aim('tank', { yaw: 90, pitch: 0 });
+out.tipYaw = tipOf();          // gun rides on the turret although it is not its scene child
+out.gunPos = W(gun);
+kit.aim('tank', { yaw: 0, pitch: -20 });
+out.tipPitch = tipOf();
+kit.aim('tank', { yaw: 90, pitch: -20 }); const a1 = tipOf();
+kit.aim('tank', { yaw: 10, pitch: 5 }); kit.aim('tank', { yaw: 90, pitch: -20 }); const a2 = tipOf();
+out.aimRepeat = JSON.stringify(a1) === JSON.stringify(a2);
+kit.aim('tank', {});
+out.tipBack = tipOf();
+out.plainAim = kit.aim('plain', { yaw: 30 });
+out.spinNo = kit.spinPart('tank', 'bad', 1);
+out.spinOk = kit.spinPart('tank', 'wheel', 0.25);
+out.wheelPos = W(wheel);
+const wq = wheel.quaternion.clone();
+out.wheelAngle = +(2 * Math.acos(Math.min(1, Math.abs(wq.w))) / Math.PI * 180).toFixed(2);
+// drive on flat ground, then on terrain
+const path = [{ p: 0, pos: [0, 0, -10] }, { p: 1, pos: [0, 0, 10] }];
+const d0 = kit.drive('tank', path, 0, { dust: false, bob: 0 }), d1 = kit.drive('tank', path, 0.5, { dust: false, bob: 0 });
+out.d1 = { pos: d1.pos.toArray(), yaw: d1.yaw, dist: +d1.distance.toFixed(3), wheels: d1.wheels };
+out.wheelTurned = +(2 * Math.acos(Math.min(1, Math.abs(wheel.quaternion.w)))).toFixed(4);
+const d1b = kit.drive('tank', path, 0.5, { dust: false, bob: 0 });
+out.driveSame = d1b.pos.equals(d1.pos) && wheel.quaternion.equals(wheel.quaternion.clone());
+const yawPath = [{ p: 0, pos: [0, 0, 0], yaw: 0 }, { p: 1, pos: [10, 0, 0], yaw: 350 }];
+out.yawShort = +kit.drive('tank', yawPath, 0.5, { dust: false, terrain: false }).yaw.toFixed(3);
+out.yawTangent = +kit.drive('tank', [{ p: 0, pos: [0, 0, 0] }, { p: 1, pos: [10, 0, 0] }], 0.5, { dust: false }).yaw.toFixed(3);
+const ter = kit.terrain({ size: 200, res: 100, height: 12, flat: 4, seed: 3 });
+const hill = [{ p: 0, pos: [30, 0, -40] }, { p: 1, pos: [30, 0, 40] }];
+const samples = [];
+for (const p of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+  const r = kit.drive('tank', hill, p, { dust: false, bob: 0 });
+  samples.push({ y: r.pos.y, g: kit.groundAt(r.pos.x, r.pos.z), pitch: root.rotation.x, roll: root.rotation.z });
+}
+out.onGround = samples.every((s) => s.y >= s.g - 1e-6 && s.y - s.g < 2);
+out.tilts = samples.some((s) => Math.abs(s.pitch) > 0.01 || Math.abs(s.roll) > 0.01);
+out.groundVaries = Math.max(...samples.map((s) => s.g)) - Math.min(...samples.map((s) => s.g)) > 0.3;
+ter.object.visible = false;
+out.groundHidden = kit.groundAt(30, 0);
+// fly: banks into a turn, level on a straight
+const arc = [{ p: 0, pos: [-20, 8, 0] }, { p: 0.5, pos: [0, 10, 20] }, { p: 1, pos: [20, 8, 0] }];
+const f = kit.fly('tank', arc, 0.5, { hover: 0 });
+out.bank = +f.bank.toFixed(2);
+const fr = kit.fly('tank', arc.map((k) => ({ p: k.p, pos: [-k.pos[0], k.pos[1], k.pos[2]] })), 0.5, { hover: 0 });
+out.bankMirror = +fr.bank.toFixed(2);
+const fs = kit.fly('tank', [{ p: 0, pos: [0, 5, -20] }, { p: 1, pos: [0, 5, 20] }], 0.5, { hover: 0 });
+out.bankStraight = +fs.bank.toFixed(3);
+out.flyY = +f.pos.y.toFixed(3);
+// ambient: the kit delegates to the runtime's registry (site.js stage.addAmbient); unregister removes
+stage.ambientFns = [];
+stage.addAmbient = (owner, fn) => { const h = { owner, fn }; stage.ambientFns.push(h);
+  return { remove() { const k = stage.ambientFns.indexOf(h); if (k >= 0) stage.ambientFns.splice(k, 1); } }; };
+const un = kit.ambient((t) => kit.spinPart('tank', 'wheel', t));
+out.amb1 = stage.ambientFns.length;
+stage.ambientFns[0].fn(0.5);
+un(); out.amb2 = stage.ambientFns.length;
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(not NODE, reason="node not installed")
+def test_kit_motion_in_node(tmp_path):
+    f = tmp_path / "m.mjs"
+    f.write_text(MOTION_NODE % {"three": (RUNTIME / "vendor/three/build/three.module.js").as_uri(),
+                                "kit": (RUNTIME / "kit.js").as_uri()})
+    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    # aim: yaw 90 swings the gun (meta parent only) round the turret pivot (0, 1.4, -0.3)
+    assert o["tip0"] == [0, 1.7, 3.6]
+    assert o["aimOk"] and o["gunPos"] == [0.9, 1.7, -0.3]
+    assert o["tipYaw"] == [3.9, 1.7, -0.3]
+    assert o["tipPitch"][1] > 2.5 and o["tipPitch"][2] < 3.6     # pitch -20 deg lifts the muzzle
+    assert o["aimRepeat"] and o["tipBack"] == o["tip0"]
+    assert o["plainAim"] is False and o["spinNo"] is False      # no movable parts / rough part: no-op
+    assert o["spinOk"] and o["wheelPos"] == [1.6, 0.5, 1.5] and abs(o["wheelAngle"] - 90) < 0.01
+    # drive: half way along a 20 m straight, heading +Z, wheel rolled distance / radius
+    assert o["d1"]["pos"] == [0, 0, 0] and o["d1"]["yaw"] == 0 and o["d1"]["wheels"] == 1
+    assert abs(o["d1"]["dist"] - 10) < 0.01
+    assert abs(o["wheelTurned"] - (10 / 0.5) % (2 * math.pi)) < 0.01 or abs(o["wheelTurned"] - (2 * math.pi - (10 / 0.5) % (2 * math.pi))) < 0.01
+    assert o["driveSame"]
+    assert abs(o["yawShort"] - (-5)) < 1e-3                    # 0 -> 350 turns the short way
+    assert abs(o["yawTangent"] - 90) < 1e-3                    # +X travel faces +X
+    assert o["onGround"] and o["tilts"] and o["groundVaries"]
+    assert o["groundHidden"] == 0
+    assert o["bank"] != 0 and o["bankMirror"] == -o["bank"] and o["bankStraight"] == 0
+    assert abs(o["flyY"] - 10) < 0.01
+    assert o["amb1"] == 1 and o["amb2"] == 0
+
+
+DRONE_PARTS = [
+    {"name": "fuselage", "size": [1.2, 0.5, 2.4], "center": [0, 0.45, 0], "color": [0.35, 0.4, 0.46], "metal": 0.5},
+    {"name": "rotor", "size": [3.2, 0.04, 0.18], "center": [0, 0.9, 0], "color": [0.15, 0.15, 0.15]},
+]
+
+SECTION_MOTION = r"""
+// motion probe: rover drives across terrain, the drone flies a banked arc with a fake rotor
+export default {
+  setup(ctx) {
+    ctx.kit.terrain({ size: 160, res: 120, height: 6, flat: 6, seed: 5, color: '#4a4134', color2: '#9c8a6c' });
+  },
+  update(ctx, p) {
+    const k = ctx.kit;
+    // the fixture rover faces +X (normalised models face +Z), so its yaw is given
+    k.drive('rover', [{ p: 0, pos: [-14, 0, 6], yaw: -23 }, { p: 0.5, pos: [0, 0, 12], yaw: 0 }, { p: 1, pos: [14, 0, 6], yaw: 23 }], p);
+    k.fly('drone', [{ p: 0, pos: [-16, 9, -6] }, { p: 0.5, pos: [0, 11, 6] }, { p: 1, pos: [16, 9, -6] }], p);
+    k.rotorDisc('drone', 'rotor', { rpm: 400, t: p * 8 });
+    const c = k.bounds('rover').getCenter(new ctx.THREE.Vector3());
+    k.camPath([{ p: 0, pos: [c.x + 2, 8, 34], target: [c.x * 0.6, 4, 4] }, { p: 1, pos: [c.x + 2, 8, 34], target: [c.x * 0.6, 4, 4] }], 0);
+    k.textIn('heading', 1, 0);
+  },
+};
+"""
+
+
 def _ambient_site(tmp_path):
     meta = make_rover(tmp_path / "_assets")
     plan = json.loads(json.dumps(PLAN))
@@ -858,3 +1011,28 @@ def test_ambient_reduced_motion_has_no_loop(tmp_path):
     finally:
         b.close()
         pw.stop()
+
+
+def motion_site(d: Path) -> Path:
+    rover = make_rover(d / "_assets")
+    ddir = d / "_assets" / "drone"
+    info = make_glb(ddir / "web.glb", DRONE_PARTS, root_name="drone")
+    drone = {"id": "drone", "name": "Test drone", "source": "upload", "license": "CC0", "deploy_ok": True,
+             "web": {"file": "web.glb", "bytes": (ddir / "web.glb").stat().st_size, "triangles": info["triangles"]},
+             "bbox_m": info["bbox_m"], "parts": info["parts"], "_dir": str(ddir)}
+    plan = {"title": "motion", "subtitle": "", "language": "en", "site_type": "showcase",
+            "scene": {"world": "field", "scale_m": 30},
+            "sections": [{"id": "move", "kind": "feature", "heading": "Moving models", "body": "",
+                          "assets": ["rover", "drone"], "mood": "dusk"}]}
+    return page.build_page(d, plan, THEME, {"move": SECTION_MOTION}, [rover, drone])
+
+
+@needs_browser
+def test_motion_render(tmp_path):
+    motion_site(tmp_path)
+    shots = [("move", 0.0), ("move", 0.35), ("move", 0.7), ("move", 0.35)]
+    paths, rows = page.render_stills(tmp_path, shots, tmp_path / "stills", w=800, h=450)
+    for row in rows:
+        assert row["errors"] == [], row
+    assert _diff(paths[0], paths[1]) > 1 and _diff(paths[1], paths[2]) > 1     # the models move
+    assert _diff(paths[1], paths[3]) < 0.5                                      # deterministic in p
