@@ -1,0 +1,195 @@
+{
+ "theme": {
+  "bg": "#102820",
+  "ink": "#f4e9d5",
+  "dim": "#93a596",
+  "accent": "#f2b544",
+  "accent2": "#e58a6b",
+  "font": "\"Noto Serif CJK SC\",\"Noto Sans CJK SC\",serif"
+ },
+ "type": {
+  "title": 0.076,
+  "subtitle": 0.05,
+  "label": 0.034,
+  "small": 0.026
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 14,
+  "out_frames": 12,
+  "enter": "按词组淡入 + 遮罩上移",
+  "exit": "fade",
+  "rule": "每段从空白版面开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeOutQuart",
+  "beat_lead_frames": 4,
+  "rhythm": "文字按口播词组出现；栏线先划出再落字；不弹跳"
+ },
+ "motifs": [
+  {
+   "name": "hairline",
+   "helper": "rule",
+   "desc": "细横线/竖线，先于文字划出；分隔栏位、标题下划线、承重词下的琥珀强调线"
+  },
+  {
+   "name": "phrase",
+   "helper": "phrase",
+   "desc": "大号衬线句子按口播词组逐段遮罩上移出现；{s, hi:1} 的承重词加粗并用琥珀色"
+  },
+  {
+   "name": "big number",
+   "helper": "bigNumber",
+   "desc": "一屏一个数字：超大衬线数字从 from 计数到 to，单位小一号琥珀色"
+  },
+  {
+   "name": "module",
+   "helper": "block",
+   "desc": "无圆角的版面模块：顶部粗栏线 + 编号 + 衬线标题 + 一行说明；用于组成部分、对比栏、要点"
+  },
+  {
+   "name": "step numeral",
+   "helper": "stepMark",
+   "desc": "01/02 衬线编号 + 短栏线；当前步骤琥珀色，其余 dim"
+  },
+  {
+   "name": "bar",
+   "helper": "bar",
+   "desc": "极简柱/条：细线轨道 + 琥珀实心条按 t 生长，小字标签"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的段落标题；opts {f, sub, align, color, y}；给 f 时遮罩上移入场，副标题稍后"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "细线框文字块，按 measureText 定尺寸并按 maxW 换行；opts {size, weight, maxW, pad, align, anchor, fill, stroke, color, alpha, radius}；默认直角、无填充"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行短文字；opts {size, weight, color, align, baseline, alpha, maxW}；超宽时缩字但不低于 H*0.03"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "细直线箭头 + 开口箭头，画到 opts.t；opts {t, color, width, head, dash, alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，默认 easeOutQuart；支持 linear/easeOutCubic/easeInOutCubic"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从 at 帧起 dur 帧（默认 in_frames）的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame|null",
+   "desc": "当前段 T.sceneBeats 中该词的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames；无时间戳时用 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "段落入场 alpha（in_frames）"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "段落退场 alpha，末帧为 0（out_frames）"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "带种子的伪随机数"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前字体换行：中文按字、拉丁按词，\\n 强制换行，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css",
+   "desc": "kind 为 title|subtitle|label|small 或像素数；H 缺省为 T.H 或 1080"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用版面：左右边距、顶部边距，y1 在字幕区上方"
+  },
+  {
+   "name": "rule",
+   "sig": "rule(ctx, x, y, len, opts)",
+   "desc": "细栏线划出；opts {t, vertical, color, width, alpha}"
+  },
+  {
+   "name": "phrase",
+   "sig": "phrase(ctx, segs, x, y, opts) -> {x, y, w, h}",
+   "desc": "词组逐段遮罩上移；segs 为数组（字符串或 {s, hi, color}，'\\n' 换行）或用 | 分隔的字符串；opts {f, at, stagger, dur, size, weight, color, hiColor, maxW, lineH, alpha}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "大数字计数，左上对齐；size 为像素或 H 的比例；opts {from, to, t, decimals, prefix, suffix, color, alpha}"
+  },
+  {
+   "name": "block",
+   "sig": "block(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "版面模块：顶部栏线按 t 划出后落字；opts {t, label, sub, num, hot, alpha}"
+  },
+  {
+   "name": "stepMark",
+   "sig": "stepMark(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "步骤编号 + 短栏线；opts {n, on, t, alpha}"
+  },
+  {
+   "name": "bar",
+   "sig": "bar(ctx, x, y, w, h, opts)",
+   "desc": "条形：轨道细线 + 琥珀条生长；opts {t, value, color, label, vertical, alpha}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "grain",
+   "sig": "grain(ctx, W, H, seed, o)",
+   "desc": "[画风预置] film grain: n tiny dots of colour c at alpha a, seeded (static per seed)"
+  },
+  {
+   "name": "columnRules",
+   "sig": "columnRules(ctx, W, H, cols, o)",
+   "desc": "[画风预置] hairline column rules: cols columns inside the margins, drawn up to t; o {color, alpha, t, top, bottom}"
+  },
+  {
+   "name": "quoteMark",
+   "sig": "quoteMark(ctx, x, y, size, o)",
+   "desc": "[画风预置] big opening quote mark at x,y (top-left) of height size; o {color, alpha}"
+  },
+  {
+   "name": "kicker",
+   "sig": "kicker(ctx, text, x, y, o)",
+   "desc": "[画风预置] small letter-spaced kicker label; returns its width; o {color, size}"
+  }
+ ],
+ "notes": "画风预置 editorial（杂志社论）：深墨绿底、纸白高反差衬线大字、琥珀黄结构色与细栏线，像一本严肃杂志的跨页，适合观点、商业与文化评论\n颜色含义：ink 为正文和衬线大字；dim 为栏线、编号和次要说明；accent 琥珀只给结构线（模块顶线、强调线、箭头终点）和承重词或关键数字；accent2 珊瑚只用于反方、风险、代价，一屏最多一处。版式：12 栏网格，内容左对齐压在左侧 7–8 栏，右侧留白，不做居中对称；标题上方用 kicker（如“PART 02”），标题下方 rule 划线。每段顺序：grain → columnRules(t 由 reveal(f,0,20) 控制) → kicker/title → 主体。主体每屏只放一句大字或一个数字，最多 3–4 个模块。动效：先划线再落字，文字用 phrase 或 title 遮罩上移，easeOutQuart，不弹跳、不发光、不用渐变和圆角卡片。所有文字在 p=0.6 前出完；节拍用 beatAt(word, 回退帧)；draw() 开头设 ctx.globalAlpha = T.k.exit(f, n)，所有 kit 函数都在当前 globalAlpha 上相乘。底部 16% 只留给字幕。",
+ "preset": "editorial"
+}

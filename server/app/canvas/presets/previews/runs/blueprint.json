@@ -1,6 +1,22 @@
 {
  "id": "blueprint",
- "kind": "static",
- "cost_usd": 0,
- "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 18800,
+ "motifs": [
+  "frameBox",
+  "stepMark",
+  "node",
+  "leader",
+  "flow",
+  "bigNumber"
+ ],
+ "kit_seconds": 217,
+ "input_tokens": 6543,
+ "output_tokens": 26355,
+ "calls": 1,
+ "cost_usd": 0.692
 }

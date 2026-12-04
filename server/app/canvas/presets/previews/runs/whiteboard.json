@@ -1,6 +1,22 @@
 {
  "id": "whiteboard",
- "kind": "static",
- "cost_usd": 0,
- "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 16508,
+ "motifs": [
+  "circleMark",
+  "underlineMark",
+  "stepMarker",
+  "bigNumber",
+  "stickFigure",
+  "tick"
+ ],
+ "kit_seconds": 185,
+ "input_tokens": 6513,
+ "output_tokens": 21733,
+ "calls": 1,
+ "cost_usd": 0.576
 }

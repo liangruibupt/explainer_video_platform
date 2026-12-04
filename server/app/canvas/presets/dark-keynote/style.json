@@ -1,0 +1,237 @@
+{
+ "theme": {
+  "bg": "#0a0c11",
+  "ink": "#f2f4f8",
+  "dim": "#8a93a6",
+  "accent": "#4cc9f0",
+  "accent2": "#ff9f43",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.062,
+  "subtitle": 0.044,
+  "label": 0.033,
+  "small": 0.027
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 10,
+  "enter": "fade+rise 20px",
+  "exit": "fade",
+  "rule": "每段从空白网格背景开始，结尾 out_frames 内淡出全部元素",
+  "rise_px": 20
+ },
+ "motion": {
+  "reveal_by": 0.55,
+  "ease": "easeOutCubic",
+  "beat_lead_frames": 4,
+  "rhythm": "元素按 4-6 帧错峰入场，关键数字落定后静止 ≥1 秒",
+  "stagger_frames": 5
+ },
+ "motifs": [
+  {
+   "name": "card",
+   "helper": "card",
+   "desc": "固定尺寸的深灰圆角卡片（标题 + 说明行），模块、步骤、对比栏都用它；active 时加 1px 青色描边与左侧色条，tone:'accent2' 表示代价/对比面"
+  },
+  {
+   "name": "chip",
+   "helper": "chip",
+   "desc": "胶囊标签：前置实心小方块 + 短词，用于关键词、分类、标记；active 时描边和小方块变成强调色"
+  },
+  {
+   "name": "node",
+   "helper": "node",
+   "desc": "圆形节点，中心放数字或短词（如 VS、1、A），下方可带说明；用于流程节点和对比中点"
+  },
+  {
+   "name": "stepBadge",
+   "helper": "stepBadge",
+   "desc": "方形编号徽章，state 为 todo/active/done，用于步骤序号与进度"
+  },
+  {
+   "name": "bigNumber",
+   "helper": "bigNumber",
+   "desc": "等宽大数字，opts.t 控制从 from 计数到 to，后缀缩小显示；用于关键数字，落定后保持静止"
+  },
+  {
+   "name": "barChart",
+   "helper": "barChart",
+   "desc": "细基线 + 实心柱，柱子错峰升起，hi 号柱用强调色；用于简单的趋势和对比"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全区的场景标题，下方有一条青色短线；opts {f, n, sub, align, color, alpha}，传 f 时按入场规则淡入上浮，同时传 n 时一并淡出"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h, lines}",
+   "desc": "按 measureText 计算尺寸的文本面板，换行宽度受 maxW（面板总宽）限制；opts {size, weight, maxW, minW, minH, pad, align, anchor, fill, stroke, color, alpha, radius, mono, t}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "不带面板的单行短文本；opts {size, weight, color, align, baseline(默认 middle), alpha, t, mono, maxW(超宽时缩字，不低于 0.03H)}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头，画到 opts.t 的进度；opts {t, color(默认 accent), width, head(px，0 表示无箭头), dash(true 或数组), alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动函数，结果钳制在 0..1；kind 可选 linear|easeOutCubic|easeInCubic|easeInOutCubic|easeOutQuad"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "元素从第 at 帧开始、持续 dur 帧的缓动进度（dur 默认 12）"
+  },
+  {
+   "name": "stagger",
+   "sig": "stagger(i, at, step) -> frame",
+   "desc": "第 i 个元素的入场帧 = at + i*step（step 默认 5）"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word, beats?) -> frame|null",
+   "desc": "当前场景中该节拍词的帧号（读取 T.sceneBeats，也可直接传入 beats）"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback, beats?) -> frame",
+   "desc": "返回 beat(word) 减去 beat_lead_frames；该词没有时间信息时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场 alpha，in_frames 内从 0 升到 1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场 alpha，n-out_frames 之前为 1，最后一帧为 0"
+  },
+  {
+   "name": "sceneAlpha",
+   "sig": "sceneAlpha(f, n) -> 0..1",
+   "desc": "enter(f)*exit(f,n)"
+  },
+  {
+   "name": "rise",
+   "sig": "rise(t) -> px",
+   "desc": "入场上浮偏移量 (1-t)*rise_px"
+  },
+  {
+   "name": "clamp",
+   "sig": "clamp(v) -> 0..1",
+   "desc": "把数值钳制到 0..1"
+  },
+  {
+   "name": "lerp",
+   "sig": "lerp(a, b, t) -> number",
+   "desc": "线性插值，t 会被钳制"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "带种子的伪随机数生成器（mulberry32）"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文逐字、拉丁文逐词，'\\n' 强制换行，过长的单词逐字断开，不丢字符"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css",
+   "desc": "css 字体串；kind 为 title|subtitle|label|small（H 的比例）或像素数，H 默认取 T.H 或 1080"
+  },
+  {
+   "name": "px",
+   "sig": "px(kind, H?) -> px",
+   "desc": "字号对应的像素值"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：去掉左右和顶部边距，y1 位于字幕区之上"
+  },
+  {
+   "name": "roundRect",
+   "sig": "roundRect(ctx, x, y, w, h, r)",
+   "desc": "只建立圆角矩形路径，由调用方自己 fill/stroke"
+  },
+  {
+   "name": "card",
+   "sig": "card(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "母题卡片；opts {head, body(字符串或数组), active, tone, t, alpha, pad, align, valign, headSize, bodySize, color, bodyColor, fill, stroke}，文字超出时缩字（不低于 0.03H）"
+  },
+  {
+   "name": "chip",
+   "sig": "chip(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "胶囊标签；opts {size, weight, active, tone, t, alpha, anchor:'tl'|'center', maxW, color}"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, cx, cy, r, opts) -> {x, y, w, h}",
+   "desc": "以 (cx,cy) 为圆心的节点；opts {text, sub, active, filled, tone, t, alpha, size, subColor}"
+  },
+  {
+   "name": "stepBadge",
+   "sig": "stepBadge(ctx, cx, cy, size, opts) -> {x, y, w, h}",
+   "desc": "以 (cx,cy) 为中心的方形编号；opts {num, state:'todo'|'active'|'done', tone, t, alpha}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, opts) -> {x, y, w, h, value}",
+   "desc": "(x,y) 为左上角的等宽大数字；opts {from, to, t(计数进度), decimals, prefix, suffix, size(默认 0.16H), color, align, alpha}"
+  },
+  {
+   "name": "barChart",
+   "sig": "barChart(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "柱状图；opts {values, labels, max, t(生长进度), hi, tone, barColor, decimals, suffix, prefix, showValues, alpha}"
+  },
+  {
+   "name": "meter",
+   "sig": "meter(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "进度条；opts {value 0..1, t, tone, alpha}"
+  },
+  {
+   "name": "bracket",
+   "sig": "bracket(ctx, x1, y1, x2, y2, opts)",
+   "desc": "方括号，从中点向两端展开；opts {t, depth, flip, color, width, text, alpha}"
+  },
+  {
+   "name": "underline",
+   "sig": "underline(ctx, x, y, w, opts)",
+   "desc": "从左向右生长的强调下划线；opts {t, tone, width, alpha}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "bgGrid",
+   "sig": "bgGrid(ctx, W, H, step, o)",
+   "desc": "[画风预置] background grid: thin lines every step px, every major-th line stronger"
+  },
+  {
+   "name": "vignette",
+   "sig": "vignette(ctx, W, H, strength, color)",
+   "desc": "[画风预置] radial vignette darkening the corners by strength (0..1)"
+  }
+ ],
+ "notes": "画风预置 dark-keynote（暗场科技发布会）：近黑底 + 细网格，大字号无衬线，一青一橙两个强调色，适合 AI、云、芯片等技术原理讲解\n颜色含义固定：accent 青 #4cc9f0 表示主角、当前步骤、数据流向；accent2 橙 #ff9f43 只用于代价、瓶颈或对比的另一面；ink 用于正文和标题；dim 用于说明文字、未激活元素和坐标轴；面板一律 #151922 填充、#262c38 1px 描边、圆角 8px。禁止渐变、发光、彩虹色和紫色。背景：draw() 开头先调用 T.k.bgGrid(ctx,W,H,48,{}) 和 T.k.vignette(ctx,W,H,0.35)，背景不乘 exit；随后设置 ctx.globalAlpha = T.k.exit(f,n)，再绘制所有元素（kit 的所有函数都会把 alpha 乘到现有 globalAlpha 上，所以整体淡出自动生效）。每个元素用 opts.t = T.k.reveal(f, at, 12) 实现淡入加上浮 20px，入场帧用 T.k.stagger 错开 4-6 帧；所有文字必须在 p=0.55 前完全出现。布局：左对齐网格，标题固定在 safe 区左上（T.k.title），内容区从标题框底部再往下 0.05H 开始，到 safe.y1 为止；一屏只讲一个结构，最多 4-5 个主元素，文字少而大，标签不小于 0.033H（small 只用于极次要的注释，实际字号仍不低于 0.03H）。数字一律用等宽字体（bigNumber / label mono:true），计数结束后至少静止 30 帧。节拍：每个 cue 的入场帧 = T.k.beatAt(word, Math.round(n*比例))。画面任何时段都要有东西在动：用当前步骤的高亮切换、箭头生长、柱子升起来填满时间线，但背景始终静止。",
+ "preset": "dark-keynote"
+}

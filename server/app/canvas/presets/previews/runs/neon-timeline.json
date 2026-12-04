@@ -1,13 +1,23 @@
 {
  "id": "neon-timeline",
- "sample": "prefill",
- "rounds": 1,
- "errors": [],
- "warnings": 2,
- "theme_kept": true,
- "input_tokens": 32493,
- "output_tokens": 27097,
- "cost_usd": 0.84,
- "preview_bytes": 114881,
- "kind": "live"
+ "kind": "cached-kit",
+ "kit_attempts": 2,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 18694,
+ "motifs": [
+  "bigNumber",
+  "card",
+  "chip",
+  "node",
+  "stepMarker",
+  "bracket",
+  "trace"
+ ],
+ "kit_seconds": 267,
+ "input_tokens": 25575,
+ "output_tokens": 35092,
+ "calls": 2,
+ "cost_usd": 1.005
 }

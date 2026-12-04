@@ -1,0 +1,200 @@
+{
+ "theme": {
+  "bg": "#fafaf7",
+  "ink": "#1d1f24",
+  "dim": "#7b8088",
+  "accent": "#e03131",
+  "accent2": "#1c6fd6",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.064,
+  "subtitle": 0.045,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 10,
+  "out_frames": 10,
+  "enter": "马克笔描出",
+  "exit": "fade",
+  "rule": "每段从干净白板开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeOutCubic",
+  "beat_lead_frames": 4,
+  "rhythm": "边讲边画：每个 beat 画出一个新元素，线条 12-20 帧描完"
+ },
+ "motifs": [
+  {
+   "name": "红笔圈",
+   "helper": "circleMark",
+   "desc": "红色手绘椭圆圈住本段唯一的关键点（一个词、一个数字、一个模块）；每段最多一次"
+  },
+  {
+   "name": "红笔下划线",
+   "helper": "underlineMark",
+   "desc": "关键词下方一笔略上扬的红线，可 double 两道；与 circleMark 二选一"
+  },
+  {
+   "name": "步骤标记",
+   "helper": "stepMarker",
+   "desc": "手绘圆圈里写编号，用于步骤/序号/时间点；active 时用红色加粗表示当前步骤"
+  },
+  {
+   "name": "大数字",
+   "helper": "bigNumber",
+   "desc": "蓝色超大数字，可从 from 计数到 value，用于关键数据、百分比、年份"
+  },
+  {
+   "name": "火柴人",
+   "helper": "stickFigure",
+   "desc": "简笔人物，表示用户、角色、观众；按 t 逐笔画出头、身、手、腿"
+  },
+  {
+   "name": "对勾",
+   "helper": "tick",
+   "desc": "手写对勾，用于小结要点、完成状态、正确选项"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的标题，马克笔从左到右描出并带一道黑色下划线；opts {f, sub, align, color}，给 f 时按入场规则出现"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "手绘方框包住文字，尺寸由 measureText 决定，按 maxW 换行；opts {size, weight, maxW, minW, pad, align, anchor:'tl'|'center', fill, stroke(false=无框), color, alpha, t, seed}；t 先描框后写字；radius 忽略（手绘角）"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "一段无框短文字；opts {size, weight, color, align, baseline, alpha, t}，t<1 时从左到右擦出"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "手绘直箭头，画到 opts.t；opts {t, color, width, head, dash, seed}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，kind: linear|easeOutCubic|easeInOutCubic|easeOutQuad|easeInCubic，默认 motion.ease，夹在 0..1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧（先精确后包含匹配）"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames；无时间时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 内 0→1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，n-out_frames 前为 1，最后一帧为 0"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "种子伪随机数（mulberry32）"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文逐字、拉丁逐词、超长词逐字断开、\\n 强制换行，不丢字符"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css font",
+   "desc": "kind = title|subtitle|label|small 或像素数；H 默认 T.H 或 1080；weight 默认 700"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：左右/顶部边距，y1 在字幕区之上"
+  },
+  {
+   "name": "penPath",
+   "sig": "penPath(ctx, pts, opts) -> [x, y] | undefined",
+   "desc": "kit 内部马克笔折线（圆头、轻微固定抖动），画到 opts.t，返回笔尖位置；opts {t, color, width, wobble, seed, dash, alpha}"
+  },
+  {
+   "name": "board",
+   "sig": "board(ctx, opts)",
+   "desc": "画两三块 3% 灰色擦拭残影，每个场景 draw 开头调用一次；opts {seed, alpha}"
+  },
+  {
+   "name": "circleMark",
+   "sig": "circleMark(ctx, x, y, w, h, opts)",
+   "desc": "以 (x,y) 为中心、宽 w 高 h 的红笔圈，画到 opts.t；opts {t, color, width, seed, alpha}"
+  },
+  {
+   "name": "underlineMark",
+   "sig": "underlineMark(ctx, x, y, w, opts)",
+   "desc": "从 (x,y) 起长 w 的红笔下划线；opts {t, color, width, double, seed, alpha}"
+  },
+  {
+   "name": "stepMarker",
+   "sig": "stepMarker(ctx, x, y, r, opts)",
+   "desc": "圆心 (x,y) 半径 r 的手绘编号圈；opts {n, t, active, color, alpha, seed}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "大数字（默认蓝色），显示 from+(value-from)*t；opts {value, from, t, decimals, prefix, suffix, color, align, alpha, wipe}"
+  },
+  {
+   "name": "stickFigure",
+   "sig": "stickFigure(ctx, x, y, size, opts)",
+   "desc": "脚底中心 (x,y)、高 size 的火柴人，逐笔画到 t；opts {t, color, pose:'stand'|'wave', alpha, seed}"
+  },
+  {
+   "name": "tick",
+   "sig": "tick(ctx, x, y, size, opts)",
+   "desc": "中心 (x,y) 的手写对勾；opts {t, color, width, alpha, seed}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "wobblyLine",
+   "sig": "wobblyLine(ctx, pts, o)",
+   "desc": "[画风预置] hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
+  },
+  {
+   "name": "markerBox",
+   "sig": "markerBox(ctx, x, y, w, h, o)",
+   "desc": "[画风预置] hand-drawn rectangle (4 wobbly sides, slight overshoot), drawn up to t; o {t, color, width, seed}"
+  },
+  {
+   "name": "markerLine",
+   "sig": "markerLine(ctx, pts, o)",
+   "desc": "[画风预置] marker line alias with whiteboard defaults (black, 3 px, small wobble)"
+  }
+ ],
+ "notes": "画风预置 whiteboard（白板马克笔）：白板底、黑色马克笔手绘线条，只用红色强调关键点，蓝色做辅助，适合流程讲解与商业概念\n颜色含义：ink 黑色占 90% 笔画（框、箭头、文字、图标）；accent 红色每段只用一处，标出本段唯一关键点（circleMark / underlineMark / 当前步骤 / 关键词）；accent2 蓝色用于第二个概念、对比的另一方或数字数据；dim 灰色只用于副标题、说明小字和未激活状态。禁止彩色填充、阴影、渐变、发光；panel 默认无填充只有手绘框。draw() 固定写法：先 k.board(ctx)，再 ctx.save(); ctx.globalAlpha = k.exit(f,n)，之后所有 kit 函数都乘以当前 globalAlpha，最后 ctx.restore()。标题用 k.title(ctx, text, {f})。布局：内容区为 k.safe(ctx)，标题下方留出 0.04H 再开始图解；横向排列用等分列（2-4 列，列间距 ≥0.04W），元素居中于列；一屏最多 6 个主要元素，大量留白。节奏：每个元素用 k.reveal(f, k.beatAt(词, 兜底帧), 12~20) 得到 t 传给 opts.t，元素按叙述顺序依次画出；所有文字在 p=0.6 前写完；后段（p>0.6）用红圈/下划线/高亮或轻微数值变化保持画面在动。字号：标题 title、模块名 label 粗体、说明 small（不低于 label 下限时用 label）。线宽 = H*stroke.width，红圈稍粗。底部 16% 留给字幕，不放任何文字和关键图形。",
+ "preset": "whiteboard"
+}

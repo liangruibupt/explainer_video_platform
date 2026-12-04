@@ -1,6 +1,9 @@
 {
  "id": "pixel-16bit",
- "kind": "static",
- "cost_usd": 0,
- "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+ "kind": "cached-kit",
+ "failed": "Bedrock budget $7.0 used up (7.423)",
+ "input_tokens": 6735,
+ "output_tokens": 32000,
+ "calls": 1,
+ "cost_usd": 0.834
 }

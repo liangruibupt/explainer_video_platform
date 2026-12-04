@@ -46,6 +46,7 @@ from . import (DIR, PREVIEWS, design_note, extras_names, get_preset, ids, kit_ex
 
 W, H = 1920, 1080
 PRICE_IN, PRICE_OUT = 5.0, 25.0   # USD per million tokens (Opus-class Bedrock price assumption)
+CACHE_KIT_LINES, CACHE_KIT_CHARS = 240, 12000   # kit.js size budget of the kit stage here
 MERGE_MARK = "// preset kit_extras merged by build_kits"
 IDENT = re.compile(r"^[A-Za-z_$][\w$]*$")
 SPLIT = re.compile(r"[\s/,|+&;]+")
@@ -561,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         print("refusing to call Bedrock without RUN_LIVE=1", file=sys.stderr)
         return 2
     BUDGET["usd"] = a.budget
+    # a generic cached kit needs less than a topic kit: tighter size budget = less output
+    design.KIT_LINES, design.KIT_CHARS = CACHE_KIT_LINES, CACHE_KIT_CHARS
     llm._client = _Counting(llm._bedrock())
     with ThreadPoolExecutor(max_workers=max(1, a.parallel)) as ex:
         recs = list(ex.map(lambda pid: run_one(pid, a.stage, work, notes=a.note), want))

@@ -1,15 +1,22 @@
 {
  "id": "shotcraft-promo",
- "sample": "prefill",
- "rounds": 1,
- "errors": [
-  "Frame 68 (beat “并行”): the six token chips (请/解释/什么/是/KV/缓存) pile up at the GPU's left edge, x≈290–335 in the still. Each chip covers the one below it, so the labels cross each other and are unreadable"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 16706,
+ "motifs": [
+  "card",
+  "chip",
+  "badge",
+  "bigNumber",
+  "underline",
+  "bar"
  ],
- "warnings": 2,
- "theme_kept": true,
- "input_tokens": 34320,
- "output_tokens": 29507,
- "cost_usd": 0.909,
- "preview_bytes": 81577,
- "kind": "live"
+ "kit_seconds": 179,
+ "input_tokens": 6739,
+ "output_tokens": 21801,
+ "calls": 1,
+ "cost_usd": 0.579
 }
