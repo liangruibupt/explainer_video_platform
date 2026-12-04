@@ -20,6 +20,8 @@ body{overflow-x:hidden}
   width:min(34rem,40vw);pointer-events:none}
 .layout-left #copy{left:6vw}
 .layout-right #copy{right:6vw;text-align:right}
+.layout-right table.specs{margin-left:auto}
+.layout-center table.specs{margin:0 auto}
 .layout-center #copy{left:50%;transform:translateX(-50%);justify-content:flex-end;padding-bottom:12vh;
   text-align:center;width:min(46rem,80vw)}
 #kicker{font-size:var(--t-label);letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:.9rem}
@@ -27,7 +29,7 @@ body{overflow-x:hidden}
 .kind-hero #heading{font-size:var(--t-h1)}
 #body{font-size:var(--t-body);line-height:1.75;color:color-mix(in srgb,var(--ink) 86%,var(--bg));margin:0}
 #aside{margin-top:1.4rem;pointer-events:auto}
-table.specs{border-collapse:collapse;width:100%;font-size:var(--t-label)}
+table.specs{border-collapse:collapse;width:min(100%,24rem);font-size:var(--t-label)}
 table.specs th{font-weight:400;color:var(--dim);text-align:left;padding:.42rem 1rem .42rem 0;
   border-bottom:1px solid color-mix(in srgb,var(--dim) 35%,transparent)}
 table.specs td{text-align:right;padding:.42rem 0;border-bottom:1px solid color-mix(in srgb,var(--dim) 35%,transparent);
@@ -56,6 +58,8 @@ table.specs sup{color:var(--accent);margin-left:.25em;font-size:.7em}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;
   color:var(--dim);background:var(--bg);font-size:var(--t-label);letter-spacing:.2em;transition:opacity .4s}
 .ready #loading{opacity:0;pointer-events:none}
+.capture *{transition:none!important}
+.capture.ready #loading{display:none}
 @media (max-width:800px){
   #copy,.layout-right #copy,.layout-center #copy{left:5vw;right:5vw;width:auto;transform:none;
     justify-content:flex-end;padding-bottom:9vh;text-align:left}

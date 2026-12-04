@@ -55,6 +55,7 @@ function applyTheme() {
   $('foot').innerHTML = `<a href="credits.html">${zh ? '模型署名与许可' : 'Credits'}</a>`;
 }
 applyTheme();
+if (CAPTURE) document.body.classList.add('capture');
 
 // ---------------------------------------------------------------- renderer, scene, post
 const S = Math.max(1, Number((PLAN.scene && PLAN.scene.scale_m) || 20));

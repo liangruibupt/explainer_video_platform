@@ -18,9 +18,8 @@ export function makeFallback(section) {
     },
     update(ctx, p) {
       const k = ctx.kit;
-      k.textIn('kicker', p, 0, 0.06);
-      k.textIn('heading', p, 0, 0.08);
-      k.textIn('body', p, 0.03, 0.1);
+      // text stays readable at every p (a still at p=0 shows it); labels and specs animate
+      for (const el of ['kicker', 'heading', 'body']) k.textIn(el, 1, 0);
       for (const s of spots) s.h.show(k.reveal(p, s.at, 0.08) * (1 - k.reveal(p, 0.94, 0.06)));
       if (section.specs && section.specs.length) k.specTable('aside', section.specs, p, 0.12, 0.5);
     },

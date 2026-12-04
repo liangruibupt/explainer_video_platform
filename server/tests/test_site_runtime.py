@@ -199,11 +199,11 @@ export default {
     const c = new T.Vector3((bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2, (bb[0][2] + bb[1][2]) / 2);
     const r = new T.Vector3(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]).length();
     const a = 0.95 - k.ease('easeInOutSine', p) * 1.7;
-    const dist = r * (1.55 - 0.3 * k.ease('easeInOutCubic', p));
+    const dist = r * (1.7 - 0.15 * k.ease('easeInOutCubic', p));
     ctx.camera.position.set(c.x + Math.sin(a) * dist, c.y + r * 0.42 - p * r * 0.18, c.z + Math.cos(a) * dist);
     k.lookAt([c.x - 0.6, c.y * 0.9, c.z]);
     const ex = k.reveal(p, 0.45, 0.25) * (1 - k.reveal(p, 0.88, 0.1));
-    k.explode('rover', ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'mast', 'head', 'cabin'], ex, 2.2);
+    k.explode('rover', ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'mast', 'head', 'cabin'], ex, 1.1);
     k.highlight('rover', 'cabin', k.reveal(p, 0.18, 0.08) * (1 - k.reveal(p, 0.5, 0.1)));
     for (const s of spots) s.h.show(k.reveal(p, s.at, 0.08));
     k.textIn('kicker', p, 0, 0.05);
@@ -233,13 +233,13 @@ export default {
     k.camPath([
       { p: 0, pos: [S * 1.6, S * 0.45, S * 1.9], target: [0, S * 0.15, 0], fov: 42 },
       { p: 0.5, pos: [S * 0.2, S * 0.25, S * 1.1], target: [0, S * 0.3, -S * 1.5], fov: 36 },
-      { p: 1, pos: [-S * 1.3, S * 1.0, S * 0.4], target: [0, 0, -S * 0.3], fov: 32 }], p, 'easeInOutSine');
+      { p: 1, pos: [-S * 1.1, S * 0.7, S * 1.2], target: [S * 0.3, S * 0.25, -S * 1.8], fov: 34 }], p, 'easeInOutSine');
     dust.set(p * 40);
     lines.object.material.opacity = 1 - k.reveal(p, 0.55, 0.3);
-    k.fog({ near: S * 1.2, far: S * (6 - 2 * p) });
+    k.fog({ near: S * 1.2, far: S * (7 - 1.5 * p) });
     k.bloom(0.7, 0.5, 0.6);
-    k.textIn('heading', p, 0.05, 0.1);
-    k.textIn('body', p, 0.1, 0.1);
+    k.textIn('heading', p, 0, 0.08);
+    k.textIn('body', p, 0.04, 0.1);
   },
 };
 """

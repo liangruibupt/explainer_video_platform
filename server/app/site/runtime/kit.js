@@ -450,6 +450,7 @@ export function makeKit(ctx) {
     nodes.forEach((node, idx) => {
       const pc = centers[idx];
       const dir = pc.sub(center);
+      if (dir.y < 0) dir.y = 0;   // never push parts through the floor
       if (dir.lengthSq() < 1e-8) dir.set(0, 1, 0);
       dir.normalize().multiplyScalar(d);
       // world offset -> parent space
