@@ -107,7 +107,13 @@
 - **`/site`（新建）**：主题、brief、网站类型（自动 / showcase / story / place / brand）、节数 4–10（默认 6）、风格预置卡片（「自动」在最前，加 6 个预置）、「样张需人工确认」和「录屏」开关。模型选择：已导入的模型（主角 / 配角、许可证标记），以及三个标签页：Sketchfab 链接（先显示名称、作者、面数和许可证卡片，再导入）、素材库、上传 GLB。下面是最近的网站列表。
 - **`/site/:id`（作品）**：步骤和备注；等待确认时显示样张截图、以前的意见和「通过」/「带意见重做」；完成后是 iframe 预览、评估报告、许可证表（链接到 `credits.html`）、录屏面板（播放和下载）和「部署」按钮。部署前浏览器弹确认框；有资产不允许部署时按钮是灰的并写明原因。
 
-<!-- TODO(acceptance): 两个页面的截图（不含第三方缩略图，或带署名） -->
+`/site` 新建页：
+
+![/site 新建页](media/site/ui_sites.jpg)
+
+`/site/:id` 作品页（T2「光合作用」，无模型）：
+
+![/site/:id 作品页](media/site/ui_site.jpg)
 
 网站预览走 `GET /sites/{id}/{path}`（只读 `dist/`），前端路由用单数的 `/site`，避免和它冲突。
 
@@ -129,7 +135,9 @@
 | `POST /api/sites/{id}/record` | `{seconds, to_library}`；网站没完成或正在录屏时 409 |
 | `GET /sites/{id}/{path}` | 静态预览，只读 `dist/` |
 
-Sketchfab token 按顺序读：设置 `sketchfab.token`、环境变量 `SKETCHFAB_TOKEN`、`~/.env`；接口和界面只显示有没有配置。<!-- TODO(acceptance): 确认设置页 Sketchfab 卡片（掩码显示）和 owner_confirmed 字段已接上 -->
+Sketchfab token 按顺序读：设置 `sketchfab.token`、环境变量 `SKETCHFAB_TOKEN`、`~/.env`；接口和界面只显示有没有配置。设置页的 Sketchfab 卡片（`GET` / `PUT /api/settings/sketchfab`）显示掩码和来源（设置、环境变量或 `~/.env`），可以粘贴新 token 或清除。
+
+没有许可证的素材库 / 上传 / 图生 3D 模型，模型卡上有「我拥有这个模型的版权（勾选后才能部署）」复选框，调用 `POST /api/sites/assets/{aid}/owner`（`{"confirmed": true|false}`），写进 `asset.json` 的 `owner_confirmed`，`deploy_ok` 跟着变；模型接口返回 `owner_confirmed` 和 `needs_owner`。
 
 模型依赖：每台机器先运行一次 `infra/site/setup.sh`（装到 `~/.cache/explainer-video/site-node`）。数据在 `data/sites/<id>/`，模型在 `data/sites/_assets/`。
 
