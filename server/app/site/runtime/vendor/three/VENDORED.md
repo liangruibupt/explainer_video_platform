@@ -1,0 +1,31 @@
+three.js 0.178.0 (MIT, see LICENSE), copied from the npm package by update_vendor.py.
+Only these files are included; do not edit them by hand.
+
+- LICENSE
+- build/three.core.js
+- build/three.module.js
+- examples/jsm/environments/RoomEnvironment.js
+- examples/jsm/libs/basis/basis_transcoder.js
+- examples/jsm/libs/basis/basis_transcoder.wasm
+- examples/jsm/libs/ktx-parse.module.js
+- examples/jsm/libs/meshopt_decoder.module.js
+- examples/jsm/libs/zstddec.module.js
+- examples/jsm/loaders/GLTFLoader.js
+- examples/jsm/loaders/KTX2Loader.js
+- examples/jsm/math/ColorSpaces.js
+- examples/jsm/postprocessing/BokehPass.js
+- examples/jsm/postprocessing/EffectComposer.js
+- examples/jsm/postprocessing/MaskPass.js
+- examples/jsm/postprocessing/OutputPass.js
+- examples/jsm/postprocessing/Pass.js
+- examples/jsm/postprocessing/RenderPass.js
+- examples/jsm/postprocessing/ShaderPass.js
+- examples/jsm/postprocessing/UnrealBloomPass.js
+- examples/jsm/renderers/CSS2DRenderer.js
+- examples/jsm/shaders/BokehShader.js
+- examples/jsm/shaders/CopyShader.js
+- examples/jsm/shaders/LuminosityHighPassShader.js
+- examples/jsm/shaders/OutputShader.js
+- examples/jsm/utils/BufferGeometryUtils.js
+- examples/jsm/utils/WorkerPool.js
+- package.json
