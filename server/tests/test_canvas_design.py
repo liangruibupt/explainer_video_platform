@@ -254,10 +254,21 @@ def test_rewrite_after_broken_kit_keeps_fixed_round(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "ask", fake)
     monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
     dz = design.make_design(make_ctx(tmp_path))
-    assert dz.rounds == 2 and dz.kit_js == KIT and dz.issues == []
-    # the kit was at fault: round 2 redoes STEP 1 with the probe's problem, then STEP 2
-    assert [s for s, _ in fake.calls] == [1, 2, 1, 2]
+    assert dz.rounds == 1 and dz.kit_js == KIT and dz.issues == []
+    # the probe catches the kit before any draw(): STEP 1 is redone with the probe's problem,
+    # then a single STEP 2 (no draw() written against the broken kit)
+    assert [s for s, _ in fake.calls] == [1, 1, 2]
     assert "beatAt" in fake.users(1)[1] and "This is STEP 1" in fake.users(1)[1]
+
+
+def test_kit_broken_in_round_1_redoes_step_1_in_round_2(tmp_path, monkeypatch):
+    broken = KIT.replace("beatAt, enter", "enter")
+    fake = Staged([canned(kit=broken), canned(kit=broken), canned()])
+    monkeypatch.setattr(llm, "ask", fake)
+    monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
+    dz = design.make_design(make_ctx(tmp_path))
+    # round 1: two kit attempts fail the probe, no draw(); round 2: one more kit, then draw()
+    assert [s for s, _ in fake.calls] == [1, 1, 1, 2] and dz.rounds == 2 and dz.kit_js == KIT
 
 
 def test_kit_that_does_not_parse_skips_step_2(tmp_path, monkeypatch):
