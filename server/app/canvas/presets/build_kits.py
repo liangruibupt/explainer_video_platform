@@ -326,6 +326,7 @@ def check_kit(d: Path, style: dict, kit_js: str) -> list[str]:
     bad = [f"kit.js: {p}" for p in page.check_js(kit_js, "kit")]
     if bad:
         return bad
+    Path(d).mkdir(parents=True, exist_ok=True)
     return design.probe_kit(Path(d), kit_js, style, W, H)
 
 
@@ -404,7 +405,7 @@ def build_kit(pid: str, work: Path, log=print, attempts: int = 2) -> dict:
         rec.update({"kit_attempts": k, "kit_problems": bad, "dropped": dropped})
         if not bad:
             out = DIR / pid
-            out.mkdir(exist_ok=True)
+            out.mkdir(parents=True, exist_ok=True)
             (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
             (out / "kit.js").write_text(merged)
             rec.update({"kit_ok": True, "kit_chars": len(merged), "motifs":
@@ -439,7 +440,7 @@ def build_hand(pid: str, work: Path, log=print) -> dict:
     if bad:
         return rec
     out = DIR / pid
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
     (out / "kit.js").write_text(merged)
     sample = HAND / f"{pid}.sample.js"

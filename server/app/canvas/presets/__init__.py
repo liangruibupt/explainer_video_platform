@@ -13,6 +13,8 @@ pick(topic, scenes)     -> preset id for style_preset="auto" (keyword / best_for
 seed_style(preset)      -> a style.json dict (design.normalize_style) seeded from the preset
 design_note(preset)     -> the text the design step puts into its prompt for this preset
 kit_extras_js(preset)   -> kit_extras wrapped as a standalone `function makeKit(T)` (tests / probe)
+has_kit(id) / load_kit(id) -> the cached design kit presets/<id>/{style.json, kit.js}
+                           (written by build_kits.py; load_kit raises KeyError without one)
 
 Writes nothing.
 """

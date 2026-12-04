@@ -151,3 +151,142 @@ def test_render_one_frame_per_preset(tmp_path):
             # background painted in (about) the theme colour, and something drawn on it
             assert max(abs(a - b) for a, b in zip(corner, bg)) < 60, (pid, corner, bg)
             assert len(im.resize((64, 36)).getcolors(4096) or []) > 8, pid
+
+
+# ---- cached kits (docs/CANVAS_MODES_CONTRACT.md §2) -------------------------------------------
+
+from app.canvas.presets import build_kits as B  # noqa: E402
+
+
+def test_has_kit_and_load_kit_for_every_preset():
+    for pid in ALL:
+        assert P.has_kit(pid), pid
+        style, kit = P.load_kit(pid)
+        assert style["preset"] == pid and "function makeKit(T)" in kit
+    assert not P.has_kit("no-such-preset") and not P.has_kit("../etc")
+    with pytest.raises(KeyError):
+        P.load_kit("no-such-preset")
+
+
+@pytest.mark.parametrize("pid", ALL)
+def test_cached_style_and_kit_format(pid):
+    p = P.get_preset(pid)
+    style, kit = P.load_kit(pid)
+    assert style["theme"] == P.seed_style(p)["theme"] and style["type"] == p["type"]
+    for k in ("kit_api", "motifs", "theme", "type", "safe", "transition", "motion", "notes"):
+        assert k in style, k
+    api = {a["name"] for a in style["kit_api"]}
+    assert api >= set(design.REQUIRED)
+    assert api >= set(P.extras_names(p["kit_extras"]))  # preset helpers are listed for draw()
+    for m in style["motifs"]:
+        assert B.IDENT.match(m["helper"]) and m["helper"] in api
+        assert m["helper"] not in P.extras_names(p["kit_extras"])
+    # already normalised: normalize_style changes none of the contract fields
+    again = design.normalize_style({k: v for k, v in style.items() if k != "preset"}, style)
+    for k in ("theme", "type", "safe", "transition", "motion", "motifs"):
+        assert again[k] == style[k], k
+    assert page.check_js(kit, "kit") == []
+    for name in P.extras_names(p["kit_extras"]):
+        assert f"function {name}(" in kit
+    run = json.loads((P.PREVIEWS / "runs" / f"{pid}.json").read_text())
+    assert run["kind"] == "cached-kit" and run["kit_ok"] is True
+
+
+def test_cached_kits_probe_and_samples_render(tmp_path):
+    """Real Playwright: every cached kit passes design.probe_kit (all REQUIRED_API, kit_api and
+    motif helpers), and its sample.js draws the preview frames without a draw() error."""
+    for pid in ALL:
+        style, kit = P.load_kit(pid)
+        assert B.check_kit(tmp_path / pid, style, kit) == [], pid
+        sample = P.DIR / pid / "sample.js"
+        if not sample.exists():  # preview kept from the earlier live design run (its record says so)
+            run = json.loads((P.PREVIEWS / "runs" / f"{pid}.json").read_text())
+            assert run["preview_run"]["kind"] == "live", pid
+            continue
+        code = sample.read_text()
+        assert page.check_js(code, "draw") == [], pid
+        paths, errors = B.render_preview(pid, tmp_path / pid, style, kit, code)
+        assert errors == [] and len(paths) == 4, (pid, errors[:2])
+
+
+def test_split_names():
+    assert B.split_names("wobblyLine / inkRect") == ["wobblyLine", "inkRect"]
+    assert B.split_names("chalkLine, chalkPath chalkRect") == ["chalkLine", "chalkPath", "chalkRect"]
+    assert B.split_names("seal()") == ["seal"] and B.split_names("1bad") == []
+
+
+def _kit():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_canvas_design import KIT, STYLE
+    return KIT, STYLE
+
+
+def test_merge_kit_is_idempotent_and_preset_wins(tmp_path):
+    kit, style = _kit()
+    p = P.get_preset("paper-ink")
+    clash = kit.replace("return {", "function seal() { return 'base'; }\n  return { seal,", 1)
+    m = B.merge_kit(clash, p)
+    assert B.merge_kit(m, p) == m and page.check_js(m, "kit") == []
+    names = B.kit_names(tmp_path, m, style)
+    assert set(names) >= set(design.REQUIRED) | set(P.extras_names(p["kit_extras"]))
+    # the preset's seal (draws a stamp) replaced the base one: probe through a draw()
+    st, _ = B.fix_style(style, p, names)
+    assert B.check_kit(tmp_path, st, m) == []
+    probe = ("function draw(ctx, f, n, W, H, T) { const r = T.k.seal(ctx, 50, 50, 40, '印');"
+             " if (r === 'base') throw new Error('base seal won'); }")
+    html = page.build_page([{"id": "s", "title": "s"}], [10], {"s": probe}, W, H, kit_js=m, style=st)
+    _, errors = page.render_stills(page.write_page(tmp_path, html), [2], tmp_path / "st", W, H)
+    assert errors == []
+
+
+def test_fix_style_splits_drops_and_pins_preset_values(tmp_path):
+    kit, style = _kit()
+    p = P.get_preset("chalkboard")
+    raw = json.loads(json.dumps(style))
+    raw["theme"]["bg"] = "#ffffff"
+    raw["type"]["title"] = 0.08
+    raw["motifs"] = [{"name": "line", "helper": "gpuIcon / chalkLine", "desc": "d"},
+                     {"name": "no", "helper": "notThere", "desc": "d"}]
+    raw["kit_api"] = [{"name": "a, b", "sig": "", "desc": ""}]
+    m = B.merge_kit(kit, p)
+    st, dropped = B.fix_style(raw, p, B.kit_names(tmp_path, m, raw))
+    assert st["theme"]["bg"] == p["theme"]["bg"] and st["type"] == p["type"]
+    assert st["preset"] == "chalkboard" and "chalkboard" in st["notes"]
+    helpers = [x["helper"] for x in st["motifs"]]
+    assert "chalkLine" not in helpers  # a preset helper: kit_api only (other signature)
+    assert "notThere" not in helpers and "gpuIcon" not in helpers
+    api = {a["name"] for a in st["kit_api"]}
+    assert "chalkLine" in api and "a" not in api and "b" not in api
+    assert any("gpuIcon / chalkLine" in x for x in dropped)
+
+
+def test_build_kit_mocked_with_one_rewrite(tmp_path, monkeypatch):
+    """build_kit with llm.ask mocked: a kit missing beatAt is rewritten once with the problem,
+    then written to presets/<id>/ (DIR redirected to tmp)."""
+    from app import llm
+    kit, style = _kit()
+    broken = kit.replace("beatAt, enter", "enter")
+    replies = iter([broken, kit])
+    seen = []
+
+    def fake(system, user, max_tokens=8000):
+        seen.append(user)
+        return ("=== SAMPLE ===\n{\"scene\": \"parts\", \"reason\": \"r\"}\n=== STYLE ===\n"
+                + json.dumps(style) + "\n=== KIT ===\n" + next(replies))
+    monkeypatch.setattr(llm, "ask", fake)
+    monkeypatch.setattr(B, "DIR", tmp_path / "presets")
+    monkeypatch.delattr(design, "make_kit", raising=False)
+    rec = B.build_kit("editorial", tmp_path / "work", log=lambda m: None)
+    assert rec["kit_ok"] and rec["kit_attempts"] == 2
+    assert "beatAt" in seen[1] and "CACHED KIT" in seen[0]
+    assert "do NOT implement them" in seen[0]  # preset helpers are merged by code
+    out = tmp_path / "presets" / "editorial"
+    st = json.loads((out / "style.json").read_text())
+    assert st["preset"] == "editorial" and "kicker" in (out / "kit.js").read_text()
+
+
+def test_main_refuses_without_run_live(monkeypatch):
+    monkeypatch.delenv("RUN_LIVE", raising=False)
+    assert B.main(["dark-keynote", "--stage", "kits"]) == 2
