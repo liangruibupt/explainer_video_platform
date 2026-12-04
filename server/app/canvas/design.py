@@ -534,8 +534,8 @@ def parse_issues(text: str) -> tuple[list[dict], str]:
         sev = str(it.get("severity", "warn")).strip().lower()
         out.append({"severity": "error" if sev == "error" else "warn",
                     "kind": kind if kind in ISSUE_KINDS else "other",
-                    "detail": str(it.get("detail") or it.get("where") or "")[:400],
-                    "fix": str(it.get("fix", ""))[:400]})
+                    "detail": str(it.get("detail") or it.get("where") or "")[:700],
+                    "fix": str(it.get("fix", ""))[:500]})
     return out, str(obj.get("summary", ""))[:400]
 
 
