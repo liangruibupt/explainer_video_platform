@@ -68,7 +68,7 @@ function EvalReport({ report }) {
         <tbody>
           {report.checks.map((c) => (
             <tr key={c.name} className={c.ok === false ? 'bad' : ''}>
-              <td><code>{c.name}</code></td><td>{c.hard === false || c.level === 'advice' ? '建议' : '硬性'}</td>
+              <td><code>{c.name}</code></td><td>{c.level === 'soft' || c.level === 'advice' || c.hard === false ? '建议' : c.level === 'info' ? '参考' : '必须'}</td>
               <td>{c.ok ? '✓' : c.ok === false ? '✗' : '—'}</td>
               <td>{fmt(c.value)}</td><td>{fmt(c.threshold)}</td><td>{c.detail}</td>
             </tr>

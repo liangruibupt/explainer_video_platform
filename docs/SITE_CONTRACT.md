@@ -162,6 +162,24 @@ def make_design(sd: "SiteContext", log=None, feedback=None, preset: dict | None 
 moods: {<name>: {light, env, fog, ground, sky}}, mood_default, post: {bloom, dof, grain, vignette},
 layout: "left|right|center"（文案栏位置）, hotspot_style, notes}`。`moods` 由主题决定，运行时 kit 的
 `lightRig / envMap / fog / ground` 按 mood 的参数生成，不写死任何场景名。
+### 6.1 mood 和 post 的格式（集成时统一，以运行时 `kit.js` 为准）
+
+只有一种格式：`runtime/kit.js` 读的格式。`design.normalize_mood` 把旧的扁平写法（`key` / `key_intensity` / `key_dir`、
+`ambient` 是数字、env `sky`、ground `reflective`、sky `{kind: color|gradient|stars}`）转换成它；6 个预置已转换，
+`test_site_design.py::test_presets_are_in_the_kit_mood_schema` 检查。颜色是 `#rrggbb` 或调色板名（bg、ink、dim、accent、accent2）。
+
+| 字段 | 格式 |
+|---|---|
+| `light` | 预置名 `studio|soft|dramatic|low-sun|night|flat|top`，或 `{preset?, key?, fill?, rim?: {color, intensity, dir: [x,y,z]}, hemi?: {sky, ground, intensity}, ambient?: {color, intensity}, shadows?, exposure?}` |
+| `env` | `{kind: room|gradient|none, intensity, top?, horizon?, bottom?}` |
+| `fog` | `null`、`{color?, near, far}` 或 `{color?, density}` |
+| `ground` | `{kind: none|plane|shadow|disc|grid|terrain, color?, roughness?, metalness?, ...}`（运行时把粗糙度限制在 ≥ 0.55、金属度 ≤ 0.3，光滑的无限地面会把灯反射成一大团） |
+| `sky` | 颜色、调色板名、`{top, horizon?, bottom}`、`"env"` 或 `"transparent"` |
+| `post` | `bloom` 数字 0–1.5 或 `{strength, radius, threshold}`；`dof` 为 `null` 或 `{focus: 米, aperture}`；`grain` 0–0.3；`vignette` 0–1 |
+
+模型摆放（§4 的补充）只有一种格式：`plan.scene.placements = [{asset, pos: [x,y,z], rot_y: 度, scale?}]`；
+运行时（`site.js`）、`plan.scene_boxes()` / `place_point()`、评估和统一检查都读它。
+
 风格预置：`server/app/site/presets/<id>.json`，格式同 theme.json 加 `name/summary/best_for`，和主题无关、可以组合到任何
 主题上。第一版至少 6 个，覆盖不同的网站类型：`dark-showroom` 暗场展厅、`studio-white` 白色影棚、`golden-hour` 户外黄昏、
 `blueprint` 工程蓝图、`night-neon` 夜景霓虹、`minimal-editorial` 极简杂志。可以参考 Canvas 画风预置（同样的
