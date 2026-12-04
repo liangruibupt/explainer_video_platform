@@ -174,6 +174,7 @@ async function loadSections() {
     scene.add(group);
     const ctx = { THREE, scene, camera, renderer, theme: THEME, plan: PLAN, section: sec, assets, dom, group, stage, world };
     ctx.kit = makeKit(ctx);
+    watchHotspots(ctx);
     let mod = null;
     if (MODS[sec.id]) {
       try {
@@ -188,15 +189,86 @@ async function loadSections() {
   for (const e of secs) runSetup(e);
 }
 function runSetup(e) {
-  try { if (e.mod.setup) e.mod.setup(e.ctx); }
+  let ret;
+  try { if (e.mod.setup) ret = e.mod.setup(e.ctx); }
   catch (x) {
     err(e.sec.id, 'setup', x);
-    clearGroup(e.ctx.group);
-    e.mod = makeFallback(e.sec); e.fallback = true;
-    try { e.mod.setup(e.ctx); } catch (y) { err(e.sec.id, 'setup', y); }
+    toFallback(e);
+    try { ret = e.mod.setup(e.ctx); } catch (y) { err(e.sec.id, 'setup', y); }
   }
+  bindPlanHotspots(e, ret);
+}
+function toFallback(e) {
+  clearGroup(e.ctx.group);
+  e.ctx.__hs.made.length = 0;
+  e.ctx.__hs.claims.clear();
+  e.mod = makeFallback(e.sec); e.fallback = true;
 }
 function clearGroup(g) { while (g.children.length) g.remove(g.children[0]); }
+
+// ---------------------------------------------------------------- plan hotspots
+// Every hotspot in the plan shows by itself: the runtime fades it in around its `at` and out
+// before the next one (planAlpha). A section module that made a kit.hotspot with the plan
+// hotspot's label (or part) keeps its anchor, but the runtime drives the opacity; a plan hotspot
+// the section never made gets a runtime handle on its part. A section takes a hotspot over with
+// ctx.claimHotspot(id | label | part | index), or by returning its handles from setup (an array
+// or {hotspots: [...]}); claimed hotspots are left entirely to the section. Extra kit.hotspot
+// handles that match no plan hotspot are the section's own.
+const HS_WIN = 0.12;
+function watchHotspots(ctx) {
+  const st = { made: [], claims: new Set(), plan: [] };
+  ctx.__hs = st;
+  const make = ctx.kit.hotspot;
+  ctx.kit.hotspot = (part, label, text) => {
+    const h = make(part, label, text);
+    st.made.push({ h, part, label: String(label || '').trim() });
+    return h;
+  };
+  st.make = make;
+  ctx.claimHotspot = (key) => { st.claims.add(key); return true; };
+}
+const hsKeys = (h, j) => [h.id, h.label, h.part, j].filter((k) => k !== undefined && k !== null && k !== '');
+const partOf = (p) => (typeof p === 'string' ? p : p && typeof p === 'object' && !p.isVector3 && !Array.isArray(p) ? p.part : null);
+function bindPlanHotspots(e, ret) {
+  const st = e.ctx.__hs;
+  const plan = (e.sec.hotspots || []).map((h, j) => ({ h, j, at: clamp(Number(h.at ?? 0.5)) }))
+    .sort((a, b) => a.at - b.at);
+  const returned = Array.isArray(ret) ? ret : ret && Array.isArray(ret.hotspots) ? ret.hotspots : [];
+  const retSet = new Set(returned.filter(Boolean));
+  const used = new Set();
+  st.plan = [];
+  plan.forEach((x, k) => {
+    const { h, j } = x;
+    const label = String(h.label || '').trim();
+    const claimed = hsKeys(h, j).some((key) => st.claims.has(key));
+    let m = st.made.find((q) => !used.has(q) && label && q.label === label)
+      || st.made.find((q) => !used.has(q) && h.part && partOf(q.part) === h.part && (!label || !q.label));
+    if (m) used.add(m);
+    if (claimed || (m && retSet.has(m.h))) return;
+    const next = plan[k + 1];
+    let handle = m ? m.h : null;
+    if (!handle) {
+      try { handle = st.make(h.asset ? { asset: h.asset, part: h.part } : h.part, h.label, h.text); }
+      catch (x2) { err(e.sec.id, 'hotspot', x2); return; }
+    }
+    st.plan.push({ handle, at: x.at, next: next ? next.at : null, own: !m });
+  });
+}
+function planAlpha(at, next, p) {
+  // in: at-0.12 → at-0.04 (full at `at`); out: before the next one fades in, at most at+0.12
+  const fin = ease01((p - (at - HS_WIN)) / 0.08);
+  let o = at + HS_WIN;
+  if (next != null) o = Math.min(o, next - 0.1);
+  o = Math.max(o, at + 0.02);
+  const fout = ease01((p - o) / 0.06);
+  return fin * (1 - fout);
+}
+const ease01 = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
+function showPlanHotspots(e, p) {
+  for (const s of e.ctx.__hs.plan) {
+    try { s.handle.show(planAlpha(s.at, s.next, p)); } catch (x) { err(e.sec.id, 'hotspot', x); }
+  }
+}
 
 // ---------------------------------------------------------------- per-frame
 let cur = -1;
@@ -254,11 +326,11 @@ function frame(i, p, gp) {
   catch (x) {
     err(e.sec.id, 'update', x);
     if (!e.fallback) {
-      clearGroup(e.ctx.group);
-      e.mod = makeFallback(e.sec); e.fallback = true;
-      try { e.mod.setup(e.ctx); e.mod.update(e.ctx, p); } catch (y) { err(e.sec.id, 'update', y); }
+      toFallback(e);
+      try { bindPlanHotspots(e, e.mod.setup(e.ctx)); e.mod.update(e.ctx, p); } catch (y) { err(e.sec.id, 'update', y); }
     }
   }
+  showPlanHotspots(e, p);
 }
 function draw() {
   renderer.info.reset();

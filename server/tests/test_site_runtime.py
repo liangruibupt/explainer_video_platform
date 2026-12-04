@@ -598,3 +598,72 @@ def test_layout_heading_hotspots_camera(tmp_path):
     finally:
         b.close()
         pw.stop()
+
+
+# ------------------------------------------------------------------------------- plan hotspots (fix wave 2 H)
+SECTION_HS_PARTIAL = r"""
+// makes every plan hotspot (own anchors) but only ever shows the first; adds one extra label
+let spots = [], extra;
+export default {
+  setup(ctx) {
+    spots = ctx.section.hotspots.map((h) => ctx.kit.hotspot({ asset: h.asset, part: h.part }, h.label, h.text));
+    extra = ctx.kit.hotspot({ asset: 'rover', part: 'deck' }, 'Extra', 'section-owned');
+  },
+  update(ctx, p) {
+    spots.forEach((h, i) => h.show(i === 0 && p > 0.95 ? 1 : 0));
+    extra.show(p > 0.9 ? 1 : 0);
+    for (const el of ['kicker', 'heading', 'body']) ctx.kit.textIn(el, 1, 0);
+  },
+};
+"""
+
+SECTION_HS_CLAIM = r"""
+// claims the second plan hotspot and keeps it hidden; never builds the others
+export default {
+  setup(ctx) { ctx.claimHotspot(ctx.section.hotspots[1].label); },
+  update(ctx, p) { for (const el of ['kicker', 'heading', 'body']) ctx.kit.textIn(el, 1, 0); },
+};
+"""
+
+_HS_JS = """() => [...document.querySelectorAll('#labels .hs')]
+  .filter((e) => getComputedStyle(e).display !== 'none')
+  .map((e) => [e.querySelector('b').textContent, parseFloat(e.style.opacity || '1')])"""
+
+
+@needs_browser
+def test_plan_hotspots_always_show(tmp_path):
+    meta = make_rover(tmp_path / "_assets")
+    plan = json.loads(json.dumps(PLAN))
+    hs = [{"asset": "rover", "part": "mast", "label": "桅杆", "text": "a", "at": 0.1},
+          {"asset": "rover", "part": "cabin", "label": "驾驶舱", "text": "b", "at": 0.3},
+          {"asset": "rover", "part": "wheel_fl", "label": "车轮", "text": "c", "at": 0.5},
+          {"asset": "rover", "part": "head", "label": "传感器", "text": "d", "at": 0.85}]
+    base = plan["sections"][1]
+    plan["sections"] = [dict(base, id="partial", hotspots=hs), dict(base, id="claim", hotspots=hs[:3]),
+                        dict(base, id="nomod", hotspots=hs[:2])]
+    page.build_page(tmp_path, plan, THEME, {"partial": SECTION_HS_PARTIAL, "claim": SECTION_HS_CLAIM}, [meta])
+    pw, b, pg = _open(tmp_path, 800, 450)
+
+    def shown(sid, p):
+        pg.evaluate("([s, p]) => window.__seekSection(s, p)", [sid, p])
+        return {k: v for k, v in pg.evaluate(_HS_JS) if v > 0.01}
+    try:
+        # every plan hotspot is fully visible at its own `at`, no duplicates of section-made ones
+        for h in hs:
+            s = shown("partial", h["at"])
+            assert s.get(h["label"], 0) >= 0.99, (h, s)
+            assert pg.evaluate("() => [...document.querySelectorAll('#labels .hs b')].filter((b) => b.textContent === '%s').length" % h["label"]) == 1
+        # ... and gone before the next one
+        assert "桅杆" not in shown("partial", 0.28)
+        assert "车轮" not in shown("partial", 0.75)
+        # section-owned extra labels stay the section's
+        assert shown("partial", 0.92).get("Extra") == 1
+        # a claimed hotspot is left to the section (hidden here); unclaimed ones get runtime handles
+        assert "驾驶舱" not in shown("claim", 0.3)
+        assert shown("claim", 0.1).get("桅杆", 0) >= 0.99 and shown("claim", 0.5).get("车轮", 0) >= 0.99
+        # fallback (no module) sections follow the same schedule
+        assert shown("nomod", 0.3).get("驾驶舱", 0) >= 0.99
+        assert pg.evaluate("window.__errors") == []
+    finally:
+        b.close()
+        pw.stop()

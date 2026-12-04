@@ -31,6 +31,9 @@ Measurements:
   (|ndc| ≤ 0.95, in front) and outside the copy column (theme.layout left / right / center →
   COPY_BOX, overridable by theme.copy_box {x0, y0, x1, y1} as fractions). shots_for adds one
   still at each hotspot's `at`.
+- hotspots_shown: every plan hotspot is visible (opacity >= HS_MIN_ALPHA, matched by label) in
+  the measured still of its section at its `at`; the hotspots check alone only sees the labels
+  that are visible, so a planned hotspot the page never shows used to pass.
 - optional vision check (vision=True): one app.llm.ask_images call on the hotspot stills asking
   whether a hotspot label covers the copy column.
 """
@@ -65,11 +68,12 @@ MODEL_EXT = {".glb", ".gltf", ".bin", ".ktx2", ".webp", ".png", ".jpg", ".jpeg",
 
 LEVEL = {"js_errors": "hard", "stills": "hard", "dist_size": "hard", "initial_size": "hard",
          "triangles": "hard", "draw_calls": "hard", "deploy_ok": "hard",
-         "camera_clip": "soft", "hotspots": "soft", "text_length": "soft", "fact_sources": "soft",
+         "camera_clip": "soft", "hotspots": "soft", "hotspots_shown": "soft", "text_length": "soft", "fact_sources": "soft",
          "vision_hotspot_copy": "soft"}
 ZH = {"js_errors": "页面无 JS 错误", "stills": "每节截图非空白", "dist_size": "dist 总大小",
       "initial_size": "首屏下载大小", "triangles": "总三角形数", "draw_calls": "每帧 draw call",
       "deploy_ok": "资产许可证可部署", "camera_clip": "相机不进入模型", "hotspots": "标注在画面内且不压文案",
+      "hotspots_shown": "计划标注按时显示",
       "text_length": "文案长度", "fact_sources": "数字有出处", "vision_hotspot_copy": "视觉检查：标注压文案"}
 
 
@@ -623,6 +627,44 @@ def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict], stills: lis
                   "；".join(m for _, m in bad[:6]) or f"{n} 个标注都在画面内、不压文案（{how}）")
 
 
+def hotspots_shown_problems(plan: dict, stills: list[dict] | None) -> tuple[int, int, list[tuple[str, str]]]:
+    """(plan hotspots, of them measured, [(section id, problem)]): every plan hotspot must be
+    visible (opacity >= HS_MIN_ALPHA, label matched) in the measured still of its section at its
+    `at` (shots_for adds that still). Hotspots without such a still are not counted as measured.
+    Shared by check_hotspots_shown and the global review."""
+    meas = _measured_by_section(stills)
+    n = m = 0
+    bad = []
+    for s in plan.get("sections") or []:
+        sm = meas.get(s["id"]) or []
+        for h in s.get("hotspots") or []:
+            n += 1
+            try:
+                at = round(min(1.0, max(0.0, float(h.get("at", 0.5)))), 3)
+            except (TypeError, ValueError):
+                continue
+            st = next((x for x in sm if x.get("p") is not None and abs(float(x["p"]) - at) <= 1e-3), None)
+            if st is None:
+                continue
+            m += 1
+            lb = h.get("label") or h.get("part") or "?"
+            ops = [float(q.get("opacity") or 0) for q in st.get("hotspots") or [] if _same_label(q.get("label"), h.get("label"))]
+            if not ops or max(ops) < HS_MIN_ALPHA:
+                seen = f"不透明度 {max(ops):.2f}" if ops else "画面里没有这个标注"
+                bad.append((s["id"], f"{s['id']}/{lb}：在 p={at} 没有显示（{seen}，需要 ≥ {HS_MIN_ALPHA}）"))
+    return n, m, bad
+
+
+def check_hotspots_shown(plan: dict, stills: list[dict] | None) -> dict:
+    n, m, bad = hotspots_shown_problems(plan, stills)
+    if not n:
+        return _skip("hotspots_shown", "没有标注")
+    if not m:
+        return _skip("hotspots_shown", "没有在标注时刻实测的截图", 0)
+    return _check("hotspots_shown", not bad, len(bad), 0,
+                  "；".join(x for _, x in bad[:6]) or f"{m} 个标注在各自的时刻都显示了")
+
+
 def _len(t) -> int:
     return len(re.sub(r"\s+", "", str(t or "")))
 
@@ -829,6 +871,7 @@ def evaluate(site_dir: Path, *, plan: dict | None = None, theme: dict | None = N
         ("deploy_ok", lambda: check_deploy_ok(plan, by_id, lo)),
         ("camera_clip", lambda: check_camera_clip(plan, by_id)),
         ("hotspots", lambda: check_hotspots(plan, theme, by_id, stills)),
+        ("hotspots_shown", _err_or("hotspots_shown", lambda: check_hotspots_shown(plan, stills))),
         ("text_length", lambda: check_text_length(plan)),
         ("fact_sources", lambda: check_fact_sources(plan, fx)),
         ("vision_hotspot_copy", (lambda: check_vision(stills, plan, ask_images)) if vision

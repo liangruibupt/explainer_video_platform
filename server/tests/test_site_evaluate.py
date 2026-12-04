@@ -340,6 +340,35 @@ def test_measured_camera_projection_matches_and_is_used():
     assert ev.check_hotspots(plan, {"layout": "left"}, meta, st)["ok"] is True
 
 
+def test_hotspots_shown_at_their_moment():
+    plan = _plan()
+    plan["sections"][1]["hotspots"].append({"asset": ASSET["id"], "part": "roof", "label": "第二个", "text": "", "at": 0.8})
+    # no still at any `at`: skipped, not passed
+    assert ev.check_hotspots_shown(plan, [_mstill("parts", 0.15, [])])["ok"] is None
+    bare = _plan()
+    bare["sections"][1]["hotspots"] = []
+    assert ev.check_hotspots_shown(bare, None)["ok"] is None
+    good = [_mstill("parts", 0.5, [_hs("车顶", 900, 400)]), _mstill("parts", 0.8, [_hs("第二个", 900, 400)])]
+    r = ev.check_hotspots_shown(plan, good)
+    assert r["ok"] is True and r["level"] == "soft"
+    # the visible-label check passes when a planned hotspot is simply missing; this one does not
+    missing = [_mstill("parts", 0.5, [_hs("车顶", 900, 400)]), _mstill("parts", 0.8, [])]
+    r = ev.check_hotspots_shown(plan, missing)
+    assert r["ok"] is False and r["value"] == 1 and "parts/第二个" in r["detail"] and "p=0.8" in r["detail"]
+    # half faded in is not shown
+    faint = [_mstill("parts", 0.5, [_hs("车顶", 900, 400, opacity=0.35)]), _mstill("parts", 0.8, [_hs("第二个", 9, 9)])]
+    r = ev.check_hotspots_shown(plan, faint)
+    assert r["ok"] is False and "0.35" in r["detail"]
+    n, m, bad = ev.hotspots_shown_problems(plan, faint)
+    assert (n, m) == (2, 2) and bad[0][0] == "parts"
+
+
+def test_evaluate_reports_hotspots_shown(tmp_path):
+    rep = ev.evaluate(_site(tmp_path), assets=[ASSET], render=fake_render())
+    c = _by(rep)
+    assert c["hotspots_shown"]["level"] == "soft" and "hotspots_shown" in [x["name"] for x in rep["checks"]]
+
+
 def test_shots_include_hotspot_moments_and_measurements_survive(tmp_path):
     plan = _plan()
     plan["sections"][1]["hotspots"][0]["at"] = 0.62
