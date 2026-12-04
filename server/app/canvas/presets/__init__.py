@@ -349,6 +349,32 @@ def pick(topic: str, scenes: list[dict] | None = None) -> str:
     return best
 
 
+def kit_dir(pid: str) -> Path:
+    """presets/<id>/: the cached design kit of a preset (style.json, kit.js, sample.js)."""
+    if not ID_RE.match(str(pid)):
+        raise KeyError(pid)
+    return DIR / pid
+
+
+def has_kit(pid: str) -> bool:
+    """True when presets/<id>/style.json and kit.js exist (build_kits.py wrote them)."""
+    try:
+        d = kit_dir(pid)
+    except KeyError:
+        return False
+    return (d / "style.json").is_file() and (d / "kit.js").is_file()
+
+
+def load_kit(pid: str) -> tuple[dict, str]:
+    """(style, kit_js) cached for a preset: style.json is already design.normalize_style'd and
+    carries "preset": id; kit.js is a full `function makeKit(T)` with REQUIRED_API, the motif
+    helpers and the preset's kit_extras. KeyError when the preset has no cached kit."""
+    if not has_kit(pid):
+        raise KeyError(f"no cached kit for preset {pid!r}")
+    d = kit_dir(pid)
+    return json.loads((d / "style.json").read_text()), (d / "kit.js").read_text()
+
+
 def resolve(style_preset: str | None, topic: str, scenes: list[dict] | None = None) -> str | None:
     """JobIn.style_preset -> preset id: None/'' -> None (no preset), 'auto' -> pick(), a known
     id -> itself; unknown ids raise KeyError."""
