@@ -1,0 +1,104 @@
+{
+ "job": "20261204-160826-284128",
+ "round": "fix: re-package on 680d7e8 + kit terrain fix 0d5e90a, one review/revise round",
+ "grey_sky": {
+  "cause": "runtime kit.js: default terrain/ground/skyline colours lifted from palette.bg with THREE.Color.offsetHSL, which works in linear space; on bg #07080a the world terrain became mid/light grey (peaks ~0.5 sRGB) and the steel mood's strong overhead key lit it",
+  "fix": "lift in sRGB lightness + terrain rim fades into fog colour (else bg)",
+  "test": "test_terrain_dark_palette_and_rim_fade, test_world_terrain_stays_dark_behind_models (top band mean 85 -> 48)"
+ },
+ "repackage_eval_before_review": {
+  "passed": true,
+  "js_errors": 0
+ },
+ "review": {
+  "errors_first_review": 1,
+  "errors_left": 1,
+  "warns": 5,
+  "kept": {
+   "compare": "revised"
+  },
+  "previous_round": {
+   "errors_before": 2,
+   "errors_left": 8
+  }
+ },
+ "review_usage": {
+  "inputTokens": 19410,
+  "outputTokens": 12110,
+  "cacheReadInputTokens": 20351,
+  "cacheWriteInputTokens": 29615,
+  "calls": 4,
+  "usd": 0.5951
+ },
+ "eval": {
+  "passed": true,
+  "deployable": true,
+  "failed": [],
+  "soft_failed": [],
+  "checks": {
+   "js_errors": {
+    "ok": true,
+    "value": 0
+   },
+   "stills": {
+    "ok": true,
+    "value": 300.4
+   },
+   "dist_size": {
+    "ok": true,
+    "value": "10.6 MB"
+   },
+   "initial_size": {
+    "ok": true,
+    "value": "9.7 MB"
+   },
+   "triangles": {
+    "ok": true,
+    "value": 385174
+   },
+   "draw_calls": {
+    "ok": true,
+    "value": 208
+   },
+   "deploy_ok": {
+    "ok": true,
+    "value": 3
+   },
+   "camera_clip": {
+    "ok": true,
+    "value": 0
+   },
+   "hotspots": {
+    "ok": true,
+    "value": 0
+   },
+   "hotspots_shown": {
+    "ok": true,
+    "value": 0
+   },
+   "text_length": {
+    "ok": true,
+    "value": 0
+   },
+   "fact_sources": {
+    "ok": true,
+    "value": 0
+   },
+   "vision_hotspot_copy": {
+    "ok": null,
+    "value": null
+   }
+  }
+ },
+ "sheet": {
+  "rows": 6,
+  "ps": [
+   0.1,
+   0.4,
+   0.7,
+   0.95
+  ],
+  "render": "1600x900",
+  "size": "1920x1752"
+ }
+}
