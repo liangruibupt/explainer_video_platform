@@ -1,0 +1,4 @@
+# Part C (runtime): three.js for the vendored site runtime (server/app/site/runtime/vendor/three,
+# re-vendored by server/app/site/runtime/vendor/update_vendor.py, which accepts only this
+# version). Same version as the 3D previs.
+three@0.178.0

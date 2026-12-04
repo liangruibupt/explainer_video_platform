@@ -312,17 +312,24 @@ class Run:
 
     # -- bookkeeping
     def step(self, key: str, fn) -> None:
+        """Runs one step; records its wall time and the Bedrock usage measured meanwhile
+        (llm.usage_totals; steps that run in parallel, plan and assets, share the meter)."""
+        from .. import llm
         s = step_of(self.job, key)
         if s is None:
             return
         s["status"], s["started"] = "running", time.time()
+        u0 = llm.usage_totals()
         save(self.job)
         try:
             fn()
         except Exception:
             s["status"] = "failed"
+            s["usage"] = llm.usage_delta(u0)
             raise
         s["status"], s["ended"] = "done", time.time()
+        s["seconds"] = round(s["ended"] - s["started"], 1)
+        s["usage"] = llm.usage_delta(u0)
         save(self.job)
 
     def skip(self, key: str, why: str = "") -> None:
@@ -372,25 +379,12 @@ class Run:
         from . import plan as P
         metas = self.metas if metas is None else metas
         st = self.job.get("site_type") or "auto"
-        brief = self.job.get("brief", "")
-        kw = dict(sections=self.job["sections"], language=self.job["language"], log=self.note)
-        params = inspect.signature(P.write_plan).parameters
-        if "site_type" in params:
-            kw["site_type"] = st
-        elif st != "auto":  # part B has no site_type parameter: say it in the brief
-            brief = (brief + "\n" if brief else "") + f"网站类型：{st}"
-        problems: list = []
-        plan: dict = {}
-        for attempt in range(2):
-            plan = P.write_plan(self.job["topic"], brief, metas, self.facts, **kw)
-            if st != "auto":
-                plan["site_type"] = st
-            problems = P.validate_plan(plan, metas)
-            if not problems:
-                break
-            self.note(f"plan attempt {attempt + 1}: {len(problems)} problems: {problems[:5]}")
-            if "feedback" in params:
-                kw["feedback"] = problems
+        # write_plan does its own repair round (one more Opus call) and the deterministic last
+        # resort; what is still wrong is in plan["problems"] and goes to the global review.
+        plan = P.write_plan(self.job["topic"], self.job.get("brief", ""), metas, self.facts,
+                            sections=self.job["sections"], language=self.job["language"],
+                            log=self.note, site_type=st)
+        problems = list(plan.get("problems") or [])
         _write_json(self.d / "plan.json", plan)
         _write_json(self.d / "plan_problems.json", problems)
         self.plan = plan
@@ -452,15 +446,16 @@ class Run:
 
     def design(self, feedback: list | None = None) -> None:
         from . import design as D
+        from . import presets as PR
         sd = self.sd or self.context()
-        preset = load_preset(self.job.get("style_preset"))
+        # "auto" -> presets.pick over the plan (site_type, then scene.world)
+        preset = PR.resolve(self.job.get("style_preset") or "auto", self.plan)
+        self.job["preset_id"] = (preset or {}).get("id")
         ds = D.make_design(sd, log=self.note, feedback=list(feedback) if feedback else None,
                            preset=preset)
         self.theme, self.sample_id, self.sample_src = _design_out(self.d, ds)
         sd.theme = self.theme
         info = ds if isinstance(ds, dict) else {}
-        if self.job.get("style_preset") == "auto":
-            self.job["preset_id"] = info.get("preset_id") or self.theme.get("preset_id")
         left = sum(len(v) for v in errors_by_section(info.get("issues") or []).values())
         self.set_note("design", f"样板节 {self.sample_id or '—'}，{info.get('rounds', '?')} 轮"
                       + (f"，{left} 个 error 未解决" if left else "")
@@ -585,14 +580,8 @@ class Run:
         from . import page as C
         index = C.build_page(self.d, self.plan, self.theme, self.sources, self.metas)
         dist = Path(index).parent
-        credits = None
-        try:
-            from . import evaluate as E
-            fn = getattr(E, "write_credits", None)
-            if callable(fn):
-                credits = fn(dist, self.metas)
-        except ImportError:
-            pass
+        from . import evaluate as E
+        credits = E.write_credits(self.d, self.plan, self.metas, self.theme)
         files = [p for p in dist.rglob("*") if p.is_file()]
         size = sum(p.stat().st_size for p in files)
         self.job["dist"] = {"files": len(files), "bytes": size,
@@ -606,11 +595,16 @@ class Run:
         save(self.job)
         try:
             from . import evaluate as E
-            r = _call(E.evaluate, self.job, self.d, self.sd) or {}
+            r = E.evaluate(self.d, plan=self.plan, theme=self.theme, assets=self.metas,
+                           facts=self.facts, local_only=bool(self.job.get("local_only")),
+                           log=self.note) or {}
             checks = r.get("checks") or []
-            self.job["eval"] = {"passed": bool(r.get("passed")),
-                                "failed": [c.get("name") for c in checks if c.get("ok") is False]}
-            s["note"] = f"通过 {sum(1 for c in checks if c.get('ok'))}/{len(checks)} 项"
+            self.job["eval"] = {"passed": bool(r.get("passed")), "deployable": bool(r.get("deployable")),
+                                "failed": list(r.get("failed") or []),
+                                "soft_failed": list(r.get("soft_failed") or []),
+                                "skipped": list(r.get("skipped") or [])}
+            s["note"] = (f"通过 {sum(1 for c in checks if c.get('ok'))}/{len(checks)} 项"
+                         + (f"，必须项未过：{'、'.join(r['failed'])}" if r.get("failed") else ""))
             s["status"] = "done"
         except Exception as e:  # noqa: BLE001
             self.note(traceback.format_exc())
@@ -628,8 +622,10 @@ class Run:
 
     # -- the whole run
     def __call__(self) -> None:
+        from .. import llm
         job = self.job
         job["status"] = "running"
+        u0, t0 = llm.usage_totals(), time.time()
         save(job)
         try:
             self.step("research", self.research)
@@ -643,6 +639,8 @@ class Run:
             self.step("package", self.package)
             self.evaluate()
             job["status"] = "done"
+            job["usage"] = llm.usage_delta(u0)
+            job["seconds"] = round(time.time() - t0, 1)
             save(job)
             if job.get("record"):
                 try:

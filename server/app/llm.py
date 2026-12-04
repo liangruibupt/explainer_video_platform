@@ -51,13 +51,46 @@ def effort_kw(effort: str | None) -> dict:
     return {"effort": effort} if effort else {}
 
 
+# Process-wide token meter (every ask / ask_images / converse_tools adds its Bedrock usage), so
+# a pipeline can report measured usage and cost per step: usage_totals() before and after.
+USD_PER_MTOK = {"inputTokens": 5.0, "outputTokens": 25.0, "cacheReadInputTokens": 0.5,
+                "cacheWriteInputTokens": 6.25}
+_USAGE = {k: 0 for k in USD_PER_MTOK} | {"calls": 0}
+_usage_lock = __import__("threading").Lock()
+
+
+def _meter(usage: dict | None) -> None:
+    with _usage_lock:
+        _USAGE["calls"] += 1
+        for k in USD_PER_MTOK:
+            _USAGE[k] += int((usage or {}).get(k) or 0)
+
+
+def usage_totals() -> dict:
+    """Totals since process start: tokens per kind, calls and usd (Opus 5.5 list prices)."""
+    with _usage_lock:
+        out = dict(_USAGE)
+    out["usd"] = round(sum(out[k] * p for k, p in USD_PER_MTOK.items()) / 1e6, 4)
+    return out
+
+
+def usage_delta(before: dict, after: dict | None = None) -> dict:
+    after = after or usage_totals()
+    out = {k: after.get(k, 0) - before.get(k, 0) for k in list(USD_PER_MTOK) + ["calls"]}
+    out["usd"] = round(after.get("usd", 0) - before.get("usd", 0), 4)
+    return out
+
+
 def _read_stream(r) -> tuple[str, str | None]:
-    parts, stop = [], None
+    parts, stop, usage = [], None, None
     for ev in r["stream"]:
         if "contentBlockDelta" in ev:
             parts.append(ev["contentBlockDelta"]["delta"].get("text", ""))
         elif "messageStop" in ev:
             stop = ev["messageStop"].get("stopReason")
+        elif "metadata" in ev:
+            usage = ev["metadata"].get("usage")
+    _meter(usage)
     return "".join(parts), stop
 
 
@@ -152,6 +185,7 @@ def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 1
             raise
         _CACHE_OK["ok"] = False
         r = call(False)
+    _meter(r.get("usage"))
     stop = r.get("stopReason")
     if stop == "max_tokens":
         err = CutOff(f"model output was cut off at {max_tokens} tokens")

@@ -171,7 +171,8 @@ def test_check_license(label, slug, expect):
 
 
 def test_check_license_own_material_and_missing():
-    assert A.check_license({"source": "upload"})[:2] == (True, True)
+    assert A.check_license({"source": "upload"})[:2] == (True, False)   # own material: confirm first
+    assert A.check_license({"source": "upload", "owner_confirmed": True})[:2] == (True, True)
     assert A.check_license({"source": "sketchfab"})[:2] == (False, False)
 
 
@@ -328,7 +329,10 @@ def test_import_sketchfab_rejects_non_glb_download(data, monkeypatch):
 def test_import_glb_scales_grounds_and_extracts_parts(data, no_turntable):
     src = vehicle(data / "toy.glb")
     rec = A.import_glb(src, {"name": "Toy", "source": "upload", "real_size_m": {"axis": "width", "value": 3.0}})
-    assert rec["source"] == "upload" and rec["deploy_ok"] is True
+    assert rec["source"] == "upload" and rec["deploy_ok"] is False and rec["owner_confirmed"] is False
+    assert A.confirm_owner(rec["id"])["deploy_ok"] is True
+    assert A.load_asset(rec["id"])["owner_confirmed"] is True
+    assert rec["thumb"] == "thumb.jpg" and rec["thumb_kind"] == "textured"
     mn, mx = rec["bbox_m"]
     assert mx[0] - mn[0] == pytest.approx(3.0, rel=1e-3)          # width 2 -> 3 m: scale 1.5
     assert mx[1] - mn[1] == pytest.approx(1.5 * 1.5, rel=1e-3)
@@ -460,6 +464,7 @@ def test_real_turntable_thumbnail(data):
     if not (Path(pipeline.TOOLS) / "remotion-base" / "node_modules" / ".bin" / "remotion").exists():
         pytest.skip("no Remotion base")
     rec = A.import_glb(vehicle(data / "toy.glb"), {"name": "Toy TT", "real_size_m": {"axis": "length", "value": 5.5}})
+    rec = A.optimize(rec["id"], turntable=True)   # the clay turntable is optional now
     d = A.root() / rec["id"]
     assert rec["thumb"] == "thumb.jpg" and rec["turntable"] == "turntable.mp4"
     from PIL import Image, ImageStat
@@ -467,3 +472,71 @@ def test_real_turntable_thumbnail(data):
         assert im.size[0] >= 640
         assert max(ImageStat.Stat(im.convert("L")).stddev) > 5    # not a blank frame
     assert (d / "turntable.mp4").stat().st_size > 10_000
+
+
+# ---------------------------------------------------------------- integration: labels, sizes
+
+def test_label_parts_renders_textured_views_and_merges_vision_parts(data):
+    """Real runtime renders (SwiftShader) of web.glb from 6 angles; the vision call is mocked.
+    Vision parts come first, node parts stay; a later real-size rebuild rescales them."""
+    rec = A.import_glb(vehicle(data / "toy.glb"), {"name": "Toy L", "source": "upload"})
+    seen = {}
+
+    def fake_ask_images(system, user, images, max_tokens=0):
+        seen["n"], seen["user"] = len(images), user
+        return json.dumps({"object": "toy vehicle", "parts": [
+            {"name": "Front Barrel", "label": "炮管", "x": [0.45, 0.55], "y": [0.7, 0.9], "z": [0.7, 1.0]},
+            {"name": "hull", "label": "车体", "x": [0, 1], "y": [0, 0.6], "z": [0, 0.75]},
+            {"name": "bad", "x": [0.5, 0.5], "y": [0, 1], "z": [0, 1]}]})
+    out = A.label_parts(rec["id"], ask_images=fake_ask_images)
+    assert seen["n"] == 6 and "screen right" in seen["user"] and "front view" in seen["user"]
+    names = [p["name"] for p in out["parts"]]
+    assert names[:2] == ["front-barrel", "hull"] and "bad" not in names
+    assert all(p["source"] == "node" for p in out["parts"][2:]) and len(out["parts"]) > 2
+    lo, hi = out["bbox_m"]
+    barrel = out["parts"][0]
+    assert barrel["center_m"][2] == pytest.approx(lo[2] + (hi[2] - lo[2]) * 0.85, abs=1e-3)
+    assert out["thumb_kind"] == "textured"
+    from PIL import Image, ImageStat
+    with Image.open(A.root() / rec["id"] / "thumb.jpg") as im:
+        assert max(ImageStat.Stat(im.convert("L")).stddev) > 5
+    # cached: no second call
+    assert A.label_parts(rec["id"], ask_images=lambda *a, **k: 1 / 0)["parts"][0]["name"] == "front-barrel"
+    # rebuilding at twice the size scales the vision parts with it
+    z_before = barrel["center_m"][2]
+    length = hi[2] - lo[2]
+    big = A.set_real_size(rec["id"], {"axis": "length", "value": round(length * 2, 3)})
+    assert big["parts"][0]["name"] == "front-barrel"
+    assert big["parts"][0]["center_m"][2] == pytest.approx(z_before * 2, rel=1e-2)
+
+
+def test_sizes_from_facts_checks_the_quote(data):
+    rec = A.import_glb(vehicle(data / "toy.glb"), {"name": "Toy S", "source": "upload"})
+    facts = {"facts": [{"id": "f1", "claim": "Toy S 车长 11.0 米"}, {"id": "f2", "claim": "别的东西"}]}
+
+    def ask(system, user, max_tokens=0):
+        assert "Toy S" in user and "f1: Toy S 车长 11.0 米" in user
+        return json.dumps({"sizes": [
+            {"asset": rec["id"], "axis": "length", "value": 11.0, "fact": "f1", "quote": "11.0"},
+            {"asset": rec["id"], "axis": "height", "value": 3.0, "fact": "f2", "quote": "3.0"},   # not in f2
+            {"asset": "nope", "axis": "length", "value": 2, "fact": "f1", "quote": "11.0"}]})
+    sizes = A.sizes_from_facts([rec], facts, ask=ask)
+    assert sizes == [{"asset": rec["id"], "axis": "length", "value": 11.0, "fact": "f1"}]
+    res = A.apply_sizes(sizes)
+    assert res[0]["applied"] is True
+    after = A.load_asset(rec["id"])
+    assert after["real_size_m"] == {"axis": "length", "value": 11.0} and after["real_size_fact"] == "f1"
+    assert after["bbox_m"][1][2] - after["bbox_m"][0][2] == pytest.approx(11.0, rel=1e-3)
+    assert A.apply_sizes(sizes)[0]["applied"] is False      # already that size
+    assert A.sizes_from_facts([rec], {"facts": []}, ask=ask) == []
+
+
+def test_owner_confirmation_only_for_unlicensed_material(data):
+    rec = A.import_glb(vehicle(data / "toy.glb"), {"name": "Toy CC", "source": "upload",
+                                                  "license": "CC Attribution", "author": "x"})
+    assert rec["deploy_ok"] is True and not A.needs_owner(rec)
+    with pytest.raises(A.AssetError):
+        A.confirm_owner(rec["id"])
+    own = A.import_glb(vehicle(data / "toy2.glb"), {"name": "Mine", "source": "mesh", "owner_confirmed": True})
+    assert own["deploy_ok"] is True and own["owner_confirmed"] is True
+    assert A.confirm_owner(own["id"], False)["deploy_ok"] is False

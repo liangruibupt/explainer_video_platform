@@ -154,7 +154,9 @@ def check_license(meta: dict) -> tuple[bool, bool, str]:
     label, lslug, _ = _license_label(meta)
     if not label.strip() and not lslug:
         if meta.get("source") in ("library", "upload", "mesh"):
-            return True, True, "用户自己的素材（素材库 / 上传 / 图生 3D），版权由用户负责"
+            if meta.get("owner_confirmed"):
+                return True, True, "用户已确认拥有这个模型的版权，可以部署"
+            return True, False, "用户自己的素材（素材库 / 上传 / 图生 3D）：确认拥有版权后才能部署"
         return False, False, "没有许可证信息，拒绝导入"
     kind = license_kind(label, lslug)
     if kind == "nc-nd":
@@ -393,6 +395,7 @@ def import_glb(path: Path, meta: dict, log=None) -> dict:
             "id": asset_id, "name": name, "source": source, "uid": str(meta.get("uid") or ""),
             "author": author, "author_url": str(meta.get("author_url") or ""), "url": str(meta.get("url") or ""),
             "license": lic, "license_short": short, "license_url": lurl, "deploy_ok": deploy_ok,
+            "owner_confirmed": bool(meta.get("owner_confirmed")) if not lic else None,
             "license_note": why, "attribution": text, "real_size_m": rs, "up": "y", "forward": "+z",
             "source_up": up, "source_forward": forward, "budget_tris": budget,
             "raw": {"file": "raw.glb", "bytes": path.stat().st_size, "triangles": 0},
@@ -459,9 +462,11 @@ def _turntable(preview: Path, bbox: list, d: Path, log=None) -> dict:
         return {}
 
 
-def optimize(asset_id: str, budget_tris: int | None = None, log=None, *, turntable: bool = True) -> dict:
+def optimize(asset_id: str, budget_tris: int | None = None, log=None, *, turntable: bool = False,
+             thumb: bool = True) -> dict:
     """raw.glb -> web.glb (normalised, real size, simplified to budget_tris, meshopt, WebP
-    textures), parts, bbox, thumb.jpg + turntable.mp4; updates and returns asset.json."""
+    textures), parts, bbox, a textured thumb.jpg (site runtime render; thumb=False skips it)
+    and optionally the clay turntable.mp4 (turntable=True); updates and returns asset.json."""
     d = _dir(asset_id)
     with _lock(asset_id):
         rec = load_asset(asset_id)
@@ -485,17 +490,34 @@ def optimize(asset_id: str, budget_tris: int | None = None, log=None, *, turntab
         rec["web"] = {"file": "web.glb", "bytes": (d / "web.glb").stat().st_size,
                       "triangles": res["web_triangles"], "textures": res["textures"],
                       "draco": False, "meshopt": True, "max_texture": MAX_TEXTURE}
+        # vision-labelled parts survive a rebuild; a new real size rescales them (web.glb is
+        # normalised around the base centre, so positions scale about the origin)
+        old_scale = rec.get("parts_scale") or rec.get("scale") or res["scale"]
+        k = (res["scale"] / old_scale) if old_scale else 1.0
+        vision = []
+        for p in rec.get("parts") or []:
+            if p.get("source") == "vision":
+                vision.append(dict(p, center_m=[round(x * k, 3) for x in p["center_m"]],
+                                   bbox_m=[[round(x * k, 3) for x in c] for c in p["bbox_m"]]))
         rec["scale"] = res["scale"]
         rec["bbox_m"] = res["bbox_m"]
-        rec["parts"] = res["parts"]
+        rec["parts"] = vision + [dict(p, source="node") for p in res["parts"]]
+        if vision:
+            rec["parts_scale"] = res["scale"]
         if not rec.get("real_size_m"):
             rec["size_note"] = "没有真实尺寸，保持模型原尺寸（按 1 单位 = 1 米）"
         else:
             rec.pop("size_note", None)
         if turntable:
-            rec["thumb"] = tt.get("thumb.jpg")
             rec["turntable"] = tt.get("turntable.mp4")
+            if not rec.get("thumb"):
+                rec["thumb"] = tt.get("thumb.jpg")
         _write(d, rec)
+    if thumb:
+        try:  # textured thumbnail through the site runtime (replaces the clay frame)
+            rec = make_thumb(asset_id, log=log)
+        except Exception as e:  # noqa: BLE001 - a missing thumbnail never loses the asset
+            _say(log, f"缩略图失败：{type(e).__name__}: {str(e)[:200]}")
     w = rec["web"]
     _say(log, f"{asset_id}：{rec['raw']['triangles']} → {w['triangles']} 三角形，"
               f"{rec['raw']['bytes'] // 1024} KB → {w['bytes'] // 1024} KB，{len(rec['parts'])} 个部件")
@@ -515,3 +537,293 @@ def set_real_size(asset_id: str, real_size_m: dict, log=None) -> dict:
 def public(rec: dict) -> dict:
     """asset.json without internal keys (for plan prompts and the API)."""
     return {k: v for k, v in rec.items() if not k.startswith("_")}
+
+
+# ---------------------------------------------------------------- owner confirmation
+
+def needs_owner(rec: dict) -> bool:
+    """A library / upload / image-to-3D asset without a licence is the user's own material:
+    it may be previewed, but deployed only after the user confirms they own it."""
+    return rec.get("source") in ("library", "upload", "mesh") and not str(rec.get("license") or "").strip()
+
+
+def confirm_owner(asset_id: str, confirmed: bool = True) -> dict:
+    """Record the user's ownership confirmation (asset.json owner_confirmed) and set deploy_ok
+    from it. Only for assets without a licence (needs_owner); others raise AssetError."""
+    with _lock(asset_id):
+        rec = load_asset(asset_id)
+        if not needs_owner(rec):
+            raise AssetError("这个模型有许可证，部署权限由许可证决定，不需要确认版权")
+        rec["owner_confirmed"] = bool(confirmed)
+        rec["deploy_ok"] = bool(confirmed)
+        rec["license_note"] = ("用户已确认拥有这个模型的版权，可以部署" if confirmed
+                               else "用户自己的素材：确认拥有版权后才能部署")
+        _write(_dir(asset_id), rec)
+    return rec
+
+
+# ---------------------------------------------------------------- real size from research
+
+SIZE_SYSTEM = """You match researched facts to 3D models. For each model, decide whether ONE of
+the facts explicitly states that same object's overall length, width, height or diameter in
+metres (or in a unit you can convert exactly). Only use a fact that names the object (any of
+its designations) and gives the number; never estimate, never combine facts.
+Return ONLY JSON: {"sizes": [{"asset": "<asset id>", "axis": "length|width|height|diameter",
+"value": <metres>, "fact": "<fact id>", "quote": "<the number as written in the fact>"}]}
+Leave a model out when no fact gives its size."""
+
+
+def sizes_from_facts(assets: list[dict], facts: dict, log=None, *, ask=None) -> list[dict]:
+    """One Opus call: [{asset, axis, value, fact}] for the assets whose size a research fact
+    states. Every answer is checked: the fact id exists and its claim contains the quoted
+    number. Returns [] when there are no assets or no facts."""
+    rows = [f for f in (facts or {}).get("facts") or [] if isinstance(f, dict) and f.get("id")]
+    assets = [a for a in assets or [] if a.get("id")]
+    if not rows or not assets:
+        return []
+    if ask is None:
+        from .. import llm
+        ask = llm.ask
+    models = []
+    for a in assets:
+        bb = a.get("bbox_m") or [[0, 0, 0], [0, 0, 0]]
+        models.append({"asset": a["id"], "name": a.get("name"),
+                       "current_size_m": {"width_x": round(bb[1][0] - bb[0][0], 2),
+                                          "height_y": round(bb[1][1] - bb[0][1], 2),
+                                          "length_z": round(bb[1][2] - bb[0][2], 2)}})
+    user = ("Models:\n" + json.dumps(models, ensure_ascii=False) + "\n\nFacts:\n"
+            + "\n".join(f"{f['id']}: {f.get('claim')}" for f in rows[:80]))
+    try:
+        from ..canvas.design import json_obj
+        obj = json_obj(ask(SIZE_SYSTEM, user, max_tokens=2000))
+    except Exception as e:  # noqa: BLE001 - sizing is best effort
+        _say(log, f"尺寸匹配失败：{str(e)[:200]}")
+        return []
+    claims = {str(f["id"]): str(f.get("claim") or "") for f in rows}
+    ids = {a["id"] for a in assets}
+    out = []
+    for it in obj.get("sizes") or []:
+        if not isinstance(it, dict) or it.get("asset") not in ids or it.get("axis") not in SIZE_AXES:
+            continue
+        claim = claims.get(str(it.get("fact")))
+        quote = str(it.get("quote") or "").strip()
+        try:
+            v = float(it.get("value"))
+        except (TypeError, ValueError):
+            continue
+        if not claim or not quote or quote not in claim or not 0.05 < v < 10000:
+            continue
+        out.append({"asset": it["asset"], "axis": it["axis"], "value": round(v, 3), "fact": str(it["fact"])})
+    return out
+
+
+def _axis_len(rec: dict, axis: str) -> float:
+    bb = rec.get("bbox_m") or [[0, 0, 0], [0, 0, 0]]
+    sx, sy, sz = (bb[1][i] - bb[0][i] for i in range(3))
+    return {"length": sz, "width": sx, "height": sy, "diameter": max(sx, sz)}[axis]
+
+
+def apply_sizes(sizes: list[dict], log=None, tolerance: float = 0.02) -> list[dict]:
+    """set_real_size for each researched size that differs from the model's current size by
+    more than tolerance. Returns [{asset, axis, value, fact, before, applied}]."""
+    out = []
+    for s in sizes or []:
+        rec = load_asset(s["asset"])
+        before = round(_axis_len(rec, s["axis"]), 3)
+        applied = before <= 0 or abs(before - s["value"]) / max(before, 1e-6) > tolerance
+        if applied:
+            set_real_size(s["asset"], {"axis": s["axis"], "value": s["value"]}, log=log)
+        with _lock(s["asset"]):
+            rec = load_asset(s["asset"])
+            rec["real_size_m"] = {"axis": s["axis"], "value": s["value"]}
+            rec["real_size_fact"] = s["fact"]
+            rec.pop("size_note", None)
+            _write(_dir(s["asset"]), rec)
+        out.append(dict(s, before=before, applied=applied))
+        _say(log, f"{s['asset']}：{s['axis']} {before} → {s['value']} 米（事实 {s['fact']}）"
+                  + ("" if applied else "，差别很小，不重建"))
+    return out
+
+
+# ---------------------------------------------------------------- textured stills, part labels
+
+VIEWS = (  # name, direction from the model centre to the camera (world: +y up, +z forward)
+    ("front", (0.0, 0.18, 1.0)), ("back", (0.0, 0.18, -1.0)), ("left", (1.0, 0.18, 0.0)),
+    ("right", (-1.0, 0.18, 0.0)), ("top", (0.0, 1.0, 0.12)), ("three-quarter", (0.75, 0.45, 0.85)),
+)
+STILL_W, STILL_H = 1024, 768
+FOV = 30.0
+BARE_SECTION = """export default {
+  id: "view",
+  setup(ctx) {
+    for (const id of ["copy", "dots", "foot", "progress", "kicker", "vignette", "grain", "scrim"]) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = "none";
+    }
+  },
+  update(ctx, p) {},
+};
+"""
+LABEL_SYSTEM = """You label the visible components of a 3D model from textured renders.
+The model sits in a world box: x from x0 to x1, y (up) from y0 to y1, z (the model's front
+direction) from z0 to z1. Each image says which world axis points to the RIGHT and UP on
+screen. Name the obvious functional or visual components of whatever this object is (for
+example the main structural pieces, moving parts, openings, appendages, sensors, wheels or
+legs) -- 6 to 14 regions, only things you can actually see.
+For each give its box as FRACTIONS of the world box (0 = the min side, 1 = the max side) on
+each axis. Return ONLY JSON:
+{"object": "what the object is, a few words",
+ "parts": [{"name": "short-english-slug", "label": "short name in the site's language",
+            "x": [f0, f1], "y": [f0, f1], "z": [f0, f1]}]}"""
+
+
+def _screen_axes(direction) -> tuple[str, str]:
+    """Which world axis is screen-right and screen-up for a camera looking from `direction`."""
+    import numpy as np
+    f = -np.asarray(direction, float)
+    f /= np.linalg.norm(f)
+    up = np.array([0.0, 1.0, 0.0])
+    r = np.cross(f, up)
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+
+    def name(v):
+        i = int(np.argmax(np.abs(v)))
+        return ("+" if v[i] > 0 else "-") + "xyz"[i]
+    return name(r), name(u)
+
+
+def _view_plan(rec: dict, views=VIEWS) -> dict:
+    import math
+    bb = rec.get("bbox_m") or [[-0.5, 0, -0.5], [0.5, 1, 0.5]]
+    c = [(bb[0][i] + bb[1][i]) / 2 for i in range(3)]
+    r = max(0.1, math.dist(bb[0], bb[1]) / 2)
+    dist = r / math.sin(math.radians(FOV / 2)) * 1.02
+    secs = []
+    for name, d in views:
+        n = math.sqrt(sum(x * x for x in d))
+        pos = [round(c[i] + d[i] / n * dist, 3) for i in range(3)]
+        key = {"pos": pos, "target": [round(x, 3) for x in c], "fov": FOV}
+        secs.append({"id": name, "kind": "feature", "heading": "", "body": "", "assets": [rec["id"]],
+                     "mood": "view", "camera": {"keys": [dict(key, p=0.0), dict(key, p=1.0)], "ease": "linear"}})
+    return {"title": rec.get("name") or rec["id"], "language": "zh",
+            "scene": {"world": "studio", "scale_m": max(4.0, round(r * 4, 1)), "procedural": []},
+            "sections": secs}
+
+
+VIEW_THEME = {"palette": {"bg": "#c9ccd1", "ink": "#111111", "dim": "#555555", "accent": "#e0603f",
+                          "accent2": "#3a7ca5"},
+              "moods": {"view": {"light": "studio", "env": {"kind": "room", "intensity": 0.9},
+                                 "fog": None, "ground": {"kind": "shadow", "opacity": 0.3}, "sky": "bg"}},
+              "mood_default": "view", "post": {"bloom": 0, "dof": None, "grain": 0, "vignette": 0},
+              "layout": "left"}
+
+
+def render_views(asset_id: str, out_dir: Path, views=VIEWS, w: int = STILL_W, h: int = STILL_H):
+    """Textured stills of web.glb through the site runtime (page.build_page + render_stills,
+    software WebGL). Returns [(view name, png path, (screen-right axis, screen-up axis))]."""
+    from . import page
+    rec = load_asset(asset_id)
+    if not (rec.get("web") or {}).get("file"):
+        raise AssetError("还没有 web.glb，先优化模型")
+    plan = _view_plan(rec, views)
+    out_dir = Path(out_dir)
+    site = out_dir / "site"
+    shutil.rmtree(site, ignore_errors=True)
+    page.build_page(site, plan, VIEW_THEME, {s["id"]: BARE_SECTION for s in plan["sections"]},
+                    [dict(rec, _dir=str(_dir(asset_id)))])
+    paths, rows = page.render_stills(site, [(s["id"], 0.5) for s in plan["sections"]], out_dir, w=w, h=h)
+    errs = [e for r in rows for e in r.get("errors") or []]
+    if errs:
+        raise AssetError("渲染出错：" + "; ".join(errs)[:300])
+    return [(name, p, _screen_axes(d)) for (name, d), p in zip(views, paths)]
+
+
+def make_thumb(asset_id: str, log=None) -> dict:
+    """thumb.jpg: one textured 3/4 view (replaces the clay turntable frame)."""
+    from PIL import Image
+    d = _dir(asset_id)
+    with tempfile.TemporaryDirectory(prefix="evp-site-thumb-", dir=d) as td:
+        [(_, png, _)] = render_views(asset_id, Path(td), views=[VIEWS[-1]], w=960, h=640)
+        with Image.open(png) as im:
+            im.convert("RGB").resize((720, 480), Image.LANCZOS).save(d / "thumb.jpg", "JPEG", quality=86)
+    with _lock(asset_id):
+        rec = load_asset(asset_id)
+        rec["thumb"] = "thumb.jpg"
+        rec["thumb_kind"] = "textured"
+        _write(d, rec)
+    _say(log, f"{asset_id}：带贴图的缩略图")
+    return rec
+
+
+def _frac(v) -> tuple[float, float] | None:
+    try:
+        a, b = sorted(float(x) for x in v)
+    except (TypeError, ValueError):
+        return None
+    a, b = max(0.0, min(1.0, a)), max(0.0, min(1.0, b))
+    return (a, b) if b - a >= 0.01 else None
+
+
+def parse_labels(text: str, rec: dict) -> tuple[str, list[dict]]:
+    """Vision answer -> (object description, parts [{name, label, center_m, bbox_m, source}])."""
+    from ..canvas.design import json_obj
+    obj = json_obj(text)
+    lo, hi = (rec.get("bbox_m") or [[0, 0, 0], [1, 1, 1]])
+    parts, seen = [], set()
+    for it in obj.get("parts") or []:
+        if not isinstance(it, dict):
+            continue
+        name = slug(it.get("name") or "")[:40]
+        fr = [_frac(it.get(k)) for k in "xyz"]
+        if not name or name in seen or any(f is None for f in fr):
+            continue
+        seen.add(name)
+        b0 = [round(lo[i] + (hi[i] - lo[i]) * fr[i][0], 3) for i in range(3)]
+        b1 = [round(lo[i] + (hi[i] - lo[i]) * fr[i][1], 3) for i in range(3)]
+        parts.append({"name": name, "label": str(it.get("label") or name)[:24],
+                      "center_m": [round((b0[i] + b1[i]) / 2, 3) for i in range(3)],
+                      "bbox_m": [b0, b1], "source": "vision"})
+    return str(obj.get("object") or "")[:120], parts[:14]
+
+
+def label_parts(asset_id: str, log=None, *, ask_images=None, force: bool = False,
+                language: str = "中文") -> dict:
+    """Named regions from ONE Opus vision call on textured stills from 6 angles (rendered
+    through the site runtime). Merged into asset.json parts (source "vision", listed first; the
+    node-derived parts stay after them); also writes a textured thumb.jpg. Skipped when the
+    asset already has vision parts (force=True relabels)."""
+    rec = load_asset(asset_id)
+    if not force and any(p.get("source") == "vision" for p in rec.get("parts") or []):
+        return rec
+    if ask_images is None:
+        from .. import llm
+        ask_images = llm.ask_images
+    d = _dir(asset_id)
+    lo, hi = rec["bbox_m"]
+    with tempfile.TemporaryDirectory(prefix="evp-site-label-", dir=d) as td:
+        shots = render_views(asset_id, Path(td))
+        user = (f"World box (metres): x0={lo[0]:.2f} x1={hi[0]:.2f}, y0={lo[1]:.2f} y1={hi[1]:.2f}, "
+                f"z0={lo[2]:.2f} z1={hi[2]:.2f}. Labels in {language}.\n"
+                + "\n".join(f"image {i + 1}: {n} view; screen right = {r}, screen up = {u}"
+                            for i, (n, _, (r, u)) in enumerate(shots)))
+        text = ask_images(LABEL_SYSTEM, user, [Path(p).read_bytes() for _, p, _ in shots],
+                          max_tokens=3000)
+        what, parts = parse_labels(text, rec)
+        from PIL import Image
+        with Image.open(shots[-1][1]) as im:  # the 3/4 view doubles as the textured thumbnail
+            im.convert("RGB").resize((720, 540), Image.LANCZOS).save(d / "thumb.jpg", "JPEG", quality=86)
+    if not parts:
+        raise AssetError("视觉标注没有返回可用的部件")
+    with _lock(asset_id):
+        rec = load_asset(asset_id)
+        node_parts = [p for p in rec.get("parts") or [] if p.get("source") != "vision"]
+        for p in node_parts:
+            p.setdefault("source", "node")
+        rec["parts"] = parts + node_parts
+        rec["object"] = what
+        rec["parts_scale"] = rec.get("scale")
+        rec["thumb"], rec["thumb_kind"] = "thumb.jpg", "textured"
+        _write(d, rec)
+    _say(log, f"{asset_id}：视觉标注 {len(parts)} 个部件（{what}）")
+    return rec
