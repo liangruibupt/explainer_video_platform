@@ -698,7 +698,7 @@ def _view_plan(rec: dict, views=VIEWS) -> dict:
     bb = rec.get("bbox_m") or [[-0.5, 0, -0.5], [0.5, 1, 0.5]]
     c = [(bb[0][i] + bb[1][i]) / 2 for i in range(3)]
     r = max(0.1, math.dist(bb[0], bb[1]) / 2)
-    dist = r / math.sin(math.radians(FOV / 2)) * 1.02
+    dist = r / math.sin(math.radians(FOV / 2)) * 0.78   # bounding sphere is loose (antennas, thin parts)
     secs = []
     for name, d in views:
         n = math.sqrt(sum(x * x for x in d))
