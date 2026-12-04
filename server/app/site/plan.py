@@ -14,9 +14,10 @@ brief, facts and asset records.
 Additions to the §4 schema (optional, ignored by consumers that do not know them):
 - plan["facts"]: the research facts the plan cites [{id, claim, source_url, source_title}],
   so validate_plan and the page (citations) do not need facts.json.
-- plan["scene"]["placements"]: [{"asset", "pos": [x, 0, z], "rot_y": deg}] where each model
-  stands. A model without a placement stands at the origin with rot_y 0. Camera clip checks
-  use the placed boxes.
+- plan["scene"]["placements"]: [{"asset", "pos": [x, 0, z], "rot_y": deg, "scale"?}] where
+  each model stands (rot_y in degrees, optional uniform scale, default 1). A model without a
+  placement stands at the origin with rot_y 0. This is the only placement format: the runtime
+  (site.js), evaluate and review read it through placements() / scene_boxes() / place_point().
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ KINDS = ("hero", "feature", "parts", "specs", "compare", "timeline", "chapter", 
 WORLDS = ("studio", "outdoor", "interior", "abstract", "space")
 PROCEDURAL_HINT = ("terrain", "grid", "particles", "skyline", "water", "clouds", "stars",
                    "rings", "pillars", "ribbons", "floor", "fog-volume")
+RUNTIME_PROCEDURAL = ("terrain", "grid", "particles", "skyline")   # runtime/kit.js PROCEDURAL_KINDS
 EASES = ("linear", "easeInOutCubic", "easeOutCubic", "easeInCubic", "easeInOutSine",
          "easeOutQuart", "easeInOutQuart")
 
@@ -193,18 +195,43 @@ def _bbox(a: dict) -> tuple[list[float], list[float]] | None:
     return [min(lo[i], hi[i]) for i in range(3)], [max(lo[i], hi[i]) for i in range(3)]
 
 
-def _placed_box(box, pos, rot_y_deg):
-    """Axis-aligned box of `box` rotated by rot_y about the y axis, then moved by pos."""
+def _placed_box(box, pos, rot_y_deg, scale: float = 1.0):
+    """Axis-aligned box of `box` scaled by `scale`, rotated by rot_y (degrees) about the y
+    axis, then moved by pos (the same order as the runtime: scale, rotate, translate)."""
     lo, hi = box
+    k = scale if scale and scale > 0 else 1.0
     r = math.radians(rot_y_deg or 0.0)
     c, s = math.cos(r), math.sin(r)
     xs, zs = [], []
-    for x in (lo[0], hi[0]):
-        for z in (lo[2], hi[2]):
+    for x in (lo[0] * k, hi[0] * k):
+        for z in (lo[2] * k, hi[2] * k):
             xs.append(c * x + s * z)
             zs.append(-s * x + c * z)
-    return ([min(xs) + pos[0], lo[1] + pos[1], min(zs) + pos[2]],
-            [max(xs) + pos[0], hi[1] + pos[1], max(zs) + pos[2]])
+    return ([min(xs) + pos[0], lo[1] * k + pos[1], min(zs) + pos[2]],
+            [max(xs) + pos[0], hi[1] * k + pos[1], max(zs) + pos[2]])
+
+
+def placements(plan: dict) -> dict:
+    """{asset_id: {pos, rot_y (degrees), scale}} from plan.scene.placements, the ONE placement
+    format of the site (plan writes it, the runtime site.js, evaluate and review read it).
+    A model without a placement stands at the origin, rot_y 0, scale 1."""
+    out = {}
+    for pl in (plan.get("scene") or {}).get("placements") or []:
+        if isinstance(pl, dict) and isinstance(pl.get("asset"), str):
+            sc = _num(pl.get("scale"))
+            out[pl["asset"]] = {"pos": _vec(pl.get("pos")) or [0.0, 0.0, 0.0],
+                                "rot_y": _num(pl.get("rot_y")) or 0.0,
+                                "scale": sc if sc and sc > 0 else 1.0}
+    return out
+
+
+def place_point(plan: dict, asset_id: str, point) -> list[float]:
+    """A point in the asset's own metres (asset.json center_m) -> scene metres."""
+    pl = placements(plan).get(asset_id) or {"pos": [0.0, 0.0, 0.0], "rot_y": 0.0, "scale": 1.0}
+    x, y, z = [float(v) * pl["scale"] for v in point]
+    r = math.radians(pl["rot_y"])
+    c, s = math.cos(r), math.sin(r)
+    return [c * x + s * z + pl["pos"][0], y + pl["pos"][1], -s * x + c * z + pl["pos"][2]]
 
 
 def _inside(p, box, margin) -> bool:
@@ -243,19 +270,15 @@ def scene_boxes(plan: dict, assets: list[dict], used: set[str] | None = None) ->
     if used is None:
         used = {x for s in plan.get("sections") or [] if isinstance(s, dict)
                 for x in (s.get("assets") or []) if isinstance(x, str)}
-    place = {}
-    for pl in (plan.get("scene") or {}).get("placements") or []:
-        if isinstance(pl, dict) and pl.get("asset") in by_id:
-            place[pl["asset"]] = (_vec(pl.get("pos")) or [0.0, 0.0, 0.0],
-                                  _num(pl.get("rot_y")) or 0.0)
+    place = placements(plan)
     out = {}
     for aid in used:
         a = by_id.get(aid)
         box = _bbox(a) if a else None
         if box is None:
             continue
-        pos, rot = place.get(aid, ([0.0, 0.0, 0.0], 0.0))
-        out[aid] = _placed_box(box, pos, rot)
+        pl = place.get(aid) or {"pos": [0.0, 0.0, 0.0], "rot_y": 0.0, "scale": 1.0}
+        out[aid] = _placed_box(box, pl["pos"], pl["rot_y"], pl["scale"])
     return out
 
 
@@ -506,8 +529,11 @@ def normalise(raw: dict, assets: list[dict], facts: dict | None, *, site_type: s
     pls = []
     for pl in scene.get("placements") or []:
         if isinstance(pl, dict) and pl.get("asset") in by_id and _vec(pl.get("pos")):
-            pls.append({"asset": pl["asset"], "pos": _vec(pl["pos"]),
-                        "rot_y": _num(pl.get("rot_y")) or 0.0})
+            row = {"asset": pl["asset"], "pos": _vec(pl["pos"]), "rot_y": _num(pl.get("rot_y")) or 0.0}
+            sc = _num(pl.get("scale"))
+            if sc and sc > 0 and abs(sc - 1.0) > 1e-6:
+                row["scale"] = sc
+            pls.append(row)
     if pls:
         out_scene["placements"] = pls
 
@@ -675,8 +701,10 @@ def build_prompt(topic: str, brief: str, assets: list[dict], facts: dict | None,
     user = f"Topic: {topic}\nLanguage: {language}\nSections: {sections}"
     if brief and brief.strip():
         user += "\n\nBrief from the user (follow it):\n" + brief.strip()[:6000]
-    user += "\n\nProcedural elements the runtime offers (scene.procedural kind; others may be " \
-            "requested in a note): " + ", ".join(PROCEDURAL_HINT)
+    user += "\n\nscene.procedural: the runtime itself builds these kinds once for the whole " \
+            "site (visible in every section): " + ", ".join(RUNTIME_PROCEDURAL) + \
+            ". Any other kind (e.g. " + ", ".join(k for k in PROCEDURAL_HINT if k not in RUNTIME_PROCEDURAL) + \
+            ") is built by the section authors from your note, inside the sections that need it."
     user += _asset_block(assets)
     user += _facts_block(facts)
     return system, user

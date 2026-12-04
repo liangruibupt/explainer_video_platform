@@ -57,7 +57,7 @@ def fake_render(blank=(), errors=None, tris=50000, calls=40):
             (_flat if (sid, p) in blank else _noise)(f, seed=i)
             paths.append(f)
             infos.append({"section": sid, "p": p, "errors": list(errors or []) if i == 0 else [],
-                          "info": {"render": {"triangles": tris, "calls": calls}}})
+                          "info": {"triangles": tris, "calls": calls, "frame_calls": calls + 4}})
         return paths, infos
     return render
 
@@ -204,9 +204,17 @@ def test_camera_clip_detected_with_margin_and_placement(tmp_path):
     assert ev.check_camera_clip({"sections": [{"id": "s", "assets": [ASSET["id"]], "camera": {"keys": [
         {"p": 0, "pos": [1.2, 1, 0], "target": [0, 1, 0]}]}}]}, {ASSET["id"]: ASSET})["ok"] is False
     # moving the model away by placement clears it
-    p2 = {"scene": {"placements": {ASSET["id"]: {"pos": [20, 0, 0]}}}, "sections": [
+    p2 = {"scene": {"placements": [{"asset": ASSET["id"], "pos": [20, 0, 0]}]}, "sections": [
         {"id": "s", "assets": [ASSET["id"]], "camera": {"keys": [{"p": 0, "pos": [0, 1, 0], "target": [0, 1, 5]}]}}]}
     assert ev.check_camera_clip(p2, {ASSET["id"]: ASSET})["ok"] is True
+    # the same placed boxes as plan.scene_boxes (rot_y in degrees, scale)
+    from app.site import plan as P
+    p3 = {"scene": {"placements": [{"asset": ASSET["id"], "pos": [5, 0, 0], "rot_y": 90, "scale": 2}]},
+          "sections": [{"id": "s", "assets": [ASSET["id"]]}]}
+    lo, hi = P.scene_boxes(p3, [ASSET])[ASSET["id"]]
+    probe = [(lo[i] + hi[i]) / 2 for i in range(3)]
+    p3["sections"][0]["camera"] = {"keys": [{"p": 0, "pos": probe, "target": [0, 1, 0]}]}
+    assert ev.check_camera_clip(p3, {ASSET["id"]: ASSET})["ok"] is False
 
 
 def test_projection_centre_and_behind():
@@ -351,7 +359,7 @@ gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.8,-0.8, 0.8,-0.8, 0,0.8]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 gl.drawArrays(gl.TRIANGLES, 0, 3);
-window.__info = {render: {triangles: 1, calls: 1}};
+window.__info = {triangles: 1, calls: 1, frame_calls: 1};
 </script></body>"""
 
 

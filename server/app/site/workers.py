@@ -42,31 +42,10 @@ CUT_NUDGE = ("你上一条回复超过了输出长度上限，整条丢失了（
              "请每一轮只给 1 个节写代码（一次 render_stills），每个模块控制在 200 行以内，"
              "多用 kit 帮手函数。")
 
-# The kit API of §5.1 as the prompts describe it. The runtime part (page.py / kit.js) owns the
-# real list; the pipeline passes it as SiteContext.kit_api. This default only keeps prompts and
-# tests usable before that.
-DEFAULT_KIT_API = [
-    {"name": "camPath", "sig": "camPath(keys, p, ease) -> {pos, target, fov}",
-     "desc": "interpolates section.camera.keys at p (eased) and applies it to ctx.camera"},
-    {"name": "lookAt", "sig": "lookAt(target)", "desc": "points the camera at [x, y, z] (m)"},
-    {"name": "ease", "sig": "ease(name, t) -> number", "desc": "easing by name, t clamped 0..1"},
-    {"name": "reveal", "sig": "reveal(p, at, dur) -> 0..1", "desc": "eased 0->1 from p=at over dur"},
-    {"name": "lightRig", "sig": "lightRig(mood)", "desc": "key/fill/rim lights of theme.moods[mood]"},
-    {"name": "envMap", "sig": "envMap(mood)", "desc": "environment reflections of the mood"},
-    {"name": "ground", "sig": "ground(kind) -> Object3D", "desc": "ground of the mood (plane|grid|terrain|none)"},
-    {"name": "fog", "sig": "fog(mood)", "desc": "scene fog of the mood"},
-    {"name": "bloom", "sig": "bloom(strength)", "desc": "post bloom strength 0..1.5"},
-    {"name": "dof", "sig": "dof(focusDist, aperture)", "desc": "depth of field; aperture 0 = off"},
-    {"name": "hotspot", "sig": "hotspot(part, label, text) -> {show(alpha)}",
-     "desc": "screen-space label anchored at a part ('<asset>:<part>' or [x,y,z])"},
-    {"name": "partWorldPos", "sig": "partWorldPos(asset, part) -> THREE.Vector3",
-     "desc": "world position of a named part of an asset"},
-    {"name": "highlight", "sig": "highlight(asset, part, alpha)", "desc": "emissive accent on a part"},
-    {"name": "explode", "sig": "explode(asset, parts, t)", "desc": "moves parts apart along their offset, t 0..1"},
-    {"name": "textIn", "sig": "textIn(el, p, at)", "desc": "fade + rise of a DOM element from p=at"},
-    {"name": "specTable", "sig": "specTable(el, rows, p)", "desc": "fills el with [{k, v}] rows revealed by p"},
-    {"name": "rand", "sig": "rand(seed) -> () => number", "desc": "deterministic random numbers"},
-]
+
+def runtime_kit_api() -> list[dict]:
+    """The runtime kit's real API list (page.KIT_API: [{name, does}]), copied."""
+    return [dict(a) for a in getattr(_page(), "KIT_API", [])]
 
 
 def _page():
@@ -110,16 +89,16 @@ def perf_of(per: list[dict]) -> dict:
     def mx(*keys):
         best = 0
         for i in per:
+            src = i.get("info") if isinstance(i.get("info"), dict) else i   # page.render_stills row
             for k in keys:
-                v = i.get(k)
-                if v is None and isinstance(i.get("render"), dict):
-                    v = i["render"].get(k)
+                v = src.get(k)
                 try:
                     best = max(best, int(v))
                 except (TypeError, ValueError):
                     pass
         return best
-    return {"triangles": mx("triangles", "tris"), "calls": mx("calls", "draw_calls")}
+    # calls = scene pass incl. the shadow pass (the 300 budget); frame_calls adds post passes
+    return {"triangles": mx("triangles"), "calls": mx("calls"), "frame_calls": mx("frame_calls")}
 
 
 @dataclass
@@ -132,7 +111,7 @@ class SiteContext:
     theme: dict
     assets: list[dict]
     facts: dict
-    kit_api: list[dict] = field(default_factory=lambda: [dict(a) for a in DEFAULT_KIT_API])
+    kit_api: list[dict] = field(default_factory=lambda: runtime_kit_api())
     width: int = STILL_W
     height: int = STILL_H
 
@@ -219,12 +198,26 @@ SECTION_RULES = """## Section module contract
 One ES module per section, exactly this shape:
   export default {
     id: "<section id>",
-    setup(ctx) { ... },        // build this section's objects ONCE (add them to ctx.scene)
+    setup(ctx) { ... },        // build this section's objects ONCE (add them to ctx.group)
     update(ctx, p) { ... },    // every scroll step; depends ONLY on p (0..1 = section progress)
-    teardown(ctx) { ... }      // leaving the section: hide this section's objects
+    teardown(ctx) { ... }      // optional: the runtime already hides ctx.group on leave
   };
 ctx = {THREE, scene, camera, renderer, kit, theme, plan, section, assets: {id: {root, meta}},
-       dom: {heading, body, aside}}
+       dom: {heading, body, aside, kicker, panel}, group, stage, world}
+- ctx.group is this section's own THREE.Group (visible only while the section is shown); put
+  every object you create in it. ctx.world holds the plan's site-wide procedural elements.
+- The module is checked statically (check_section) and REJECTED when it uses: an `import`
+  statement or import(), require, `window`, location, localStorage / sessionStorage,
+  document.cookie, fetch / XMLHttpRequest / WebSocket, Math.random, Date, performance,
+  setTimeout / setInterval / requestAnimationFrame, `new ...Loader` / loadAsync, eval /
+  Function, new Image / Worker, or any `renderer.set...(` / `renderer.x = ...`. Everything
+  comes in through ctx (THREE is ctx.THREE).
+- Before update(ctx, p) the runtime already applies section.camera.keys (camPath) or frames
+  the section's models automatically, applies section.mood (lights, env, sky, fog, ground) and
+  the theme's post defaults, and puts heading / body into the DOM.
+- Hotspot targets: ctx.kit.hotspot(part, label, text) where part is a part name of one of the
+  section's assets, {asset: "<asset id>", part: "<part name>"} or a point [x, y, z] in metres;
+  the handle's .show(alpha) fades it (call it every update).
 - The page has already loaded every model (ctx.assets[id].root is in the scene, scaled to real
   metres, base at y=0) and put section.heading / section.body into ctx.dom.heading / .body.
   ctx.dom.aside is an empty element of the text column for spec tables, lists, legends.
@@ -235,8 +228,9 @@ ctx = {THREE, scene, camera, renderer, kit, theme, plan, section, assets: {id: {
   mapping, shadows), loading models or textures, eval / Function, top-level state that
   update() mutates. Keep per-section objects on `this` (set in setup) or in a closure created
   in setup.
-- Camera: drive it with ctx.kit.camPath(ctx.section.camera.keys, p, ctx.section.camera.ease)
-  (you may add small offsets). The camera must NEVER enter a model's bounding box (+0.3 m) and
+- Camera: the runtime has already run ctx.kit.camPath(ctx.section.camera.keys, p,
+  ctx.section.camera.ease) before update(); you may call it again with adjusted keys or add
+  small offsets (then ctx.kit.lookAt(target)). The camera must NEVER enter a model's bounding box (+0.3 m) and
   must keep the section's subject in frame.
 - Text: the copy lives in the DOM text column on the theme.layout side; keep models and key
   3D objects out from under the text column (frame them on the other side). Reveal text with
@@ -295,7 +289,7 @@ __PLAN__
 
 
 def kit_api_text(api: list[dict]) -> str:
-    return "\n".join(f"- {a.get('sig') or a.get('name')}: {a.get('desc', '')}"
+    return "\n".join(f"- {a.get('sig') or a.get('name')}: {a.get('desc') or a.get('does', '')}"
                      for a in api or [] if isinstance(a, dict)) or "(no kit)"
 
 

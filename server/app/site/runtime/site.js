@@ -12,7 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { makeKit, makeStage, clamp } from './kit.js';
+import { makeKit, makeStage, clamp, PROCEDURAL_KINDS } from './kit.js';
 import { makeFallback } from './fallback.js';
 
 const $ = (id) => document.getElementById(id);
@@ -102,7 +102,9 @@ const assets = {};
 async function loadAssets() {
   const ktx2 = new KTX2Loader().setTranscoderPath('./runtime/vendor/three/examples/jsm/libs/basis/').detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
-  const place = (PLAN.scene && PLAN.scene.place) || {};
+  // plan.scene.placements = [{asset, pos, rot_y (degrees), scale?}] (the plan's only placement format)
+  const place = {};
+  for (const pl of (PLAN.scene && PLAN.scene.placements) || []) if (pl && pl.asset) place[pl.asset] = pl;
   await Promise.all(ASSETS.map(async (a) => {
     const root = new THREE.Group();
     root.name = a.id;
@@ -120,7 +122,7 @@ async function loadAssets() {
     }
     const pl = place[a.id] || {};
     if (pl.pos) root.position.set(...pl.pos);
-    if (pl.rot_y) root.rotation.y = pl.rot_y;
+    if (pl.rot_y) root.rotation.y = (Number(pl.rot_y) * Math.PI) / 180;
     if (pl.scale) root.scale.setScalar(pl.scale);
     root.traverse((o) => {
       o.userData.__rest = { pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), vis: o.visible };
@@ -322,7 +324,10 @@ function seek(gp, hint) {
 // ---------------------------------------------------------------- boot
 async function boot() {
   await loadAssets();
+  // Kinds the kit builds become site-wide elements; any other kind is a note for the section
+  // authors (they build it in their section), not an error.
   for (const spec of (PLAN.scene && PLAN.scene.procedural) || []) {
+    if (!spec || !PROCEDURAL_KINDS.includes(spec.kind)) continue;
     try { worldProc.push(worldKit.make(spec)); } catch (e) { err('__world', 'procedural', e); }
   }
   await loadSections();

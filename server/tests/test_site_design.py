@@ -65,7 +65,8 @@ def test_normalize_theme_defaults_clamps_and_plan_moods():
                                   "grain": -1}, "layout": "top", "palette": {"accent": "orange"}},
                                  None, ["a", "b"])
     assert t["type"]["h1"] == 7.0 and t["type"]["body"] == D.TYPE_CLAMP["body"][2]
-    assert t["post"] == {"bloom": 0.3, "dof": 1.0, "grain": 0.0, "vignette": 0.3}
+    # dof without a focus distance stays off (kit schema: null or {focus, aperture})
+    assert t["post"] == {"bloom": 0.3, "dof": None, "grain": 0.0, "vignette": 0.3}
     assert t["layout"] == "left" and t["palette"]["accent"] == D.DEFAULT_THEME["palette"]["accent"]
     assert set(t["moods"]) == {"default", "a", "b"} and t["mood_default"] == "default"
     assert any("'a' used by the plan" in p for p in probs) and any("orange" in p for p in probs)
@@ -81,10 +82,12 @@ def test_normalize_theme_preset_base_and_model_moods():
     assert t["preset"] == "night-neon" and "best_for" not in t and "source" not in t
     assert t["palette"] == pre["palette"] and t["post"]["bloom"] == pre["post"]["bloom"]
     assert list(t["moods"]) == ["intro", "close"]
-    assert t["moods"]["intro"]["sky"]["kind"] == "stars" and t["moods"]["intro"]["fog"] is None
-    assert t["moods"]["intro"]["light"]["key"] == D.DEFAULT_MOOD["light"]["key"]
+    # "stars" is no colour / sky form of the kit -> bg; fog null stays off
+    assert t["moods"]["intro"]["sky"] == "bg" and t["moods"]["intro"]["fog"] is None
+    # flat light form converted; the bad colour reset
+    assert t["moods"]["intro"]["light"]["key"]["color"] == "#ffffff"
     assert t["moods"]["close"]["ground"]["color"] == "#123456"
-    assert len(probs) == 1
+    assert len(probs) == 2 and any("stars" in p for p in probs) and any("zz0000" in p for p in probs)
     # no model moods -> the preset's moods, plan moods copied from its default
     t2, _ = D.normalize_theme({}, pre, ["x"])
     assert set(t2["moods"]) == set(pre["moods"]) | {"x"}
@@ -264,3 +267,54 @@ def test_preset_pick_and_resolve():
     assert PR.get_preset("blueprint")["palette"]["bg"] != "#000000"   # copies
     with pytest.raises(KeyError):
         PR.get_preset("missing")
+
+
+# ---------------------------------------------------------------- one mood schema (integration)
+
+def test_presets_are_in_the_kit_mood_schema():
+    """Every preset's moods and post are in the schema runtime/kit.js reads (design.normalize_mood
+    is the converter; normalising an in-schema mood changes nothing)."""
+    for p in PR.list_presets():
+        pre = PR.get_preset(p["id"])
+        assert PR.validate(pre) == [], p["id"]
+        for name, m in pre["moods"].items():
+            assert D.mood_problems(m) == [], (p["id"], name)
+            light = m["light"]
+            assert isinstance(light, str) or not any(k.endswith(("_intensity", "_dir")) for k in light)
+            assert m["env"]["kind"] in D.ENV_KINDS and m["ground"]["kind"] in D.GROUND_KINDS
+        post = pre["post"]
+        assert post["dof"] is None or set(post["dof"]) == {"focus", "aperture"}
+
+
+def test_flat_mood_form_is_converted():
+    m = D.normalize_mood({"light": {"key": "#ffeedd", "key_intensity": 3, "key_dir": [1, 2, 3],
+                                    "ambient": 0.2},
+                          "env": {"kind": "sky", "intensity": 1.2},
+                          "ground": {"kind": "reflective", "color": "#101010"},
+                          "sky": {"kind": "gradient", "top": "#000000", "bottom": "accent"},
+                          "fog": {"color": "bg", "near": 5, "far": 2}})
+    assert m["light"]["key"] == {"color": "#ffeedd", "intensity": 3.0, "dir": [1.0, 2.0, 3.0]}
+    assert m["light"]["ambient"] == {"color": "#ffffff", "intensity": 0.2}
+    assert m["env"]["kind"] == "gradient"
+    assert m["ground"]["kind"] == "plane" and m["ground"]["metalness"] == 0.4
+    assert m["sky"] == {"top": "#000000", "bottom": "accent"}
+    assert m["fog"] == {"color": "bg", "near": 5.0, "far": 6.0}
+    assert D.normalize_mood({"light": "dramatic", "sky": "#123"})["light"] == "dramatic"
+
+
+def _kit_exports():
+    import subprocess
+    from pathlib import Path
+    kit = Path(D.__file__).parent / "runtime" / "kit.js"
+    js = (f"import('{kit.as_uri()}').then(m => console.log(JSON.stringify("
+          "{eases: m.EASE_NAMES, kinds: m.PROCEDURAL_KINDS, presets: m.MOOD_PRESETS})))")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(out.stdout)
+
+
+def test_kit_implements_plan_eases_and_light_presets():
+    from app.site import plan as P
+    ex = _kit_exports()
+    assert set(P.EASES) <= set(ex["eases"])
+    assert set(D.LIGHT_PRESETS) == set(ex["presets"])
+    assert set(P.RUNTIME_PROCEDURAL) == set(ex["kinds"])

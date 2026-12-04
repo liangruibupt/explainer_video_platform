@@ -44,20 +44,38 @@ MOOD_KEYS = ("light", "env", "fog", "ground", "sky")
 LAYOUTS = ("left", "right", "center")
 TYPE_CLAMP = {"h1": (2.0, 7.0, 4.2), "h2": (1.3, 4.0, 2.4), "body": (0.9, 1.4, 1.05),
               "label": (0.7, 1.1, 0.85)}             # rem: (min, max, default)
-POST_CLAMP = {"bloom": (0.0, 1.5, 0.3), "dof": (0.0, 1.0, 0.0), "grain": (0.0, 0.3, 0.03),
-              "vignette": (0.0, 1.0, 0.3)}
+POST_CLAMP = {"bloom": (0.0, 1.5, 0.3), "grain": (0.0, 0.3, 0.03), "vignette": (0.0, 1.0, 0.3)}
 ISSUE_KINDS = ("code", "perf", "camera_clip", "model_offscreen", "hotspot_misplaced",
                "text_over_model", "clipped", "overlap", "unreadable", "empty", "static",
                "wrong_content", "style", "other")
 META_KEYS = ("id", "name", "summary", "best_for", "source", "prompt")   # preset-only fields
 
+# ---- mood schema ----------------------------------------------------------------------------
+# ONE mood schema for the whole site: the one runtime/kit.js reads (see the comment at its top;
+# docs/SITE_CONTRACT.md §6). normalize_mood() also converts the older flat form
+# (key / key_intensity / key_dir, ambient as a number, env kind "sky", ground "reflective",
+# sky {kind: color|gradient|stars}) into it, so model output in either form works.
+#   light : preset name (LIGHT_PRESETS) or {preset?, key?, fill?, rim?: {color, intensity, dir},
+#           hemi?: {sky, ground, intensity}, ambient?: {color, intensity}, shadows?, exposure?}
+#   env   : {kind: room|gradient|none, intensity, top?, horizon?, bottom?}
+#   fog   : null | {color?, near, far} | {color?, density}
+#   ground: {kind: none|plane|shadow|disc|grid|terrain, color?, roughness?, metalness?, ...}
+#   sky   : colour | palette token | {top, horizon?, bottom} | "env" | "transparent"
+# Colours are #rrggbb or a palette token (bg, ink, dim, accent, accent2).
+LIGHT_PRESETS = ("studio", "soft", "dramatic", "low-sun", "night", "flat", "top")
+ENV_KINDS = ("room", "gradient", "none")
+GROUND_KINDS = ("none", "plane", "shadow", "disc", "grid", "terrain")
+LIGHT_DIRS = {"key": [0.6, 0.9, 0.55], "fill": [-0.8, 0.4, 0.35], "rim": [-0.3, 0.6, -0.9]}
+
 DEFAULT_MOOD = {
-    "light": {"key": "#ffffff", "key_intensity": 2.5, "key_dir": [4, 6, 3], "fill": "#9fb4ff",
-              "fill_intensity": 0.6, "rim": "#ffffff", "rim_intensity": 1.2, "ambient": 0.25},
-    "env": {"kind": "room", "intensity": 0.8},
-    "fog": {"color": "#0b0c10", "near": 12, "far": 60},
-    "ground": {"kind": "plane", "color": "#15161a", "roughness": 0.7},
-    "sky": {"kind": "gradient", "top": "#0b0c10", "bottom": "#1b1d24"},
+    "light": {"key": {"color": "#ffffff", "intensity": 2.5, "dir": [0.6, 0.9, 0.55]},
+              "fill": {"color": "#9fb4ff", "intensity": 0.6, "dir": [-0.8, 0.4, 0.35]},
+              "rim": {"color": "#ffffff", "intensity": 1.2, "dir": [-0.3, 0.6, -0.9]},
+              "hemi": {"sky": "#ffffff", "ground": "#303030", "intensity": 0.3}},
+    "env": {"kind": "room", "intensity": 0.6},
+    "fog": None,
+    "ground": {"kind": "disc"},
+    "sky": "bg",
 }
 DEFAULT_THEME = {
     "palette": {"bg": "#0b0c10", "ink": "#f2f2f0", "dim": "#9a9ca3", "accent": "#e8b04a",
@@ -67,7 +85,7 @@ DEFAULT_THEME = {
     "type": {k: v[2] for k, v in TYPE_CLAMP.items()},
     "moods": {"default": DEFAULT_MOOD},
     "mood_default": "default",
-    "post": {k: v[2] for k, v in POST_CLAMP.items()},
+    "post": {"bloom": 0.3, "dof": None, "grain": 0.03, "vignette": 0.3},
     "layout": "left",
     "hotspot_style": "dot + thin leader line + small label card",
     "notes": "",
@@ -77,70 +95,208 @@ DEFAULT_THEME = {
 # ---- theme.json ------------------------------------------------------------------------------
 
 def _num(v, lo, hi, default):
+    if isinstance(v, bool):
+        return default
     try:
         x = float(v)
     except (TypeError, ValueError):
         return default
+    if x != x:  # NaN
+        return default
     return round(min(hi, max(lo, x)), 3)
 
 
-COLOUR_KEYS = ("color", "key", "fill", "rim", "top", "bottom")
+def _colour(v, default, where, problems):
+    if isinstance(v, str) and (HEX.match(v.strip()) or v.strip() in PALETTE_KEYS):
+        return v.strip()
+    if v is not None:
+        problems.append(f"{where}: {v!r} is not #rrggbb or a palette name (reset)")
+    return default
 
 
-def _fix_colours(obj, ref, path, problems):
-    """Recursively replace colour strings (keys in COLOUR_KEYS or values starting with '#')
-    that are not #rrggbb by ref's value at the same place (else #888888)."""
-    if not isinstance(obj, dict):
-        return
-    for k, v in list(obj.items()):
-        r = ref.get(k) if isinstance(ref, dict) else None
-        if isinstance(v, dict):
-            _fix_colours(v, r, f"{path}.{k}", problems)
-        elif isinstance(v, str) and (k in COLOUR_KEYS or v.startswith("#")) \
-                and not HEX.match(v.strip()):
-            obj[k] = r if isinstance(r, str) and HEX.match(r) else "#888888"
-            problems.append(f"{path}.{k}: {v!r} is not #rrggbb (reset)")
+def _vec3(v, default):
+    if isinstance(v, (list, tuple)) and len(v) == 3:
+        try:
+            out = [round(float(x), 3) for x in v]
+            if any(out):
+                return out
+        except (TypeError, ValueError):
+            pass
+    return list(default)
+
+
+def _light(v, base, where, problems):
+    if isinstance(v, str):
+        if v in LIGHT_PRESETS:
+            return v
+        problems.append(f"{where}: unknown light preset {v!r} (reset)")
+        return copy.deepcopy(base)
+    if not isinstance(v, dict):
+        if v is not None:
+            problems.append(f"{where}: not an object (reset)")
+        return copy.deepcopy(base)
+    out = {}
+    if v.get("preset") in LIGHT_PRESETS:
+        out["preset"] = v["preset"]
+    for k in ("key", "fill", "rim"):
+        x = v.get(k)
+        if isinstance(x, str):  # flat form: key / key_intensity / key_dir
+            x = {"color": x, "intensity": v.get(f"{k}_intensity"), "dir": v.get(f"{k}_dir")}
+        if isinstance(x, dict):
+            out[k] = {"color": _colour(x.get("color"), "#ffffff", f"{where}.{k}.color", problems),
+                      "intensity": _num(x.get("intensity"), 0, 20, 1.0),
+                      "dir": _vec3(x.get("dir"), LIGHT_DIRS[k])}
+    h = v.get("hemi")
+    if isinstance(h, dict):
+        out["hemi"] = {"sky": _colour(h.get("sky"), "#ffffff", f"{where}.hemi.sky", problems),
+                       "ground": _colour(h.get("ground"), "#202020", f"{where}.hemi.ground", problems),
+                       "intensity": _num(h.get("intensity"), 0, 5, 0.4)}
+    a = v.get("ambient")
+    if isinstance(a, (int, float)) and not isinstance(a, bool):
+        a = {"color": "#ffffff", "intensity": a}
+    if isinstance(a, dict):
+        out["ambient"] = {"color": _colour(a.get("color"), "#ffffff", f"{where}.ambient.color", problems),
+                          "intensity": _num(a.get("intensity"), 0, 3, 0.2)}
+    if isinstance(v.get("shadows"), bool):
+        out["shadows"] = v["shadows"]
+    if v.get("exposure") is not None:
+        out["exposure"] = _num(v["exposure"], 0.2, 3.0, 1.0)
+    if not any(k in out for k in ("preset", "key", "fill", "rim", "hemi", "ambient")):
+        problems.append(f"{where}: no lights (reset)")
+        return copy.deepcopy(base)
+    return out
+
+
+def _env(v, base, where, problems):
+    if isinstance(v, str):
+        v = {"kind": v}
+    if not isinstance(v, dict):
+        if v is not None:
+            problems.append(f"{where}: not an object (reset)")
+        return copy.deepcopy(base)
+    kind = {"sky": "gradient", "studio": "room"}.get(v.get("kind"), v.get("kind"))
+    if kind not in ENV_KINDS:
+        problems.append(f"{where}.kind: {v.get('kind')!r} not in {ENV_KINDS} (room)")
+        kind = "room"
+    out = {"kind": kind, "intensity": _num(v.get("intensity"), 0, 4, 0.6 if kind == "room" else 1.0)}
+    for k in ("top", "horizon", "bottom"):
+        if v.get(k) is not None:
+            out[k] = _colour(v[k], "bg", f"{where}.{k}", problems)
+    return out
+
+
+def _fog(v, where, problems):
+    if v is None or v is False or v in ("none", "off", ""):
+        return None
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return {"density": _num(v, 0, 1, 0.02)}
+    if not isinstance(v, dict):
+        problems.append(f"{where}: not an object (off)")
+        return None
+    out = {}
+    if v.get("color") is not None:
+        out["color"] = _colour(v["color"], "bg", f"{where}.color", problems)
+    if v.get("density") is not None:
+        out["density"] = _num(v["density"], 0, 1, 0.02)
+        return out
+    near, far = _num(v.get("near"), 0, 5000, 10), _num(v.get("far"), 0.1, 20000, 60)
+    out["near"], out["far"] = near, max(far, near + 1)
+    return out
+
+
+def _ground(v, base, where, problems):
+    if isinstance(v, str):
+        v = ({**(base if isinstance(base, dict) else {}), "color": v} if v.startswith("#")
+             else {"kind": v})
+    if not isinstance(v, dict):
+        if v is not None:
+            problems.append(f"{where}: not an object (reset)")
+        return copy.deepcopy(base)
+    out = {k: x for k, x in v.items() if k not in ("kind", "color", "roughness", "metalness")}
+    kind = v.get("kind")
+    if kind == "reflective":  # flat form: a glossy floor
+        kind = "plane"
+        out.setdefault("roughness", 0.3)
+        out.setdefault("metalness", 0.4)
+    if kind not in GROUND_KINDS:
+        problems.append(f"{where}.kind: {v.get('kind')!r} not in {GROUND_KINDS} (disc)")
+        kind = "disc"
+    out["kind"] = kind
+    if v.get("color") is not None:
+        out["color"] = _colour(v["color"], "bg", f"{where}.color", problems)
+    for k in ("roughness", "metalness"):
+        if v.get(k) is not None:
+            out[k] = _num(v[k], 0, 1, 0.8 if k == "roughness" else 0.0)
+    return out
+
+
+def _sky(v, where, problems):
+    if isinstance(v, str):
+        if v in ("env", "transparent"):
+            return v
+        return _colour(v, "bg", where, problems)
+    if not isinstance(v, dict):
+        if v is not None:
+            problems.append(f"{where}: not a colour or object (bg)")
+        return "bg"
+    if v.get("kind") == "color" or ("bottom" not in v and "horizon" not in v and v.get("kind") != "gradient"):
+        return _colour(v.get("color") or v.get("top"), "bg", where, problems)
+    out = {"top": _colour(v.get("top"), "bg", f"{where}.top", problems),
+           "bottom": _colour(v.get("bottom") or v.get("top"), "bg", f"{where}.bottom", problems)}
+    if v.get("horizon") is not None:
+        out["horizon"] = _colour(v["horizon"], "bg", f"{where}.horizon", problems)
+    return out
 
 
 def normalize_mood(raw, base: dict | None = None, name: str = "mood",
                    problems: list | None = None) -> dict:
-    """A mood {light, env, fog, ground, sky}: missing parts from base (then DEFAULT_MOOD);
-    each part a dict (fog may be null = no fog); colours checked; unknown keys kept."""
+    """A mood {light, env, fog, ground, sky} in the kit schema (see above): missing parts
+    from base (then DEFAULT_MOOD); the flat form is converted; colours and numbers checked."""
     problems = [] if problems is None else problems
     base = base or DEFAULT_MOOD
     raw = raw if isinstance(raw, dict) else {}
+    w = f"moods.{name}"
+    out = {
+        "light": _light(raw["light"], base.get("light", DEFAULT_MOOD["light"]), f"{w}.light", problems)
+        if "light" in raw else copy.deepcopy(base.get("light", DEFAULT_MOOD["light"])),
+        "env": _env(raw["env"], base.get("env", DEFAULT_MOOD["env"]), f"{w}.env", problems)
+        if "env" in raw else copy.deepcopy(base.get("env", DEFAULT_MOOD["env"])),
+        "fog": _fog(raw["fog"], f"{w}.fog", problems) if "fog" in raw else copy.deepcopy(base.get("fog")),
+        "ground": _ground(raw["ground"], base.get("ground", DEFAULT_MOOD["ground"]), f"{w}.ground", problems)
+        if "ground" in raw else copy.deepcopy(base.get("ground", DEFAULT_MOOD["ground"])),
+        "sky": _sky(raw["sky"], f"{w}.sky", problems) if "sky" in raw else copy.deepcopy(base.get("sky", "bg")),
+    }
+    return out
+
+
+def mood_problems(m) -> list[str]:
+    """Schema problems of an already-normalised mood (empty = it is in the kit schema)."""
+    probs: list[str] = []
+    again = normalize_mood(m, DEFAULT_MOOD, "m", probs)
+    if again != {k: (m or {}).get(k) for k in MOOD_KEYS}:
+        probs.append("mood is not in the kit schema (normalising changes it)")
+    return probs
+
+
+def _post(v, base, problems) -> dict:
+    v = v if isinstance(v, dict) else {}
     out = {}
-    for k in MOOD_KEYS:
-        b = copy.deepcopy(base.get(k, DEFAULT_MOOD[k]))
-        v = raw.get(k, b)
-        if v is None and k == "fog":
-            out[k] = None
-            continue
-        if isinstance(v, str):  # a bare preset word, e.g. "room" / "grid" / a colour
-            v = {"color": v} if v.startswith("#") else {"kind": v}
-            v = {**(b or {}), **v}
-        if not isinstance(v, dict):
-            problems.append(f"moods.{name}.{k}: not an object (reset)")
-            v = b
-        else:
-            v = {**(b or {}), **v} if isinstance(b, dict) else dict(v)
-        out[k] = v
-    for k, v in raw.items():
-        if k not in out:
-            out[k] = v
-    _fix_colours(out, base, f"moods.{name}", problems)
-    if isinstance(out.get("light"), dict):
-        for k in ("key_intensity", "fill_intensity", "rim_intensity"):
-            if k in out["light"]:
-                out["light"][k] = _num(out["light"][k], 0, 20, 1.0)
-        if "ambient" in out["light"]:
-            out["light"]["ambient"] = _num(out["light"]["ambient"], 0, 3, 0.25)
-    if isinstance(out.get("env"), dict) and "intensity" in out["env"]:
-        out["env"]["intensity"] = _num(out["env"]["intensity"], 0, 4, 0.8)
-    fog = out.get("fog")
-    if isinstance(fog, dict) and "near" in fog and "far" in fog:
-        near, far = _num(fog["near"], 0, 5000, 10), _num(fog["far"], 0.1, 20000, 60)
-        fog["near"], fog["far"] = near, max(far, near + 1)
+    b = v.get("bloom", base.get("bloom"))
+    if isinstance(b, dict):
+        out["bloom"] = {"strength": _num(b.get("strength"), 0, 1.5, 0.3)}
+        for k, lo, hi, d in (("radius", 0, 1.5, 0.4), ("threshold", 0, 1, 0.85)):
+            if b.get(k) is not None:
+                out["bloom"][k] = _num(b[k], lo, hi, d)
+    else:
+        out["bloom"] = _num(b, 0, 1.5, 0.3)
+    d = v.get("dof", base.get("dof"))
+    if isinstance(d, dict) and d.get("focus") is not None:
+        out["dof"] = {"focus": _num(d["focus"], 0.1, 5000, 10), "aperture": _num(d.get("aperture"), 0, 0.05, 0.002)}
+    else:  # a bare number has no focus distance: depth of field stays off (sections may call kit.dof)
+        out["dof"] = None
+    for k in ("grain", "vignette"):
+        lo, hi, dd = POST_CLAMP[k]
+        out[k] = _num(v.get(k, base.get(k)), lo, hi, dd)
     return out
 
 
@@ -179,14 +335,7 @@ def normalize_theme(raw: dict | None, base: dict | None = None,
             t["font"][k] = DEFAULT_THEME["font"][k]
     for k, (lo, hi, d) in TYPE_CLAMP.items():
         t["type"][k] = _num(t["type"].get(k), lo, hi, d)
-    post = t["post"]
-    for k, (lo, hi, d) in POST_CLAMP.items():
-        v = post.get(k)
-        if isinstance(v, bool):
-            v = d if v and k != "dof" else (0.4 if v else 0.0)
-        if isinstance(v, dict):  # e.g. {"strength": 0.6} or {"aperture": 0.2}
-            v = next((v[x] for x in ("strength", "aperture", "amount", "value") if x in v), d)
-        post[k] = _num(v, lo, hi, d)
+    t["post"] = _post(t["post"], DEFAULT_THEME["post"], problems)
     if t.get("layout") not in LAYOUTS:
         problems.append(f"layout: {t.get('layout')!r} not in {LAYOUTS} (reset)")
         t["layout"] = base.get("layout") if base.get("layout") in LAYOUTS else "left"
@@ -269,14 +418,21 @@ Write:
  "font": {"head": "css font family list with a CJK font", "body": "..."},
  "type": {"h1": 4.2, "h2": 2.4, "body": 1.05, "label": 0.85},          // rem
  "moods": {"<name>": {
-    "light": {"key": "#rrggbb", "key_intensity": 2.5, "key_dir": [x, y, z], "fill": "#rrggbb",
-              "fill_intensity": 0.6, "rim": "#rrggbb", "rim_intensity": 1.2, "ambient": 0.25},
-    "env": {"kind": "room|sky|none", "intensity": 0.8},
-    "fog": {"color": "#rrggbb", "near": 12, "far": 60} or null,
-    "ground": {"kind": "plane|grid|terrain|reflective|none", "color": "#rrggbb", "roughness": 0.7},
-    "sky": {"kind": "color|gradient|stars", "top": "#rrggbb", "bottom": "#rrggbb"}}},
+    "light": "studio|soft|dramatic|low-sun|night|flat|top"   // a preset, or:
+             {"key": {"color": "#rrggbb", "intensity": 2.5, "dir": [x, y, z]},
+              "fill": {"color": ..., "intensity": 0.6, "dir": [...]},
+              "rim": {"color": ..., "intensity": 1.2, "dir": [...]},
+              "hemi": {"sky": "#rrggbb", "ground": "#rrggbb", "intensity": 0.3},
+              "ambient": {"color": "#rrggbb", "intensity": 0.2}, "exposure": 1.0},
+    "env": {"kind": "room|gradient|none", "intensity": 0.6, "top": ..., "bottom": ...},
+    "fog": {"color": "#rrggbb", "near": 12, "far": 60} or {"density": 0.02} or null,
+    "ground": {"kind": "none|plane|shadow|disc|grid|terrain", "color": "#rrggbb", "roughness": 0.7, "metalness": 0},
+    "sky": "#rrggbb" or {"top": "#rrggbb", "horizon": "#rrggbb", "bottom": "#rrggbb"} or "env" or "transparent"}},
+   // any colour may also be a palette name: "bg", "ink", "dim", "accent", "accent2"
  "mood_default": "<name>",
- "post": {"bloom": 0.3, "dof": 0.0, "grain": 0.03, "vignette": 0.3},  // 0..1.5 / 0..1 / 0..0.3 / 0..1
+ "post": {"bloom": 0.3, "dof": null, "grain": 0.03, "vignette": 0.3},
+   // bloom 0..1.5 (or {strength, radius, threshold}); dof null or {focus: metres, aperture: 0.002}
+   // (depth of field is expensive: leave it null unless a shot needs it); grain 0..0.3; vignette 0..1
  "layout": "left|right|center",        // side of the text column
  "hotspot_style": "how hotspot markers and labels look (one sentence)",
  "notes": "colour meanings, camera language, density rules (Chinese)"}

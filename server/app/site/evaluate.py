@@ -150,11 +150,14 @@ def _norm_infos(paths: list, infos: list, shots: list) -> list[dict]:
                     errs.append(str(e.get("text") or e.get("message") or e))
                 else:
                     errs.append(str(e))
-        r = (info.get("info") or {}).get("render") or info.get("render") or info.get("renderer") or {}
-        tri = r.get("triangles", info.get("triangles"))
-        calls = r.get("calls", info.get("calls", info.get("draw_calls")))
+        # page.render_stills: info = {calls, triangles (scene pass incl. shadow pass),
+        # frame_calls, frame_triangles (whole frame incl. post passes), ...}
+        r = info.get("info") if isinstance(info.get("info"), dict) else info
+        tri = r.get("triangles")
+        calls = r.get("calls")
         out.append({"path": str(path) if path else None, "section": info.get("section", sec), "p": info.get("p", p),
-                    "errors": errs, "triangles": tri, "calls": calls})
+                    "errors": errs, "triangles": tri, "calls": calls,
+                    "frame_calls": r.get("frame_calls"), "frame_triangles": r.get("frame_triangles")})
     for info in infos[len(paths):]:  # extra dicts: page errors not tied to a still
         if isinstance(info, dict):
             out.extend(_norm_infos([None], [info], [(None, None)]))
@@ -323,7 +326,8 @@ def check_budgets(plan: dict, assets: dict[str, dict], stills: list[dict] | None
     if cs:
         worst = max(cs, key=lambda s: s["calls"])
         calls = _check("draw_calls", int(worst["calls"]) <= MAX_CALLS, int(worst["calls"]), MAX_CALLS,
-                       f"最多在 {worst.get('section')}@{worst.get('p')}")
+                       f"场景 pass（含阴影）最多在 {worst.get('section')}@{worst.get('p')}；"
+                       f"含后期的整帧最多 {max((int(s.get('frame_calls') or 0) for s in cs), default=0)}")
     else:
         calls = _skip("draw_calls", "没有 renderer.info", MAX_CALLS)
     return tri, calls
@@ -392,25 +396,15 @@ def project(cam: dict, point, aspect: float = W / H) -> tuple[float, float, floa
     return (nx + 1) / 2, (1 - ny) / 2, z
 
 
-def _placement(plan: dict, section: dict, asset_id: str) -> np.ndarray:
-    for src in (section.get("placements") or {}, (plan.get("scene") or {}).get("placements") or {}):
-        pl = src.get(asset_id)
-        if pl is not None:
-            pos = pl.get("pos") if isinstance(pl, dict) else pl
-            return _v(pos if pos is not None else [0, 0, 0])
-    return np.zeros(3)
-
-
 def check_camera_clip(plan: dict, assets: dict[str, dict]) -> dict:
+    """Placed model boxes come from plan.scene_boxes (plan.scene.placements: pos, rot_y, scale),
+    the same helper plan validation uses."""
+    from . import plan as P
     hits, sampled = [], 0
     for s in plan.get("sections") or []:
         keys = (s.get("camera") or {}).get("keys") or []
-        boxes = []
-        for aid in s.get("assets") or []:
-            bb = (assets.get(aid) or {}).get("bbox_m")
-            if bb:
-                off = _placement(plan, s, aid)
-                boxes.append((aid, _v(bb[0]) + off - CAM_MARGIN, _v(bb[1]) + off + CAM_MARGIN))
+        placed = P.scene_boxes(plan, list(assets.values()), used=set(s.get("assets") or []))
+        boxes = [(aid, _v(lo) - CAM_MARGIN, _v(hi) + CAM_MARGIN) for aid, (lo, hi) in placed.items()]
         if not keys or not boxes:
             continue
         inside = {}
@@ -436,6 +430,7 @@ def copy_box(theme: dict) -> tuple[float, float, float, float]:
 
 
 def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
+    from . import plan as P
     box = copy_box(theme)
     edge = (1 - NDC_EDGE) / 2
     bad, n = [], 0
@@ -450,7 +445,7 @@ def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
                 bad.append(f"{tag}：找不到部件或相机")
                 continue
             at = float(h.get("at", 0.5))
-            pt = _v(part["center_m"]) + _placement(plan, s, h["asset"])
+            pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
             sp = project(camera_at(keys, at), pt)
             if sp is None:
                 bad.append(f"{tag}：在相机后面（p={at}）")

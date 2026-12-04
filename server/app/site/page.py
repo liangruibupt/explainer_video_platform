@@ -34,7 +34,7 @@ MAX_SECTION_CHARS = 40000
 KIT_API = [
     {"name": "camPath(keys, p, ease)", "does": "move the camera along [{p, pos, target, fov}] keys; returns {pos, target, fov}"},
     {"name": "lookAt(target)", "does": "point the camera at [x, y, z] or a Vector3"},
-    {"name": "ease(name, t)", "does": "linear, easeIn/Out/InOutQuad, easeIn/Out/InOutCubic, easeInOutQuart, easeInOutSine, easeOutExpo, smoothstep"},
+    {"name": "ease(name, t)", "does": "linear, easeIn/Out/InOutQuad, easeIn/Out/InOutCubic, easeOutQuart, easeInOutQuart, easeInOutSine, easeOutExpo, smoothstep"},
     {"name": "reveal(p, at, dur=0.12)", "does": "0..1 ramp starting at p=at"},
     {"name": "mood(name)", "does": "apply theme.moods[name] (light, env, sky, fog, ground); the runtime calls it on section enter"},
     {"name": "lightRig(mood)", "does": "lights from the mood's light spec or a preset studio|soft|dramatic|low-sun|night|flat|top"},
@@ -131,7 +131,7 @@ def build_page(site_dir: Path, plan: dict, theme: dict, sections: dict[str, str]
                assets: list[dict]) -> Path:
     """Write site_dir/dist/ (index.html, runtime/, sections/, assets/) and return index.html.
     sections = {section_id: module source}; plan sections without one use the built-in title
-    section. assets = asset.json records; only assets some section lists (or plan.scene.place
+    section. assets = asset.json records; only assets some section lists (or plan.scene.placements
     names) are copied. Runtime and GLB files are hard-linked when possible."""
     dist = Path(site_dir) / "dist"
     dist.mkdir(parents=True, exist_ok=True)
@@ -162,7 +162,8 @@ def build_page(site_dir: Path, plan: dict, theme: dict, sections: dict[str, str]
         mods[sid] = f"./sections/{safe}.js?v={h}"
     # assets
     used = {a for s in plan.get("sections") or [] for a in s.get("assets") or []}
-    used |= set(((plan.get("scene") or {}).get("place") or {}).keys())
+    used |= {pl.get("asset") for pl in ((plan.get("scene") or {}).get("placements") or [])
+             if isinstance(pl, dict)}
     a_dir = dist / "assets"
     a_dir.mkdir(exist_ok=True)
     manifest = []

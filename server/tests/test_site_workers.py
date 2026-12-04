@@ -14,6 +14,7 @@ from PIL import Image
 import app.site as site_pkg
 from app.site import review as R
 from app.site import workers as W
+from app.site import page as REAL_PAGE
 
 
 # ---------------------------------------------------------------- stand-in for app.site.page
@@ -21,6 +22,7 @@ from app.site import workers as W
 class FakePage:
     """Same signatures as part C's page.py. A source containing THROW renders with a page
     error; one containing HEAVY reports 500k triangles; stills are small solid PNGs."""
+    KIT_API = REAL_PAGE.KIT_API   # the real kit API list (workers read page.KIT_API)
 
     def __init__(self):
         self.builds, self.renders = [], []
@@ -53,8 +55,10 @@ class FakePage:
             path = out_dir / f"{sid}_{k}_{int(p * 100):03d}.png"
             Image.new("RGB", (160, 90), (int(p * 255), 40 + 10 * k % 200, 120)).save(path)
             paths.append(path)
-            info = {"section": sid, "p": p, "triangles": 500_000 if "HEAVY" in src else 1200,
-                    "calls": 12, "errors": []}
+            # page.render_stills row shape: renderer.info under "info"
+            info = {"section": sid, "p": p, "errors": [],
+                    "info": {"triangles": 500_000 if "HEAVY" in src else 1200, "calls": 12,
+                             "frame_calls": 20}}
             if "THROW" in src:
                 info["errors"].append(f"TypeError in {sid}.update")
             infos.append(info)
@@ -178,16 +182,17 @@ def test_site_context_page_builds_subplan_with_used_assets(sd, fake_page):
     assert sd.page(["s0"], {})  # no assets used -> []
     assert fake_page.builds[-1]["assets"] == []
     paths, infos = sd.stills(["s0"], {}, [("s0", 0.5)], sd.d / "out")
-    assert len(paths) == 1 and infos[0]["triangles"] == 1200
+    assert len(paths) == 1 and infos[0]["info"]["triangles"] == 1200
     assert not fake_page.renders[-1]["dir"].exists()     # scratch page removed
 
 
 def test_split_infos_and_perf_of():
-    per, errs = W.split_infos([{"triangles": 10, "calls": 2, "errors": ["a", {"error": "b"}]},
-                               {"tris": 30, "error": "a"}, "c", {"errors": ["d"]}])
+    per, errs = W.split_infos([{"info": {"triangles": 10, "calls": 2}, "errors": ["a", {"error": "b"}]},
+                               {"info": {"triangles": 30, "calls": 1, "frame_calls": 9}, "error": "a"},
+                               "c", {"errors": ["d"]}])
     assert errs == ["a", "b", "c", "d"]
-    assert W.perf_of(per) == {"triangles": 30, "calls": 2}
-    assert W.perf_of([{"render": {"triangles": 7, "calls": 9}}]) == {"triangles": 7, "calls": 9}
+    assert W.perf_of(per) == {"triangles": 30, "calls": 2, "frame_calls": 9}
+    assert W.perf_of([{"triangles": 7, "calls": 9}]) == {"triangles": 7, "calls": 9, "frame_calls": 0}
     assert W.split_infos(None) == ([], [])
 
 
@@ -208,7 +213,7 @@ def test_worker_run_render_submit_writes_files(sd, fake_page, monkeypatch):
     rep = json.loads((sd.d / "agents" / "g0.json").read_text())
     assert rep["status"] == "done" and rep["turns"] == 3
     assert rep["sections"]["s1"]["status"] == "accepted"
-    assert rep["sections"]["s1"]["perf"] == {"triangles": 1200, "calls": 12}
+    assert rep["sections"]["s1"]["perf"] == {"triangles": 1200, "calls": 12, "frame_calls": 20}
     assert rep["usage"]["inputTokens"] == 300
     # system prompt: contract, theme, kit, assets, sample, plan with ownership marks
     system = sc.calls[0]["system"]

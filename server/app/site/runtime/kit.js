@@ -50,6 +50,7 @@ const EASES = {
   easeInCubic: (t) => t * t * t,
   easeOutCubic: (t) => 1 - Math.pow(1 - t, 3),
   easeInOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  easeOutQuart: (t) => 1 - Math.pow(1 - t, 4),
   easeInOutQuart: (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2),
   easeInOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
   easeOutExpo: (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)),
@@ -724,6 +725,7 @@ export function makeKit(ctx) {
 }
 
 export const PROCEDURAL_KINDS = ['terrain', 'grid', 'particles', 'skyline'];
+export const EASE_NAMES = Object.keys(EASES);
 export const MOOD_PRESETS = Object.keys(PRESETS);
 
 export function disposeTree(o) {
