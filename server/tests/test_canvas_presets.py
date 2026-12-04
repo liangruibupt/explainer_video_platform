@@ -315,3 +315,11 @@ def test_build_kit_mocked_with_one_rewrite(tmp_path, monkeypatch):
 def test_main_refuses_without_run_live(monkeypatch):
     monkeypatch.delenv("RUN_LIVE", raising=False)
     assert B.main(["dark-keynote", "--stage", "kits"]) == 2
+
+
+@pytest.mark.parametrize("pid", ALL)
+def test_cached_type_scale_is_readable(pid):
+    """Fast-mode scenes must be readable: labels >= 0.032H, titles >= 0.055H in every preset."""
+    style, _ = P.load_kit(pid)
+    assert style["type"]["label"] >= 0.032 and style["type"]["title"] >= 0.055
+    assert style["type"]["subtitle"] >= 0.042

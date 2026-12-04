@@ -37,10 +37,16 @@ RULES_TAIL = """
 - No reference scene exists: every scene is written separately, so the kit helpers, the
   style.json type sizes, colours and the transition rule are what make the video consistent.
   Follow them exactly; do not invent a second look.
-- Fill the usable box (T.k.safe): the main diagram spans most of its width and the height
-  between the title and the caption zone; do not leave the lower half of the frame empty.
-- Every word the viewer must read uses at least T.k.font('label'); 'small' only for
-  decorative tags such as hash digits or tick marks.
+- Fill the usable box (s = T.k.safe(ctx)): below the title, the main diagram spans at least
+  75% of the box width and at least 60% of the band between the title's bottom and s.y1,
+  centred vertically in that band. Size shapes from that band, not from fixed small pixel
+  values: a row of 3-6 boxes is about 0.16-0.24 of the band's height tall. Never leave the
+  lower half of the frame empty while the upper half is crowded.
+- Type: the names inside the main shapes (boxes, nodes, steps, bars) use
+  T.k.font('subtitle') (>= 0.042H); other words the viewer must read use at least
+  T.k.font('label') (>= 0.032H); the scene title uses T.k.font('title') (>= 0.055H).
+  'small' only for decorative tags such as hash digits or tick marks. Fewer, larger elements
+  beat many small ones: at most 6 main elements on screen.
 - Only state facts given in the scene brief or common knowledge; no invented numbers."""
 
 SYSTEM_TAIL = """
