@@ -21,6 +21,7 @@ const optional = import.meta.glob([
   './pages/ChatPage.jsx', './pages/GuidePage.jsx', './pages/WorkflowEditor.jsx',
   './pages/AssetsPage.jsx', './pages/ProjectsPage.jsx', './pages/SettingsPage.jsx',
   './pages/MotionEditPage.jsx', // docs/REMOTION_CONTRACT.md §8 (part D)
+  './pages/SitesPage.jsx', './pages/SitePage.jsx', // docs/SITE_CONTRACT.md §9
 ])
 function Soon() {
   return <div className="page"><h1 className="h1-sm">建设中</h1><p className="sub">这个页面还在开发。</p></div>
@@ -53,6 +54,8 @@ createRoot(document.getElementById('root')).render(
           <Route path="library" element={page('AssetsPage')} />
           <Route path="projects" element={page('ProjectsPage')} />
           <Route path="settings" element={page('SettingsPage')} />
+          <Route path="site" element={page('SitesPage')} />
+          <Route path="site/:id" element={page('SitePage')} />
           <Route path="advanced/workflow" element={<Navigate to="/workflow" replace />} />
           <Route path="advanced/video" element={<Navigate to="/video" replace />} />
           <Route path="advanced/music" element={<Navigate to="/music" replace />} />
