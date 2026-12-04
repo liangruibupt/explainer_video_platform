@@ -414,6 +414,72 @@ def test_budget_simplifies_and_textures_become_webp(data, no_turntable):
     assert rec2["web"]["triangles"] <= 1000 and rec2["budget_tris"] == 1000
 
 
+_PRIMS_JS = r"""
+const { createRequire } = require("node:module");
+const req = createRequire(process.argv[1] + "/package.json");
+const core = req("@gltf-transform/core"), ext = req("@gltf-transform/extensions"), mo = req("meshoptimizer");
+(async () => {
+  await mo.MeshoptDecoder.ready;
+  const io = new core.NodeIO().registerExtensions(ext.ALL_EXTENSIONS)
+    .registerDependencies({ "meshopt.decoder": mo.MeshoptDecoder });
+  const doc = await io.read(process.argv[2]);
+  const out = {};
+  for (const n of doc.getRoot().listNodes()) {
+    const m = n.getMesh(); if (!m) continue;
+    for (const p of m.listPrimitives()) {
+      const idx = p.getIndices(), uv = p.getAttribute("TEXCOORD_0");
+      let wrap = 0; const a = [0, 0], b = [0, 0];
+      for (let i = 0; uv && i < idx.getCount(); i += 3) {
+        const us = [0, 1, 2].map((k) => { uv.getElement(idx.getScalar(i + k), a); return a[0]; });
+        if (Math.max(...us) - Math.min(...us) > 0.5) wrap++;
+      }
+      out[n.getName()] = { tris: idx.getCount() / 3, uv_wrapping_tris: wrap };
+    }
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+def _prims(glb: Path) -> dict:
+    """{node: {tris, uv_wrapping_tris}} of a (meshopt-compressed) GLB."""
+    import subprocess
+    r = subprocess.run([A.NODE, "-e", _PRIMS_JS, str(SITE_NODE), str(glb)], capture_output=True, text=True,
+                       timeout=120)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@needs_node
+def test_budget_keeps_small_separate_parts_and_uv_seams(data, no_turntable):
+    """A dense primitive must not eat the budget of small separate pieces, and the UV seam of
+    the sphere (u = 0 | 1) must not be collapsed into triangles stretched across the texture."""
+    src = make_glb(data / "mixed.glb", [
+        ("Ball", "skin", _sphere(1.0, 100), (0, 1, 0)),             # 20000 triangles
+        ("Mantlet", "steel", _box(0.3, 0.3, 0.2), (0, 1, 1.2)),     # 12
+        ("Hook", "steel", _box(0.05, 0.05, 0.3), (0.5, 0.2, 1.0)),  # 12, thin
+        ("Rim", "rubber", _sphere(0.2, 10), (1.2, 0.2, 0)),         # 200
+    ], texture=_png((256, 256)))
+    rec = A.import_glb(src, {"name": "Mixed", "budget_tris": 3000})
+    assert 0 < rec["web"]["triangles"] <= 3000
+    prims = _prims(A.root() / rec["id"] / "web.glb")
+    assert prims["Mantlet"]["tris"] == 12 and prims["Hook"]["tris"] == 12
+    assert prims["Rim"]["tris"] >= 24                       # min share: max(24, 0.4 % of the budget)
+    assert prims["Ball"]["tris"] >= 2500                    # the rest of the budget goes to it
+    assert prims["Ball"]["uv_wrapping_tris"] == 0
+    assert sum(p["tris"] for p in prims.values()) == rec["web"]["triangles"]
+
+
+@needs_node
+def test_budget_is_never_exceeded_with_many_small_parts(data, no_turntable):
+    """More primitives than the minimum shares fit in: the shares shrink, the budget holds."""
+    parts = [(f"Bolt{i}", "steel", _box(0.1, 0.1, 0.1), (i * 0.2, 0.05, 0)) for i in range(40)]
+    parts.append(("Body", "steel", _sphere(1.0, 40), (0, 1, 0)))  # 3200
+    src = make_glb(data / "bolts.glb", parts, texture=_png((64, 64)))
+    rec = A.import_glb(src, {"name": "Bolts", "budget_tris": 400})
+    assert 0 < rec["web"]["triangles"] <= 400
+
+
 def test_import_glb_validation(data):
     good = vehicle(data / "toy.glb")
     with pytest.raises(A.AssetError):
