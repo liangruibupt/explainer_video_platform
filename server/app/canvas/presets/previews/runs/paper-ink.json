@@ -15,13 +15,24 @@
   "mountains"
  ],
  "kit_seconds": 228,
- "input_tokens": 21271,
- "output_tokens": 10384,
- "calls": 1,
- "cost_usd": 0.366,
+ "cost_usd": 1.094,
  "draw_attempts": 1,
  "draw_problems": [],
  "preview_ok": true,
  "preview_bytes": 87664,
- "draw_seconds": 108
+ "draw_seconds": 108,
+ "usage": {
+  "kits": {
+   "input_tokens": 6663,
+   "output_tokens": 27773,
+   "calls": 1,
+   "cost_usd": 0.728
+  },
+  "previews": {
+   "input_tokens": 21271,
+   "output_tokens": 10384,
+   "calls": 1,
+   "cost_usd": 0.366
+  }
+ }
 }

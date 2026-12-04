@@ -546,7 +546,13 @@ def save_record(rec: dict) -> None:
     old = json.loads(f.read_text()) if f.exists() else {}
     if old.get("kind") != "cached-kit":
         old = {}
+    usage = dict(old.get("usage") or {})
+    for stage, u in (rec.get("usage") or {}).items():  # several runs of one stage add up
+        p = usage.get(stage) or {}
+        usage[stage] = {k: round(p.get(k, 0) + u[k], 3) for k in u}
     old.update(rec)
+    old["usage"] = usage
+    old["cost_usd"] = round(sum(u.get("cost_usd", 0) for u in usage.values()), 3)
     f.write_text(json.dumps(old, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -562,8 +568,8 @@ def run_one(pid: str, stage: str, work: Path, log=print, notes: list | None = No
             rec.update(build_preview(pid, work, log, extra_notes=notes))
     except Exception as e:  # noqa: BLE001 - record the failure, go on with the others
         rec["failed"] = str(e)[:400]
-    rec.update({"input_tokens": mine["input"], "output_tokens": mine["output"],
-                "calls": mine["calls"], "cost_usd": cost(mine)})
+    rec["usage"] = {stage: {"input_tokens": mine["input"], "output_tokens": mine["output"],
+                            "calls": mine["calls"], "cost_usd": cost(mine)}}
     log(json.dumps(rec, ensure_ascii=False)[:600])
     save_record(rec)
     return rec

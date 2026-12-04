@@ -15,13 +15,24 @@
   "bigNumber"
  ],
  "kit_seconds": 217,
- "input_tokens": 20799,
- "output_tokens": 9138,
- "calls": 1,
- "cost_usd": 0.332,
+ "cost_usd": 1.024,
  "draw_attempts": 1,
  "draw_problems": [],
  "preview_ok": true,
  "preview_bytes": 142796,
- "draw_seconds": 94
+ "draw_seconds": 94,
+ "usage": {
+  "kits": {
+   "input_tokens": 6543,
+   "output_tokens": 26355,
+   "calls": 1,
+   "cost_usd": 0.692
+  },
+  "previews": {
+   "input_tokens": 20799,
+   "output_tokens": 9138,
+   "calls": 1,
+   "cost_usd": 0.332
+  }
+ }
 }
