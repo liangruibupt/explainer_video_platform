@@ -7,7 +7,9 @@ build_page(site_dir, plan, theme, sections, assets) -> site_dir/dist/index.html
 render_stills(site_dir, shots, out_dir, w, h) -> (png paths, per-shot dicts)
     Headless Chromium with software WebGL (SwiftShader); the page is served from memory through
     Playwright request routing (no port), every other request is blocked and reported.
-    Each dict: {section, p, globalP, path, ms, info (renderer.info), errors, console}.
+    Each dict: {section, p, globalP, path, ms, info (renderer.info), errors, console, camera
+    (window.__cameraState() or null), hotspots ([{label, opacity, dot, card}] visible ones, CSS px
+    rects {x0, y0, x1, y1}), copy ({panel, text} rects of the copy column), viewport {w, h}}.
 check_section(src) -> problems of one section module source (empty = ok).
 """
 from __future__ import annotations
@@ -222,6 +224,46 @@ def _route(dist: Path, blocked: list[str]):
     return handler
 
 
+# Measured after each seek: the camera the section's update left (window.__cameraState from the
+# runtime, null when the runtime lacks it), the on-screen rect of each visible hotspot (dot and
+# card) and of the copy column (#copy, and the union of its visible text children).
+_MEASURE_JS = """() => {
+  const R = (el) => { const r = el.getBoundingClientRect();
+    return {x0: r.left, y0: r.top, x1: r.right, y1: r.bottom}; };
+  const vis = (el) => { const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden'
+      && (el.checkVisibility ? el.checkVisibility() : true); };
+  let camera = null;
+  try { camera = typeof window.__cameraState === 'function' ? window.__cameraState() : null; }
+  catch (e) { camera = null; }
+  const hotspots = [];
+  for (const el of document.querySelectorAll('.hs')) {
+    if (!vis(el)) continue;
+    const op = parseFloat(el.style.opacity || getComputedStyle(el).opacity || '1');
+    if (!(op > 0.01)) continue;
+    const dot = el.querySelector('.hs-dot'), card = el.querySelector('.hs-card');
+    const b = el.querySelector('b');
+    hotspots.push({label: b ? b.textContent : '', opacity: op,
+                   dot: R(dot || el), card: card ? R(card) : null});
+  }
+  const copy = document.getElementById('copy');
+  let panel = null, text = null;
+  if (copy && vis(copy)) {
+    panel = R(copy);
+    for (const c of copy.querySelectorAll('#kicker, #heading, #body, #aside, h1, h2, p')) {
+      if (!vis(c) || !c.textContent.trim()) continue;
+      if (parseFloat(getComputedStyle(c).opacity) <= 0.05) continue;
+      const r = R(c);
+      if (r.x1 - r.x0 < 1 || r.y1 - r.y0 < 1) continue;
+      text = text ? {x0: Math.min(text.x0, r.x0), y0: Math.min(text.y0, r.y0),
+                     x1: Math.max(text.x1, r.x1), y1: Math.max(text.y1, r.y1)} : r;
+    }
+  }
+  return {camera, hotspots, copy: {panel, text},
+          viewport: {w: innerWidth, h: innerHeight}};
+}"""
+
+
 def render_stills(site_dir: Path, shots: list[tuple[str, float]], out_dir: Path, w: int = 1600,
                   h: int = 900, timeout_s: float = 120) -> tuple[list[Path], list[dict]]:
     """Render [(section_id, p)] to out_dir/<section>_<p>.png. site_dir may be the site folder
@@ -230,7 +272,8 @@ def render_stills(site_dir: Path, shots: list[tuple[str, float]], out_dir: Path,
     scene pass: calls, triangles, points, lines; frame_calls/frame_triangles incl. post passes;
     geometries, textures, programs, post), errors (section/asset/page errors and blocked
     requests that appeared since the previous shot; the first shot also carries load errors) and
-    console (console errors/warnings, same scheme). Raises RuntimeError when the page never gets
+    console (console errors/warnings, same scheme), camera / hotspots / copy / viewport (measured
+    after the seek, see _MEASURE_JS). Raises RuntimeError when the page never gets
     ready and ValueError for an unknown section id."""
     from playwright.sync_api import sync_playwright
     dist = _dist_of(site_dir)
@@ -274,6 +317,10 @@ def render_stills(site_dir: Path, shots: list[tuple[str, float]], out_dir: Path,
                 path = out_dir / f"{safe}_{float(p):.3f}.png"
                 path.write_bytes(pg.screenshot(type="png"))
                 ms = round((time.monotonic() - t) * 1000)
+                try:
+                    meas = pg.evaluate(_MEASURE_JS)
+                except Exception as e:  # noqa: BLE001 - a measurement must not stop the stills
+                    meas = {"camera": None, "hotspots": None, "copy": None, "error": str(e)[:200]}
                 errs = pg.evaluate("window.__errors")
                 new = [f"{e['section']} {e['phase']}: {e['error']}" for e in errs[n_err:]]
                 new += page_errors[n_pe:] + [f"blocked request: {u}" for u in blocked[n_blk:]]
@@ -281,7 +328,9 @@ def render_stills(site_dir: Path, shots: list[tuple[str, float]], out_dir: Path,
                 con, n_con = console[n_con:], len(console)
                 info = {k2: v for k2, v in inf.items() if k2 not in ("section", "p", "globalP")}
                 row = {"section": sid, "p": float(p), "globalP": inf.get("globalP"), "path": str(path),
-                       "ms": ms, "info": info, "errors": new, "console": con}
+                       "ms": ms, "info": info, "errors": new, "console": con,
+                       "camera": meas.get("camera"), "hotspots": meas.get("hotspots"),
+                       "copy": meas.get("copy"), "viewport": meas.get("viewport") or {"w": w, "h": h}}
                 if k == 0:
                     row["load_ms"] = load_ms
                 rows.append(row)
