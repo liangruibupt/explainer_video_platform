@@ -606,3 +606,140 @@ def test_owner_confirmation_only_for_unlicensed_material(data):
     own = A.import_glb(vehicle(data / "toy2.glb"), {"name": "Mine", "source": "mesh", "owner_confirmed": True})
     assert own["deploy_ok"] is True and own["owner_confirmed"] is True
     assert A.confirm_owner(own["id"], False)["deploy_ok"] is False
+
+
+# ---------------------------------------------------------------- movable parts
+
+MODEL = [[-2.0, 0.0, -3.0], [2.0, 2.0, 3.0]]
+
+
+@pytest.mark.parametrize("name,box,kind", [
+    ("main-rotor", [[-2, 1.8, -2.5], [2, 2.0, 2.5]], "spin"),
+    ("wheel-axle-2", [[-1.2, 0, 0], [1.2, 0.8, 0.8]], "spin"),
+    ("turret", [[-0.8, 1.2, -1], [0.8, 1.7, 0.6]], "yaw"),
+    ("main-gun", [[-0.1, 1.3, 0.5], [0.1, 1.5, 3.0]], "pitch"),
+    ("gun-shield", [[-0.6, 1.3, 0.5], [0.6, 1.7, 1.0]], None),          # a gun word, not long and thin
+    ("left-track", [[-2, 0, -2.5], [-1.4, 0.7, 2.5]], None),            # tracks do not spin
+    ("smoke-launchers", [[-1, 1.4, 0], [1, 1.6, 0.3]], None),
+    ("hull", [[-2, 0.2, -3], [2, 1.2, 3]], None),
+    ("thing", [[-1.8, 1.85, -2], [1.8, 1.98, 2]], "spin"),              # unnamed flat disc on top
+])
+def test_classify_part_is_generic(name, box, kind):
+    assert A.classify_part({"name": name, "bbox_m": box}, MODEL) == kind
+
+
+def test_movable_specs_parent_and_nested_attachments():
+    vis = [{"name": n, "bbox_m": b, "source": "vision"} for n, b in [
+        ("hull", [[-2, 0.2, -3], [2, 1.2, 3]]),
+        ("turret", [[-0.8, 1.2, -1], [0.8, 1.7, 0.6]]),
+        ("turret-cupola", [[-0.5, 1.5, -0.8], [-0.1, 1.7, -0.4]]),      # inside the turret: rides on it
+        ("main-gun", [[-0.1, 1.3, 0.55], [0.1, 1.5, 3.0]]),
+        ("wheel-1", [[-1.2, 0, 0], [1.2, 0.8, 0.8]]),
+    ]]
+    specs = {s["name"]: s for s in A.movable_specs({"bbox_m": MODEL, "parts": vis})}
+    assert set(specs) == {"turret", "main-gun", "wheel-1"}
+    assert specs["main-gun"]["parent"] == "turret" and specs["turret"]["parent"] is None
+    # children are selected first, so the gun's triangles do not land in the turret
+    order = [s["name"] for s in A._order(list(specs.values()))]
+    assert order.index("main-gun") < order.index("turret")
+    # a wheel box over both sides only takes the outer bands, about the x axle
+    r = A._region(specs["wheel-1"], MODEL)
+    assert r["mirror_x"] and r["cyl"]["axis"] == 0 and r["min"][0] > 0.5
+
+
+def _toy_with_vision(data, extra=()):
+    rec = A.import_glb(vehicle(data / "toy.glb"), {"name": "Toy", "source": "upload"})
+    by = {p["node"]: p for p in rec["parts"]}
+    for p in by.values():  # vision boxes are a little loose around the real part
+        a, b = p["bbox_m"]
+        e = [b[i] - a[i] for i in range(3)]
+        p["bbox_m"] = [[a[i] - 0.06 * e[i] for i in range(3)], [b[i] + 0.06 * e[i] for i in range(3)]]
+    vis = [{"name": "hull", "label": "hull", "bbox_m": by["Hull"]["bbox_m"], "source": "vision",
+            "center_m": by["Hull"]["center_m"]},
+           {"name": "turret", "label": "turret", "bbox_m": by["Turret"]["bbox_m"], "source": "vision",
+            "center_m": by["Turret"]["center_m"]},
+           {"name": "main-gun", "label": "gun", "bbox_m": by["Object_7"]["bbox_m"], "source": "vision",
+            "center_m": by["Object_7"]["center_m"]}, *extra]
+    rec["parts"] = vis + rec["parts"]
+    A._write(A._dir(rec["id"]), rec)
+    return rec, by
+
+
+def _node(js, name):
+    return next(n for n in js["nodes"] if n.get("name") == name)
+
+
+@needs_node
+def test_split_movable_turret_and_gun(data, no_turntable):
+    rec, by = _toy_with_vision(data)
+    rec = A.split_movable(rec["id"])
+    d = A.root() / rec["id"]
+    assert (d / "web.unsplit.glb").is_file() and rec["web"]["unsplit"] == "web.unsplit.glb"
+    mv = {m["name"]: m for m in rec["movable"]}
+    assert set(mv) == {"turret", "main-gun"} and rec["movable_rough"] == []
+    t, g = mv["turret"], mv["main-gun"]
+    assert t["node"] == "mv_turret" and t["kind"] == "yaw" and t["axis"] == [0, 1, 0]
+    tb = by["Turret"]["bbox_m"]
+    # toy turret y [1, 1.5], z [-1.25, -0.25]; barrel z [0.25, 2.75] (model centred at z 0.75)
+    assert t["pivot_m"][1] == pytest.approx(1.0, abs=1e-3)            # base of the turret
+    assert t["pivot_m"][2] == pytest.approx(-0.75, abs=1e-3)
+    assert tb[0][1] < t["pivot_m"][1]
+    assert g["parent"] == "turret" and g["kind"] == "pitch" and g["axis"] == [1, 0, 0]
+    gb = by["Object_7"]["bbox_m"]
+    assert g["pivot_m"][2] == pytest.approx(0.25, abs=1e-3)           # rear end, next to the turret
+    assert g["pivot_m"][1] == pytest.approx(1.25, abs=1e-3) and gb[0][2] < 0.25
+    # the turret's floor stays with the hull it sits on (the region starts above the body top)
+    assert t["triangles"] >= 10 and g["triangles"] == 12 and t["quality"] == g["quality"] == "ok"
+    js, _ = glb_json(d / "web.glb")
+    tn, gn = _node(js, "mv_turret"), _node(js, "mv_main-gun")
+    names = [n.get("name") for n in js["nodes"]]
+    assert names.index("mv_main-gun") in tn["children"]               # the gun rides on the turret
+    assert tn["translation"] == pytest.approx(t["pivot_m"], abs=1e-3)  # origin = pivot
+    assert gn["translation"] == pytest.approx([g["pivot_m"][i] - t["pivot_m"][i] for i in range(3)], abs=1e-3)
+    info = A.inspect_glb(d / "web.glb")
+    assert info["triangles"] == 36                                    # nothing lost
+    ub = A.inspect_glb(d / "web.unsplit.glb")["bbox"]
+    for i in (0, 1):                                                  # the model did not move
+        assert info["bbox"][i] == pytest.approx(ub[i], abs=1e-3)
+    # running again starts from web.unsplit.glb (no double split)
+    rec2 = A.split_movable(rec["id"])
+    assert [m["name"] for m in rec2["movable"]] == [m["name"] for m in rec["movable"]]
+    assert A.inspect_glb(d / "web.glb")["triangles"] == 36
+
+
+@needs_node
+def test_split_movable_rough_and_rejected_parts_are_not_listed(data, no_turntable):
+    rec, by = _toy_with_vision(data)
+    hb = by["Hull"]["bbox_m"]
+    # a "turret" box that cuts through the middle of the hull: its triangles cross the box
+    cut = [[hb[0][0] - 0.1, hb[0][1] - 0.1, -0.5], [hb[1][0] + 0.1, hb[1][1] + 0.1, 0.5]]
+    rec = A.split_movable(rec["id"], specs=[{"name": "slab", "kind": "yaw", "bbox_m": cut},
+                                            {"name": "main-gun", "kind": "pitch"}], reject=["main-gun"])
+    assert rec["movable"] == []
+    rough = {r["name"]: r for r in rec["movable_rough"]}
+    assert rough["slab"]["quality"] == "rough" and rough["main-gun"]["reason"] == "visual"
+    js, _ = glb_json(A.root() / rec["id"] / "web.glb")
+    assert not any(str(n.get("name", "")).startswith("mv_") for n in js["nodes"])
+
+
+@needs_node
+def test_optimize_resplits_movable_parts(data, no_turntable):
+    rec, _ = _toy_with_vision(data)
+    A.split_movable(rec["id"], specs=[{"name": "turret", "kind": "yaw"}])
+    rec = A.set_real_size(rec["id"], {"axis": "width", "value": 4.0})   # rebuild at scale 2
+    assert [m["name"] for m in rec["movable"]] == ["turret"]
+    js, _ = glb_json(A.root() / rec["id"] / "web.glb")
+    tb = next(p for p in rec["parts"] if p["name"] == "turret")["bbox_m"]
+    assert tb[0][1] == pytest.approx(0.97 * 2, abs=0.01)                # the vision box was rescaled
+    assert _node(js, "mv_turret")["translation"][1] == pytest.approx(2.0, abs=1e-3)  # base y 1 -> 2
+    assert rec["movable"][0]["triangles"] >= 10
+
+
+def test_split_movable_spec_validation(data):
+    d = A.root() / "x"
+    d.mkdir(parents=True)
+    A._write(d, {"id": "x", "web": {"file": "web.glb"}, "bbox_m": MODEL, "parts": []})
+    with pytest.raises(A.AssetError):
+        A.split_movable("x", specs=[{"name": "a", "kind": "wobble", "bbox_m": MODEL}])
+    with pytest.raises(A.AssetError):
+        A.split_movable("x", specs=[{"name": "nope", "kind": "yaw"}])
