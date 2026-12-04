@@ -241,14 +241,42 @@ async function simplifyTo(doc, budget) {
   let error = 0.002;
   let passes = 0;
   // simplify() works per primitive; small parts stop early on error, so tighten and retry
-  while (tris > budget && passes < 6) {
+  while (tris > budget * 1.1 && passes < 9) {
     await doc.transform(fn.simplify({ simplifier: MeshoptSimplifier, ratio, error, lockBorder: false }));
     passes++;
     tris = sceneTris(doc);
     ratio = Math.max(0.01, (ratio * budget) / Math.max(tris, 1));
-    error = Math.min(0.2, error * 3);
+    error = Math.min(1.0, error * 3);   // late passes accept a coarser shape to reach the budget
+  }
+  if (tris > budget) {
+    // Topology-preserving simplification stalls on UV / normal seams (a textured model cut into
+    // many charts): measured 124k -> 94k for a 30k budget. A sloppy pass per primitive (ignores
+    // seams and topology) reaches the budget; it is meant for support models seen from afar.
+    sloppyTo(doc, budget / tris);
+    passes++;
+    tris = sceneTris(doc);
   }
   return { tris, passes };
+}
+
+function sloppyTo(doc, ratio) {
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const idx = prim.getIndices(), pos = prim.getAttribute("POSITION");
+      if (!idx || !pos || prim.getMode() !== 4) continue;
+      const n = idx.getCount();
+      const target = Math.max(3, Math.floor((n * ratio) / 3) * 3);
+      if (target >= n) continue;
+      const indices = new Uint32Array(n);
+      for (let i = 0; i < n; i++) indices[i] = idx.getScalar(i);
+      const vc = pos.getCount(), p = new Float32Array(vc * 3), el = [0, 0, 0];
+      for (let i = 0; i < vc; i++) { pos.getElement(i, el); p[i * 3] = el[0]; p[i * 3 + 1] = el[1]; p[i * 3 + 2] = el[2]; }
+      // Permissive: may collapse across attribute seams (keeps the shape; textures stretch a
+      // little at the seams); Prune drops small disconnected bits.
+      const [out, ] = MeshoptSimplifier.simplify(indices, p, 3, target, 0.05, ["Permissive", "Prune"]);
+      if (out.length >= 3) idx.setArray(vc > 65535 ? out : new Uint16Array(out));
+    }
+  }
 }
 
 // ---- commands --------------------------------------------------------------------------------
