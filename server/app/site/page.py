@@ -69,7 +69,7 @@ KIT_API = [
     {"name": "aim(asset, {yaw, pitch})", "does": "point the movable yaw part (turret/head) and pitch part (gun/arm, rides on the yaw part) in degrees from rest; no-op (false) without them"},
     {"name": "rotorDisc(asset, part, {rpm=300, t, opacity, color, scale})",
      "does": "fake rotor for fused geometry: translucent motion-blurred disc over the part's bbox, turned by rpm at time t (seconds, e.g. p * 8); follows the model"},
-    {"name": "dust(asset, amount, phase)", "does": "dust cloud behind the model's base; amount 0..1, phase (e.g. distance) moves it; drive() calls it"},
+    {"name": "dust(asset, amount, phase, heading)", "does": "dust cloud behind the model's base; amount 0..1, phase (e.g. distance) moves it, heading (deg) = travel direction (default the model's yaw); drive() calls it"},
     {"name": "muzzleFlash(asset, part, p, at, {dur=0.04})", "does": "flash + light at the far end of a part (barrel), peaking at p = at; follows an aimed movable part; returns intensity 0..1"},
     {"name": "ambient(fn)", "does": "register fn(t) (t seconds) for idle motion (rotors, breathing, slow yaw) the runtime runs between scrolls; call in setup; returns unregister"},
     {"name": "groundAt(x, z)", "does": "height of the visible ground (terrain, else 0) at world x, z"},

@@ -975,7 +975,11 @@ export function makeKit(ctx) {
       turned++;
     }
     const speed = Math.abs(odometer(path, Math.min(1, p + 0.01)) - odometer(path, Math.max(0, p - 0.01))) / 0.02;
-    if (kick) dust(assetId, clamp(speed / (len * 3)), dist);
+    if (kick) {   // trail opposite the direction of travel (also right for reversing)
+      const u = pathEval(path, p - 0.004).pos, v = pathEval(path, p + 0.004).pos;
+      const head = Math.hypot(v.x - u.x, v.z - u.z) > 1e-6 ? Math.atan2(v.x - u.x, v.z - u.z) / DEG : e.yaw;
+      dust(assetId, clamp(speed / (len * 3)), dist, head);
+    }
     return { pos: a.root.position.clone(), yaw: e.yaw, distance: dist, wheels: turned };
   }
   // Fly an asset along a path: banks into turns (bank = strength), pitches with climb, and
@@ -1092,7 +1096,7 @@ export function makeKit(ctx) {
   }
   // Dust kicked up behind an asset at its base; amount 0..1; phase (e.g. the distance travelled)
   // moves the puffs. Deterministic in its inputs.
-  function dust(assetId, amount = 1, phase) {
+  function dust(assetId, amount = 1, phase, heading) {
     const a = assetOf(assetId);
     const N = 160;
     const pts = fxObject(`dust:${assetId}`, () => {
@@ -1106,7 +1110,11 @@ export function makeKit(ctx) {
       return o;
     });
     const size = modelSize(a);
-    const len = Math.max(size.z, 0.5), wid = Math.max(size.x, 0.5);
+    const hd = Number.isFinite(Number(heading)) ? Number(heading) * DEG : a.root.rotation.y;
+    // extent along / across the travel direction in the model's frame
+    const rel = hd - a.root.rotation.y;
+    const len = Math.max(Math.abs(Math.cos(rel)) * size.z + Math.abs(Math.sin(rel)) * size.x, 0.5);
+    const wid = Math.max(Math.abs(Math.sin(rel)) * size.z + Math.abs(Math.cos(rel)) * size.x, 0.5);
     const ph = Number.isFinite(Number(phase)) ? Number(phase) : 0;
     const r = rand(`${assetId}:dust`);
     const arr = pts.geometry.attributes.position.array;
@@ -1123,8 +1131,11 @@ export function makeKit(ctx) {
     pts.material.size = Math.max(size.y, 0.3) * 0.5;
     pts.material.opacity = 0.45 * amt;
     pts.visible = amt > 0.01 && isVisible(a.root);
-    // follow the root's yaw and position, not its tilt
-    const m = new THREE.Matrix4().makeRotationY(a.root.rotation.y).setPosition(a.root.position);
+    // follow the heading and position, not the tilt; base on the ground, not the bobbing body
+    const base = a.root.position.clone();
+    const gy = groundAt(base.x, base.z);
+    if (Math.abs(base.y - gy) < size.y * 0.5) base.y = gy;
+    const m = new THREE.Matrix4().makeRotationY(hd).setPosition(base);
     group.updateMatrixWorld(true);
     pts.matrixAutoUpdate = false;
     pts.matrix.copy(group.matrixWorld).invert().multiply(m);

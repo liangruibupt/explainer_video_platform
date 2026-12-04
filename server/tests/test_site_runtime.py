@@ -871,3 +871,53 @@ def test_kit_motion_in_node(tmp_path):
     assert o["bank"] != 0 and o["bankMirror"] == -o["bank"] and o["bankStraight"] == 0
     assert abs(o["flyY"] - 10) < 0.01
     assert o["amb1"] == 1 and o["amb2"] == 0
+
+
+DRONE_PARTS = [
+    {"name": "fuselage", "size": [1.2, 0.5, 2.4], "center": [0, 0.45, 0], "color": [0.35, 0.4, 0.46], "metal": 0.5},
+    {"name": "rotor", "size": [3.2, 0.04, 0.18], "center": [0, 0.9, 0], "color": [0.15, 0.15, 0.15]},
+]
+
+SECTION_MOTION = r"""
+// motion probe: rover drives across terrain, the drone flies a banked arc with a fake rotor
+export default {
+  setup(ctx) {
+    ctx.kit.terrain({ size: 160, res: 120, height: 6, flat: 6, seed: 5, color: '#4a4134', color2: '#9c8a6c' });
+  },
+  update(ctx, p) {
+    const k = ctx.kit;
+    // the fixture rover faces +X (normalised models face +Z), so its yaw is given
+    k.drive('rover', [{ p: 0, pos: [-14, 0, 6], yaw: -23 }, { p: 0.5, pos: [0, 0, 12], yaw: 0 }, { p: 1, pos: [14, 0, 6], yaw: 23 }], p);
+    k.fly('drone', [{ p: 0, pos: [-16, 9, -6] }, { p: 0.5, pos: [0, 11, 6] }, { p: 1, pos: [16, 9, -6] }], p);
+    k.rotorDisc('drone', 'rotor', { rpm: 400, t: p * 8 });
+    const c = k.bounds('rover').getCenter(new ctx.THREE.Vector3());
+    k.camPath([{ p: 0, pos: [c.x + 2, 8, 34], target: [c.x * 0.6, 4, 4] }, { p: 1, pos: [c.x + 2, 8, 34], target: [c.x * 0.6, 4, 4] }], 0);
+    k.textIn('heading', 1, 0);
+  },
+};
+"""
+
+
+def motion_site(d: Path) -> Path:
+    rover = make_rover(d / "_assets")
+    ddir = d / "_assets" / "drone"
+    info = make_glb(ddir / "web.glb", DRONE_PARTS, root_name="drone")
+    drone = {"id": "drone", "name": "Test drone", "source": "upload", "license": "CC0", "deploy_ok": True,
+             "web": {"file": "web.glb", "bytes": (ddir / "web.glb").stat().st_size, "triangles": info["triangles"]},
+             "bbox_m": info["bbox_m"], "parts": info["parts"], "_dir": str(ddir)}
+    plan = {"title": "motion", "subtitle": "", "language": "en", "site_type": "showcase",
+            "scene": {"world": "field", "scale_m": 30},
+            "sections": [{"id": "move", "kind": "feature", "heading": "Moving models", "body": "",
+                          "assets": ["rover", "drone"], "mood": "dusk"}]}
+    return page.build_page(d, plan, THEME, {"move": SECTION_MOTION}, [rover, drone])
+
+
+@needs_browser
+def test_motion_render(tmp_path):
+    motion_site(tmp_path)
+    shots = [("move", 0.0), ("move", 0.35), ("move", 0.7), ("move", 0.35)]
+    paths, rows = page.render_stills(tmp_path, shots, tmp_path / "stills", w=800, h=450)
+    for row in rows:
+        assert row["errors"] == [], row
+    assert _diff(paths[0], paths[1]) > 1 and _diff(paths[1], paths[2]) > 1     # the models move
+    assert _diff(paths[1], paths[3]) < 0.5                                      # deterministic in p
