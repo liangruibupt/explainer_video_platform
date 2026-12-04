@@ -214,7 +214,24 @@ function __presetKit(T) {
       if (o.labels && o.labels[i]) { ctx.font = '500 ' + Math.round(H * 0.026) + 'px ' + T.font; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         ctx.fillStyle = on ? T.ink : T.dim; ctx.fillText(o.labels[i], x, y + H * 0.02); } }
     ctx.restore(); }
-  return { rng, neonText, scanlines, timelineAxis };
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }
+  return { rng, neonText, scanlines: __memoBg(scanlines), timelineAxis };
 }
 
 function makeKit(T) {

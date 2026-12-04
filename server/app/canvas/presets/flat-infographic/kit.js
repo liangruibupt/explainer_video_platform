@@ -205,7 +205,24 @@ function __presetKit(T) {
     g.addColorStop(0, 'rgba(255,255,255,0.07)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#ffffff'; for (let i = 0; i < 60; i++) { ctx.globalAlpha = 0.05 + r() * 0.12; ctx.beginPath(); ctx.arc(r() * W, r() * H, 1 + r() * 2, 0, 6.29); ctx.fill(); }
     ctx.restore(); }
-  return { rng, flatBlock, donut, flatBackdrop };
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }
+  return { rng, flatBlock, donut, flatBackdrop: __memoBg(flatBackdrop) };
 }
 
 function makeKit(T) {

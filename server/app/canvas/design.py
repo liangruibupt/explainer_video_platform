@@ -261,6 +261,31 @@ EXTRAS_NOTE = ("These helpers of the preset are ADDED TO THE KIT BY CODE after y
                "the preset's background, texture and motifs:\n")
 MERGE_MARK = "// preset-extras:"
 MERGE_SEP = "\n\n// helpers of the style preset (kit_extras), merged by code\n"
+# Full-frame background helpers of the presets whose drawing depends only on their arguments
+# (static for a seed). Redrawing them every frame is most of the capture time (paper-ink's
+# paperFiber: ~1600 strokes and dots, 3x slower capture), so merge_extras wraps them: the first
+# call with given arguments draws into an OffscreenCanvas, later calls drawImage it (same
+# transform; the helper's own alphas, not the caller's globalAlpha, as when drawn directly).
+STATIC_BG = ("paperFiber", "grain", "chalkDust", "flatBackdrop", "bgGrid", "vignette",
+             "scanlines", "promoBackdrop")
+MEMO_JS = r"""
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }"""
 LEGACY_MARK = "// preset kit_extras merged by build_kits"   # older cache format (unmerged on load)
 CACHE_NOTE = ("CACHED KIT: this style.json + kit.js are generated ONCE for the style preset and "
               "reused unchanged for videos on ANY topic (history, AI, math, business ...). So the "
@@ -333,8 +358,11 @@ def merge_extras(kit_js: str, preset: dict | None) -> str:
     if not names or not hit:
         return kit_js
     pid = re.sub(r"[^\w-]", "", str(preset.get("id") or "preset"))
+    memo = [n for n in names if n in STATIC_BG]
+    ret = ", ".join(f"{n}: __memoBg({n})" if n in memo else n for n in names)
     return (base.rstrip() + MERGE_SEP + "function __presetKit(T) {\n" + src.rstrip()
-            + "\n  return { " + ", ".join(names)
+            + (MEMO_JS if memo else "")
+            + "\n  return { " + ret
             + " };\n}\n\nfunction makeKit(T) {\n  " + MERGE_MARK + " " + pid
             + " (preset helpers win on a name clash)\n"
             "  return Object.assign({}, __modelKit(T), __presetKit(T));\n}\n")

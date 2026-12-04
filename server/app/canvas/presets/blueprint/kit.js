@@ -265,7 +265,24 @@ function __presetKit(T) {
     if (t >= 1 && text) { ctx.font = '600 ' + Math.round(H * 0.028) + 'px ' + T.font; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(Math.abs(a) > 1.6 ? a + Math.PI : a); ctx.fillText(text, 0, -tk * 0.6); }
     ctx.restore(); }
-  return { rng, bgGrid, hatch, dimLine };
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }
+  return { rng, bgGrid: __memoBg(bgGrid), hatch, dimLine };
 }
 
 function makeKit(T) {

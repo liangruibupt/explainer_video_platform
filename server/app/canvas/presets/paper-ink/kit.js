@@ -185,7 +185,24 @@ function __presetKit(T) {
     else chars.forEach((c, i) => { const col = 1 - Math.floor(i / 2), row = i % 2;
       ctx.fillText(c, (col - 0.5) * s * 0.44, (row - 0.5) * s * 0.44); });
     ctx.restore(); }
-  return { rng, paperFiber, wobblyLine, seal };
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }
+  return { rng, paperFiber: __memoBg(paperFiber), wobblyLine, seal };
 }
 
 function makeKit(T) {

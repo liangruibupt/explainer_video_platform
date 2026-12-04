@@ -225,7 +225,24 @@ function __presetKit(T) {
     ctx.font = '600 ' + Math.round(H * (o.size || 0.026)) + 'px ' + T.font; ctx.fillStyle = o.color || T.accent; ctx.textBaseline = 'top';
     let cx = x; for (const ch of String(text).toUpperCase()) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + H * 0.006; }
     ctx.restore(); return cx - x; }
-  return { rng, grain, columnRules, quoteMark, kicker };
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }
+  return { rng, grain: __memoBg(grain), columnRules, quoteMark, kicker };
 }
 
 function makeKit(T) {

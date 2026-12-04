@@ -10,6 +10,9 @@ page recorded, e.g. the Canvas page shell's [{scene, frame, f, error}]) as JSON,
 scene + message with its first frame and a count; [] when the page defines no __errors.
 --start / --end: capture only frames S .. E-1 of the N-frame page (default 0 .. N), so a long
 page can be captured in parallel chunks and concatenated losslessly (same encoder settings).
+--image jpeg|png: how each frame leaves Chromium (default jpeg at quality 95: PNG encoding of a
+textured 1080p frame costs ~3x the whole capture, and the H.264 encode at crf 18 is lossy anyway;
+measured PSNR jpeg-vs-png path 50 dB).
 Needs: pip install playwright && playwright install chromium; FFMPEG env or ffmpeg on PATH.
 """
 import argparse, json, os, pathlib, shutil, subprocess
@@ -19,6 +22,7 @@ ap = argparse.ArgumentParser(); ap.add_argument('page'); ap.add_argument('out')
 ap.add_argument('--frames', type=int, required=True); ap.add_argument('--fps', type=int, default=30)
 ap.add_argument('--size', default='1920x1080'); ap.add_argument('--errors-out')
 ap.add_argument('--start', type=int, default=0); ap.add_argument('--end', type=int)
+ap.add_argument('--image', choices=('jpeg', 'png'), default='jpeg')
 a = ap.parse_args()
 end = a.frames if a.end is None else min(a.end, a.frames)
 if not 0 <= a.start < end:
@@ -26,7 +30,7 @@ if not 0 <= a.start < end:
 w, h = map(int, a.size.split('x'))
 FF = os.environ.get('FFMPEG') or shutil.which('ffmpeg')
 enc = subprocess.Popen([FF, '-y', '-v', 'error', '-f', 'image2pipe', '-framerate', str(a.fps),
-                        '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', a.out],
+                        '-c:v', 'png' if a.image == 'png' else 'mjpeg', '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', a.out],
                        stdin=subprocess.PIPE)
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -36,7 +40,8 @@ with sync_playwright() as p:
     pg.evaluate('document.fonts ? document.fonts.ready : null')
     for f in range(a.start, end):
         pg.evaluate('f => window.seek(f)', f)
-        enc.stdin.write(pg.screenshot(type='png'))
+        enc.stdin.write(pg.screenshot(type='png') if a.image == 'png'
+                        else pg.screenshot(type='jpeg', quality=95))
         if f % 150 == 0:
             print(f'frame {f}/{a.frames}')
     if a.errors_out:

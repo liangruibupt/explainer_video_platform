@@ -323,3 +323,28 @@ def test_cached_type_scale_is_readable(pid):
     style, _ = P.load_kit(pid)
     assert style["type"]["label"] >= 0.032 and style["type"]["title"] >= 0.055
     assert style["type"]["subtitle"] >= 0.042
+
+
+def test_static_background_cache_draws_the_same_pixels(tmp_path):
+    """design.STATIC_BG helpers are cached in an OffscreenCanvas by merge_extras: the sample
+    frames of every preset that has one look the same as with direct drawing (real render)."""
+    import numpy as np
+    from PIL import Image
+    checked = 0
+    for pid in ALL:
+        style, kit = P.load_kit(pid)
+        if "__memoBg(" not in kit or not (P.DIR / pid / "sample.js").exists():
+            continue
+        code = (P.DIR / pid / "sample.js").read_text()
+        direct = kit.replace("typeof OffscreenCanvas === 'undefined'", "true")
+        for sub in ("memo", "direct"):
+            (tmp_path / pid / sub).mkdir(parents=True)
+        a, ea = B.render_preview(pid, tmp_path / pid / "memo", style, kit, code)
+        b, eb = B.render_preview(pid, tmp_path / pid / "direct", style, direct, code)
+        assert ea == [] and eb == [], pid
+        for x, y in zip(a, b):
+            d = np.abs(np.asarray(Image.open(x).convert("RGB"), dtype=float)
+                       - np.asarray(Image.open(y).convert("RGB"), dtype=float)).mean()
+            assert d < 1.5, (pid, d)
+        checked += 1
+    assert checked >= 5
