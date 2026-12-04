@@ -1,0 +1,217 @@
+{
+ "theme": {
+  "bg": "#1f2d57",
+  "ink": "#ffffff",
+  "dim": "#9fb0d8",
+  "accent": "#ffb703",
+  "accent2": "#2ec4b6",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.066,
+  "subtitle": 0.046,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 10,
+  "out_frames": 10,
+  "enter": "弹性缩放出现 (scale 0.6→1)",
+  "exit": "fade+scale 0.95",
+  "rule": "每段从空白深蓝背景开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.55,
+  "ease": "easeOutBack",
+  "beat_lead_frames": 4,
+  "rhythm": "图形逐个弹出，数字滚动计数后停住；形状可以轻微呼吸（±2% 缩放）",
+  "pop_frames": 12,
+  "stagger_frames": 8
+ },
+ "motifs": [
+  {
+   "name": "标签胶囊",
+   "helper": "chip",
+   "desc": "圆角胶囊短标签（关键词、分类、步骤名），黄底深字为主角，青绿为对比"
+  },
+  {
+   "name": "圆形节点",
+   "helper": "node",
+   "desc": "带阴影带的实心圆，内含编号或 1-2 个字；步骤序号、流程节点、图例点"
+  },
+  {
+   "name": "超大数字",
+   "helper": "bigNumber",
+   "desc": "每屏一个的巨型数字，opts.c 从 from 滚动计数到 to 后停住"
+  },
+  {
+   "name": "圆脸角色",
+   "helper": "face",
+   "desc": "简单圆脸图标（happy/neutral/sad），代表用户、某一方或情绪结论"
+  },
+  {
+   "name": "强调徽章",
+   "helper": "mark",
+   "desc": "圆形徽章内的对勾/叉/星：结论、优缺点、结尾强调"
+  },
+  {
+   "name": "进度条",
+   "helper": "meter",
+   "desc": "圆角进度条/柱子（vertical），表示数量增长或对比"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全区标题 + 黄色短横条 + 灰色副标题；opts {f, sub, align:'left'|'center', color, alpha}；传 f 则按入场弹出"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "测量文本的扁平圆角面板，按 maxW 自动换行；opts {size, weight, maxW, minW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius, t, s}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "无底板短文字；opts {size, weight, color, align, baseline, alpha, t, s}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "粗圆头直箭头，画到 opts.t；opts {t, color, width, head, dash, alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动（linear/easeOutCubic/easeInOutCubic/easeOutBack），结果钳制到 0..1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从 at 帧开始、dur 帧内的 easeOutCubic 进度（用于透明度/生长）"
+  },
+  {
+   "name": "prog",
+   "sig": "prog(f, at, dur) -> 0..1",
+   "desc": "线性进度；作为各图形 opts.t 传入，图形内部自带弹性缩放"
+  },
+  {
+   "name": "pop",
+   "sig": "pop(t) -> scale",
+   "desc": "弹性缩放 0.6→(过冲)→1，供自绘形状使用"
+  },
+  {
+   "name": "breathe",
+   "sig": "breathe(f, phase) -> scale",
+   "desc": "已停稳形状的 ±2% 呼吸缩放，传给 opts.s"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景节拍词的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) 减 beat_lead_frames；无时间则用 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度（in_frames）"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景出场透明度（最后 out_frames 线性淡出，末帧为 0）"
+  },
+  {
+   "name": "stage",
+   "sig": "stage(ctx, f, n, fn)",
+   "desc": "在出场淡出 + 缩放 0.95 中执行 fn()，场景所有元素都画在 fn 内"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0, 1)",
+   "desc": "带种子伪随机"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文逐字、拉丁逐词，'\\n' 强制换行，不丢字符"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css font",
+   "desc": "kind 为 title|subtitle|label|small 或像素数；H 缺省 1080"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "安全区，y1 在字幕区之上"
+  },
+  {
+   "name": "shade",
+   "sig": "shade(hex, amt) -> color",
+   "desc": "把 #rrggbb 调暗 amt（默认 0.22），用于阴影带"
+  },
+  {
+   "name": "chip",
+   "sig": "chip(ctx, cx, cy, size, opts) -> {x, y, w, h}",
+   "desc": "胶囊标签；size 为字号种类或像素；opts {text, color, textColor, t, alpha, s}"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, cx, cy, r, opts) -> {x, y, w, h}",
+   "desc": "圆形节点；opts {text, color, textColor, t, alpha, s}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "超大计数数字（y 为中线）；opts {from, to, c, t, decimals, prefix, suffix, color, align, alpha, s}"
+  },
+  {
+   "name": "face",
+   "sig": "face(ctx, cx, cy, r, opts) -> {x, y, w, h}",
+   "desc": "圆脸角色；opts {color, mood:'happy'|'neutral'|'sad', blink, t, alpha, s}"
+  },
+  {
+   "name": "mark",
+   "sig": "mark(ctx, cx, cy, size, opts) -> {x, y, w, h}",
+   "desc": "强调徽章；opts {kind:'check'|'cross'|'star', color, t, alpha, s}"
+  },
+  {
+   "name": "meter",
+   "sig": "meter(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "进度条/柱；opts {share, t, color, rest, vertical, alpha}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "flatBlock",
+   "sig": "flatBlock(ctx, x, y, w, h, o)",
+   "desc": "[画风预置] flat rounded block with a darker bottom band (only shading); o {color, shade, r, t}"
+  },
+  {
+   "name": "donut",
+   "sig": "donut(ctx, cx, cy, rad, share, o)",
+   "desc": "[画风预置] donut chart: share 0..1 of the ring drawn up to t; o {color, rest, width, t}"
+  },
+  {
+   "name": "flatBackdrop",
+   "sig": "flatBackdrop(ctx, W, H, seed)",
+   "desc": "[画风预置] navy backdrop: lighter radial centre + faint dots"
+  }
+ ],
+ "notes": "画风预置 flat-infographic（明快扁平信息图）：深海军蓝底上的高饱和扁平色块、无描边几何、大数字，Kurzgesagt 式科普信息图，适合科学、数据与少儿科普\n颜色含义：accent 黄 #ffb703 = 主角/关键概念/增长；accent2 青绿 #2ec4b6 = 对比方/另一方/正确结果；ink 白 = 正文与标签；dim 灰蓝 = 次要说明、箭头、未激活状态；面板默认底色 #2d4180（比背景亮一档的深蓝）。珊瑚 #ff6b6b、天蓝 #8ecae6 只用于插画内部（如脸颊、叉号）。黄/青绿底上的文字用 T.bg 深色，深蓝底上用白色。布局：安全区左右 6%、顶部 7%，底部 16% 留给字幕，任何文字和关键图形不得进入；标题固定在左上（标题卡可居中），主体在标题下方的安全区内按 2/3/4 等分列居中排布。密度：每屏一个超大数字或一个主形象，最多 3-4 个模块，标签 ≤ 8 个汉字，不做表格，不画描边线框。动效：draw() 先 flatBackdrop，再把所有元素放进 T.k.stage(ctx,f,n,()=>{...})；每个元素 opts.t = T.k.prog(f, 出现帧, 12)，相邻元素间隔约 8 帧，节拍元素出现帧用 T.k.beatAt(词, 回退帧)；所有文字须在 p=0.55 前完全出现；停稳后可用 opts.s = T.k.breathe(f, i) 轻微呼吸，数字用 bigNumber 的 opts.c 滚动计数后停住。标签字号不低于 label（small 只用于非关键注释）。",
+ "preset": "flat-infographic"
+}

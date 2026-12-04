@@ -1,0 +1,14 @@
+{
+ "motifs": [
+  {"name": "chip", "helper": "chip", "desc": "小方块 token / 标签：opts {text, color, fill, t, alpha}；金黄边 = 主角，绿色边 = 下一步"},
+  {"name": "node", "helper": "node", "desc": "对话框式方块组件（模块、步骤、角色）：opts {text, color, w, t, alpha}；t 控制逐格长高"},
+  {"name": "stepMark", "helper": "stepMark", "desc": "绿色方形步骤号：opts {n, on, t, alpha}；on=false 为未到达的灰色"},
+  {"name": "bigNumber", "helper": "bigNumber", "desc": "得分式大数字，按 4 帧一步计数到 opts.value：opts {value, unit, fmt, t, color, align}"},
+  {"name": "meter", "helper": "meter", "desc": "分段像素进度条（宽约 8*size）：opts {t, segs, color, w, alpha}"}
+ ],
+ "kit_api": [
+  {"name": "frame", "sig": "frame(ctx, x, y, w, h, opts)", "desc": "游戏对话框边框（深色填充 + 双像素边）：opts {fill, border, inner}"},
+  {"name": "snap", "sig": "snap(ctx, v) -> px", "desc": "把坐标/尺寸对齐到像素格（cell = H/90）"}
+ ],
+ "notes": "所有坐标先 T.k.snap 对齐像素格；动画用 ease 'steps'（8 步跳变）或 T.k.pxStep(f, 4)；面板一律 T.k.panel（对话框样式）或 T.k.pxBox；背景每帧先画 bg 平涂 + 底部像素地面（pxRect）+ 稀疏星点；金黄 accent = 主角 / 得分，绿色 accent2 = 成功 / 下一步，dim = 次要文字；不用圆角、渐变、细线。"
+}

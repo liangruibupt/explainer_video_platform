@@ -1,13 +1,41 @@
 {
  "id": "editorial",
- "sample": "prefill",
- "rounds": 1,
- "errors": [],
- "warnings": 2,
- "theme_kept": true,
- "input_tokens": 34753,
- "output_tokens": 36973,
- "cost_usd": 1.098,
- "preview_bytes": 95558,
- "kind": "live"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 16933,
+ "motifs": [
+  "rule",
+  "phrase",
+  "bigNumber",
+  "block",
+  "stepMark",
+  "bar"
+ ],
+ "kit_seconds": 176,
+ "cost_usd": 0.582,
+ "preview_source": "old live design run (topic kit, before the cache); not re-rendered with the cached kit to stay inside the Bedrock budget",
+ "preview_run": {
+  "id": "editorial",
+  "sample": "prefill",
+  "rounds": 1,
+  "errors": [],
+  "warnings": 2,
+  "theme_kept": true,
+  "input_tokens": 34753,
+  "output_tokens": 36973,
+  "cost_usd": 1.098,
+  "preview_bytes": 95558,
+  "kind": "live"
+ },
+ "usage": {
+  "kits": {
+   "input_tokens": 6537,
+   "output_tokens": 21979,
+   "calls": 1,
+   "cost_usd": 0.582
+  }
+ }
 }

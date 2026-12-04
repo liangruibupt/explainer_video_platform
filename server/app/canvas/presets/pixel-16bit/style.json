@@ -1,0 +1,205 @@
+{
+ "theme": {
+  "bg": "#1a1c2c",
+  "ink": "#f4f4f4",
+  "dim": "#94b0c2",
+  "accent": "#ffcd75",
+  "accent2": "#38b764",
+  "font": "\"Unifont\",\"Noto Sans Mono CJK SC\",\"Noto Sans CJK SC\",monospace"
+ },
+ "type": {
+  "title": 0.066,
+  "subtitle": 0.048,
+  "label": 0.036,
+  "small": 0.03
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 6,
+  "out_frames": 6,
+  "enter": "像素溶解出现 (dither)",
+  "exit": "硬切前 6 帧像素溶解",
+  "rule": "每段从空白背景开始，结尾 out_frames 内以像素溶解淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.5,
+  "ease": "steps",
+  "beat_lead_frames": 2,
+  "rhythm": "动画按 4 帧一步跳变（12fps 观感），元素逐格移动；文字逐字打出"
+ },
+ "motifs": [
+  {
+   "name": "chip",
+   "helper": "chip",
+   "desc": "小方块 token / 标签：opts {text, color, fill, t, alpha}；金黄边 = 主角，绿色边 = 下一步"
+  },
+  {
+   "name": "node",
+   "helper": "node",
+   "desc": "对话框式方块组件（模块、步骤、角色）：opts {text, color, w, t, alpha}；t 控制逐格长高"
+  },
+  {
+   "name": "stepMark",
+   "helper": "stepMark",
+   "desc": "绿色方形步骤号：opts {n, on, t, alpha}；on=false 为未到达的灰色"
+  },
+  {
+   "name": "bigNumber",
+   "helper": "bigNumber",
+   "desc": "得分式大数字，按 4 帧一步计数到 opts.value：opts {value, unit, fmt, t, color, align}"
+  },
+  {
+   "name": "meter",
+   "helper": "meter",
+   "desc": "分段像素进度条（宽约 8*size）：opts {t, segs, color, w, alpha}"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "frame",
+   "sig": "frame(ctx, x, y, w, h, opts)",
+   "desc": "游戏对话框边框（深色填充 + 双像素边）：opts {fill, border, inner}"
+  },
+  {
+   "name": "snap",
+   "sig": "snap(ctx, v) -> px",
+   "desc": "把坐标/尺寸对齐到像素格（cell = H/90）"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "pxCell",
+   "sig": "pxCell(ctx)",
+   "desc": "[画风预置] pixel cell size for this canvas (H/90, at least 2 px)"
+  },
+  {
+   "name": "pxRect",
+   "sig": "pxRect(ctx, x, y, w, h, o)",
+   "desc": "[画风预置] rect snapped to the pixel grid; o {color, alpha}"
+  },
+  {
+   "name": "pxSprite",
+   "sig": "pxSprite(ctx, rows, x, y, scale, pal, o)",
+   "desc": "[画风预置] sprite from rows of chars; pal maps char -> colour ('.' = empty); scale = pixels per sprite cell"
+  },
+  {
+   "name": "pxBox",
+   "sig": "pxBox(ctx, x, y, w, h, o)",
+   "desc": "[画风预置] game dialogue box: dark fill + double pixel border; o {fill, border}"
+  },
+  {
+   "name": "pxStep",
+   "sig": "pxStep(f, every)",
+   "desc": "[画风预置] stepped time: frame f quantised to `every` frames (default 4)"
+  },
+  {
+   "name": "pxDissolve",
+   "sig": "pxDissolve(ctx, W, H, p, seed)",
+   "desc": "[画风预置] pixel dissolve: covers a fraction p (0..1) of the frame with bg-coloured cells (seeded order)"
+  },
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "scene heading at the top-left safe margin; opts {f, sub, align, color}; with f it enters per the transition rule"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "text in a rounded panel sized from measureText; wraps to opts.maxW (total panel width); opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "one short text without a panel; opts {size, weight, color, align, baseline, alpha}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "straight arrow drawn up to opts.t (0..1 progress); opts {t, color, width, head, dash}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "easing; kind default style.motion.ease; ease(0)=0, ease(1)=1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "eased progress of an element that starts at frame at and takes dur frames"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "frame of that beat word in the current scene (T.sceneBeats)"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - style.motion.beat_lead_frames, or fallback when the word has no beat"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "scene-level alpha of the entrance (0 at f=0, 1 after in_frames)"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "scene-level alpha of the exit (1 until n-out_frames, ~0 at the last frame)"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0, 1)",
+   "desc": "seeded PRNG (Math.random is banned)"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "wraps with the CURRENT ctx.font: CJK per character, latin per word; never drops characters"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight) -> css font string",
+   "desc": "kind = title|subtitle|label|small (style.type fractions of H) or a px number"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "usable box: margins, and y1 above the caption zone"
+  },
+  {
+   "name": "chip",
+   "sig": "chip(ctx, x, y, size, opts)",
+   "desc": "小方块 token / 标签：opts {text, color, fill, t, alpha}；金黄边 = 主角，绿色边 = 下一步"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, x, y, size, opts)",
+   "desc": "对话框式方块组件（模块、步骤、角色）：opts {text, color, w, t, alpha}；t 控制逐格长高"
+  },
+  {
+   "name": "stepMark",
+   "sig": "stepMark(ctx, x, y, size, opts)",
+   "desc": "绿色方形步骤号：opts {n, on, t, alpha}；on=false 为未到达的灰色"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts)",
+   "desc": "得分式大数字，按 4 帧一步计数到 opts.value：opts {value, unit, fmt, t, color, align}"
+  },
+  {
+   "name": "meter",
+   "sig": "meter(ctx, x, y, size, opts)",
+   "desc": "分段像素进度条（宽约 8*size）：opts {t, segs, color, w, alpha}"
+  }
+ ],
+ "notes": "画风预置 pixel-16bit（16 位像素）：复古游戏机配色、像素字体、硬边像素块与逐帧步进动画，适合科技发展史、游戏化讲解与轻松题材\n所有坐标先 T.k.snap 对齐像素格；动画用 ease 'steps'（8 步跳变）或 T.k.pxStep(f, 4)；面板一律 T.k.panel（对话框样式）或 T.k.pxBox；背景每帧先画 bg 平涂 + 底部像素地面（pxRect）+ 稀疏星点；金黄 accent = 主角 / 得分，绿色 accent2 = 成功 / 下一步，dim = 次要文字；不用圆角、渐变、细线。",
+ "preset": "pixel-16bit"
+}

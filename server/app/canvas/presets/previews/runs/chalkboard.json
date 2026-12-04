@@ -1,6 +1,38 @@
 {
  "id": "chalkboard",
- "kind": "static",
- "cost_usd": 0,
- "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 17151,
+ "motifs": [
+  "node",
+  "stepMark",
+  "underline",
+  "bracket",
+  "bigNumber",
+  "meter"
+ ],
+ "kit_seconds": 213,
+ "cost_usd": 0.969,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 80185,
+ "draw_seconds": 88,
+ "usage": {
+  "kits": {
+   "input_tokens": 6544,
+   "output_tokens": 25083,
+   "calls": 1,
+   "cost_usd": 0.66
+  },
+  "previews": {
+   "input_tokens": 19478,
+   "output_tokens": 8457,
+   "calls": 1,
+   "cost_usd": 0.309
+  }
+ }
 }

@@ -1,0 +1,212 @@
+{
+ "theme": {
+  "bg": "#08070f",
+  "ink": "#f5f3ff",
+  "dim": "#7d7999",
+  "accent": "#ff3ea5",
+  "accent2": "#29e7ff",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.07,
+  "subtitle": 0.048,
+  "label": 0.034,
+  "small": 0.027
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 8,
+  "out_frames": 8,
+  "enter": "年份砸入 (scale 1.4→1 + 霓虹闪亮)",
+  "exit": "fade",
+  "rule": "每段从空白暗场开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.5,
+  "ease": "easeOutExpo",
+  "beat_lead_frames": 3,
+  "rhythm": "年份在 beat 上砸入后静止，事件线描随后 15-25 帧描出；节拍感来自停顿",
+  "slam_frames": 10,
+  "trace_frames": 20
+ },
+ "motifs": [
+  {
+   "name": "neon year / big number",
+   "helper": "bigNumber",
+   "desc": "一屏唯一的主角：大号年份或关键数字。品红霓虹发光加白芯，opts.t 驱动 1.4→1 砸入；每屏只砸一个"
+  },
+  {
+   "name": "card",
+   "helper": "card",
+   "desc": "细线圆角卡片，用于步骤、模块和对比栏。opts.t 沿边框描出，active 时描边变品红，不发光"
+  },
+  {
+   "name": "chip",
+   "helper": "chip",
+   "desc": "青色描边胶囊标签，表示关键词、分类或次要信息"
+  },
+  {
+   "name": "node",
+   "helper": "node",
+   "desc": "时间轴或流程上的节点；active 节点品红发光，其余为青色空心"
+  },
+  {
+   "name": "step marker",
+   "helper": "stepMarker",
+   "desc": "带编号的圆形步骤标记：未到为灰，当前为品红，已完成为青色"
+  },
+  {
+   "name": "bracket",
+   "helper": "bracket",
+   "desc": "青色单线括号，把一组元素圈成一类并附一句短标签，opts.t 描出"
+  },
+  {
+   "name": "line art",
+   "helper": "trace",
+   "desc": "单线描事件图标或连接线：给出折线点，opts.t 逐段描出，始终是青色细线"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的场景标题加品红短下划线；opts {f, sub, align, color, alpha}，给 f 时按入场规则淡入上浮"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "按 measureText 自动定尺寸的圆角文字面板，按 opts.maxW 换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行短文字；opts {size, weight, color, align, baseline, alpha, maxW}，超宽时缩小但不低于 0.03H"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头画到 opts.t；opts {t, color(默认青), width, head, dash, alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动并钳制；kind 可选 easeOutExpo(默认)|easeOutCubic|easeInOutCubic|easeOutQuad|linear"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) 减去 beat_lead_frames；该词无时间时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 内从 0 到 1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，最后 out_frames 内从 1 到 0，末帧为 0"
+  },
+  {
+   "name": "slam",
+   "sig": "slam(f, at, dur) -> {t, scale, alpha, flash}",
+   "desc": "砸入参数：t 为缓动进度，scale 从 1.4 到 1，alpha 快速出现，flash 为刚砸入时从 1 衰减到 0 的闪亮"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0, 1)",
+   "desc": "种子伪随机数"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "用当前 ctx.font 换行：中文按字、拉丁按词（超长词按字符拆），'\\n' 强制换行，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css font string",
+   "desc": "kind 为 title|subtitle|label|small（H 的比例）或像素数；H 默认 1080"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：左右和顶部留边距，y1 在字幕区之上"
+  },
+  {
+   "name": "trace",
+   "sig": "trace(ctx, pts, opts)",
+   "desc": "折线 [[x,y],...] 描到 opts.t；opts {t, color(默认青), width, close, alpha, dash}"
+  },
+  {
+   "name": "card",
+   "sig": "card(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "圆角细线卡片；opts {t 边框描出, active, color, fill, radius, alpha}"
+  },
+  {
+   "name": "chip",
+   "sig": "chip(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "胶囊标签；opts {size, color(默认青), fill, anchor:'tl'|'center', maxW, t, alpha}"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, x, y, r, opts)",
+   "desc": "圆节点；opts {t 缩放出现, active 品红发光, color, alpha}"
+  },
+  {
+   "name": "stepMarker",
+   "sig": "stepMarker(ctx, x, y, size, opts)",
+   "desc": "编号圆标记，size 为直径（建议 ≥0.07H）；opts {n, state:'idle'|'active'|'done', t, alpha}"
+  },
+  {
+   "name": "bracket",
+   "sig": "bracket(ctx, x, y, w, h, opts) -> {x, y, w, h}|null",
+   "desc": "包住盒子 (x,y,w,h) 一侧的单线括号；opts {side:'bottom'|'top'|'left'|'right', t, color, text, alpha}，返回标签框"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, text, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "霓虹大字（年份或关键数字），size 为像素；opts {t 砸入进度, flash, color(默认品红), align, alpha}；基线居中 middle"
+  },
+  {
+   "name": "meter",
+   "sig": "meter(ctx, x, y, w, h, opts)",
+   "desc": "横向进度条或柱：暗槽加填充到 opts.value(0..1)；opts {value, color(默认品红), alpha}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "neonText",
+   "sig": "neonText(ctx, text, x, y, o)",
+   "desc": "[画风预置] neon text: coloured glow + bright core; o {color, size(px), weight, align, alpha, glow}"
+  },
+  {
+   "name": "scanlines",
+   "sig": "scanlines(ctx, W, H, gap, a)",
+   "desc": "[画风预置] horizontal scanlines every gap px at alpha a"
+  },
+  {
+   "name": "timelineAxis",
+   "sig": "timelineAxis(ctx, x0, x1, y, n, active, o)",
+   "desc": "[画风预置] timeline axis from x0 to x1 at y with n nodes, node `active` glowing; o {t, labels}"
+  }
+ ],
+ "notes": "画风预置 neon-timeline（霓虹年表）：近黑紫底、品红与青色霓虹发光的大号年份、线描事件图与横向时间轴，适合科技史、发展历程与年表\n颜色含义：品红 accent 表示年份、关键数字、里程碑、当前步骤和当前节点，是唯一可以发光的东西；青色 accent2 表示连接线、箭头、线描图标、标签与次要信息；ink 用于正文；dim 用于未激活元素、说明小字和时间轴底色。禁止彩虹渐变，禁止满屏发光，发光只给年份/大数字和当前节点。版式：每屏一个主角（一个年份、一个大数字或一张图）加一件事；标题在左上安全边距，主体在 safe 区中部，时间轴放在 safe.y1 - 0.04H 处（字幕区之上）。背景每帧先画 scanlines，再画 timelineAxis（以场景序号作为 active）。节奏：主角在 beat 上用 slam/bigNumber 砸入（10 帧）后静止，随后 15-25 帧用 trace/arrow/card 的 t 描出线稿，再出一条短标签；所有文字在 p=0.5 前完全出现。每个元素的 alpha 都乘以 T.k.exit(f, n)。文字不小于 0.03H，面板用 panel/chip 自动量宽。",
+ "preset": "neon-timeline"
+}

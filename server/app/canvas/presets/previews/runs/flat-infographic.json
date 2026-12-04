@@ -1,6 +1,38 @@
 {
  "id": "flat-infographic",
- "kind": "static",
- "cost_usd": 0,
- "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 18113,
+ "motifs": [
+  "chip",
+  "node",
+  "bigNumber",
+  "face",
+  "mark",
+  "meter"
+ ],
+ "kit_seconds": 214,
+ "cost_usd": 0.962,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 83217,
+ "draw_seconds": 67,
+ "usage": {
+  "kits": {
+   "input_tokens": 6550,
+   "output_tokens": 26459,
+   "calls": 1,
+   "cost_usd": 0.694
+  },
+  "previews": {
+   "input_tokens": 20180,
+   "output_tokens": 6700,
+   "calls": 1,
+   "cost_usd": 0.268
+  }
+ }
 }

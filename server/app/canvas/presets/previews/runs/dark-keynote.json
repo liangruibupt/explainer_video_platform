@@ -1,13 +1,38 @@
 {
  "id": "dark-keynote",
- "sample": "prefill",
- "rounds": 1,
- "errors": [],
- "warnings": 6,
- "theme_kept": true,
- "input_tokens": 32361,
- "output_tokens": 27932,
- "cost_usd": 0.86,
- "preview_bytes": 100427,
- "kind": "live"
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 21137,
+ "motifs": [
+  "card",
+  "chip",
+  "node",
+  "stepBadge",
+  "bigNumber",
+  "barChart"
+ ],
+ "kit_seconds": 252,
+ "cost_usd": 1.055,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 108305,
+ "draw_seconds": 60,
+ "usage": {
+  "kits": {
+   "input_tokens": 6498,
+   "output_tokens": 30540,
+   "calls": 1,
+   "cost_usd": 0.796
+  },
+  "previews": {
+   "input_tokens": 22311,
+   "output_tokens": 5911,
+   "calls": 1,
+   "cost_usd": 0.259
+  }
+ }
 }
