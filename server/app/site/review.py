@@ -149,45 +149,11 @@ def build_prompt(sd: "SiteContext", groups: list[list[str]], shots: list[dict], 
 
 
 def parse_review(text: str, ids: list[str]) -> tuple[dict | None, str]:
-    """Vision answer -> ({issues, summary}, '') or (None, error). Like canvas.review
-    .parse_review (fences / prose stripped, a bare array accepted, 'id@0.50' mapped back to
-    the id, unknown sections dropped) with this module's KINDS and ALIASES; issues carry
-    'section' (a 'scene' key is accepted too)."""
-    t = (text or "").strip()
-    t = re.sub(r"^```[a-zA-Z]*\s*\n?", "", t)
-    t = re.sub(r"\n?```\s*$", "", t)
-    obj, err = None, "no JSON found"
-    dec = json.JSONDecoder()
-    for m in re.finditer(r"[\[{]", t):
-        try:
-            obj, _ = dec.raw_decode(t[m.start():])
-        except ValueError as e:
-            err = str(e)
-            continue
-        if isinstance(obj, (dict, list)):
-            break
-    if isinstance(obj, list):
-        obj = {"issues": obj, "summary": ""}
-    if not isinstance(obj, dict) or not isinstance(obj.get("issues", []), list):
-        return None, err if obj is None else "JSON is not an object with an issues list"
-    known = set(ids)
-    out = []
-    for it in obj.get("issues") or []:
-        if not isinstance(it, dict):
-            continue
-        sid = str(it.get("section") or it.get("scene") or "").strip()
-        if sid not in known:
-            sid = sid.split("@")[0].strip()
-        if sid not in known:
-            continue
-        kind = re.sub(r"[\s-]+", "_", str(it.get("kind") or "").strip().lower())
-        kind = kind if kind in KINDS else ALIASES.get(kind, "wrong_content")
-        sev = str(it.get("severity") or "").strip().lower()
-        sev = sev if sev in ("error", "warn") else (
-            "warn" if sev.startswith(("warn", "minor", "info")) else "error")
-        out.append({"section": sid, "severity": sev, "kind": kind,
-                    "detail": str(it.get("detail") or "")[:600], "fix": str(it.get("fix") or "")[:600]})
-    return {"issues": out, "summary": str(obj.get("summary") or "")[:800]}, ""
+    """Vision answer -> ({issues, summary}, '') or (None, error): app.canvas.review
+    .parse_review with this module's KINDS and ALIASES; issues carry 'section' (a 'scene'
+    key in the answer is accepted too)."""
+    return CR.parse_review(text, ids, kinds=KINDS, aliases=ALIASES,
+                           id_keys=("section", "scene"), out_key="section")
 
 
 def _per_shot(infos, n: int) -> tuple[list[dict], list[str]]:

@@ -389,7 +389,16 @@ def render_content(sid: str, ps: list[float], paths: list[Path], per: list[dict]
 # ---------------------------------------------------------------- worker
 
 class SectionWorker(CW.SceneWorker):
-    """A Canvas SceneWorker whose units are site sections (ids of SiteContext.scenes)."""
+    """A Canvas SceneWorker whose units are site sections (ids of SiteContext.scenes). The
+    loop, rounds and _finish are SceneWorker's; this class sets the code dir, the tool set and
+    the section tools."""
+    CODE_DIR = "sections"
+    UNIT_WORD = "节"
+    TURN_TOKENS = TURN_TOKENS
+    CUT_NUDGE = CUT_NUDGE
+
+    def tools(self) -> list[dict]:
+        return _tools()
 
     def __init__(self, ctx: SiteContext, k: int, ids: list[str], sample_src: str, log=None):
         super().__init__(ctx, k, [ctx.index(s) for s in ids], sample_src, log=log)
@@ -527,76 +536,6 @@ class SectionWorker(CW.SceneWorker):
         self.note(f"submit {sid}: accepted")
         pending = [s for s in self._pending if s not in self.submitted]
         return [{"json": {"accepted": True, "still_to_submit": pending}}], "success"
-
-    # ---- loop (SceneWorker._loop with this module's tools and nudges)
-    def _loop(self, max_turns: int):
-        llm = _llm()
-        tools = _tools()
-        used = 0
-        while used < max_turns and any(s not in self.submitted for s in self._pending):
-            if max_turns - used == 2:
-                self._say(f"只剩 2 轮。请尽快 submit：{[s for s in self._pending if s not in self.submitted]}")
-            self._prune_images()
-            try:
-                r = llm.converse_tools(self.system, self.messages, tools, max_tokens=TURN_TOKENS)
-            except ValueError as e:
-                if "cut off" not in str(e):
-                    raise
-                used += 1
-                self.turns += 1
-                for k in self.usage:
-                    self.usage[k] += int((getattr(e, "usage", None) or {}).get(k) or 0)
-                self.cutoffs += 1
-                self.note(f"reply cut off at {TURN_TOKENS} tokens")
-                self._say(CUT_NUDGE)
-                continue
-            used += 1
-            self.turns += 1
-            for k in self.usage:
-                self.usage[k] += int((r.get("usage") or {}).get(k) or 0)
-            msg = r["message"]
-            self.messages.append({"role": "assistant", "content": msg.get("content") or []})
-            uses = [b["toolUse"] for b in msg.get("content") or [] if "toolUse" in b]
-            if not uses:
-                pend = [s for s in self._pending if s not in self.submitted]
-                if pend:
-                    self.note(f"model stopped ({r.get('stopReason')}) with {pend} pending")
-                    self._say(f"这些节还没有通过 submit：{pend}。请继续用工具完成并 submit。")
-                continue
-            results = []
-            for u in uses:
-                self.tool_calls += 1
-                try:
-                    content, status = self._tool(u.get("name", ""), u.get("input") or {})
-                except Exception as e:  # noqa: BLE001 - a tool bug is reported to the model
-                    content, status = [{"text": f"tool failed: {e}"}], "error"
-                    self.note(f"tool {u.get('name')} failed: {e}")
-                results.append({"toolResult": {"toolUseId": u["toolUseId"], "content": content,
-                                               "status": status}})
-            self.messages.append({"role": "user", "content": results})
-
-    def _finish(self, revised: set | None = None) -> dict:
-        """Settle this round's codes, write sections/<id>.js and agents/g<k>.json."""
-        for sid in self._pending:
-            if sid in self.submitted:
-                self.codes[sid] = self.submitted[sid]
-                self.scene_status[sid] = "revised" if revised is not None else "accepted"
-            elif revised is not None and self.codes.get(sid):
-                self.scene_status[sid] = "unchanged"
-            else:
-                lvl, code = self.best.get(sid, (0, None))
-                self.codes[sid] = code if lvl > 0 else None
-                self.scene_status[sid] = "unsubmitted" if self.codes[sid] else "fallback"
-        sd = self.ctx.d / "sections"
-        sd.mkdir(parents=True, exist_ok=True)
-        for sid in self.ids:
-            f = sd / f"{sid}.js"
-            if self.codes.get(sid):
-                f.write_text(self.codes[sid])
-            elif self.scene_status.get(sid) == "fallback":
-                f.unlink(missing_ok=True)
-        self._write_report()
-        return dict(self.codes)
 
     def _write_report(self):
         super()._write_report()

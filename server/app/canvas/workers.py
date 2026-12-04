@@ -231,6 +231,16 @@ def _llm():
 # ---------------------------------------------------------------- worker
 
 class SceneWorker:
+    # Hooks for reuse (app.site.workers): where final code is written, the word for one unit
+    # in nudges, and the tool set of the loop. Defaults keep the Canvas behaviour.
+    CODE_DIR = "scenes_code"
+    UNIT_WORD = "分镜"
+    TURN_TOKENS = TURN_TOKENS
+    CUT_NUDGE = CUT_NUDGE
+
+    def tools(self) -> list[dict]:
+        return _tools()
+
     def __init__(self, ctx: WorkContext, k: int, idx: list[int], sample_code: str, log=None):
         self.ctx, self.k, self.idx = ctx, k, list(idx)
         self.ids = [ctx.scenes[i]["id"] for i in self.idx]
@@ -337,7 +347,7 @@ class SceneWorker:
         code of every scene (scenes_code/<sid>.js), which also becomes self.codes."""
         parts = [self._brief().rsplit("\n\n", 1)[0]]
         for sid in self.ids:
-            f = self.ctx.d / "scenes_code" / f"{sid}.js"
+            f = self.ctx.d / self.CODE_DIR / f"{sid}.js"
             code = f.read_text() if f.is_file() else ""
             if not self.codes.get(sid) and code:
                 self.codes[sid] = code
@@ -483,7 +493,7 @@ class SceneWorker:
     # ---- loop
     def _loop(self, max_turns: int):
         llm = _llm()
-        tools = _tools()
+        tools = self.tools()
         used = 0
         while used < max_turns and any(s not in self.submitted for s in self._pending):
             left = max_turns - used
@@ -491,7 +501,7 @@ class SceneWorker:
                 self._say(f"只剩 2 轮。请尽快 submit：{[s for s in self._pending if s not in self.submitted]}")
             self._prune_images()
             try:
-                r = llm.converse_tools(self.system, self.messages, tools, max_tokens=TURN_TOKENS)
+                r = llm.converse_tools(self.system, self.messages, tools, max_tokens=self.TURN_TOKENS)
             except ValueError as e:  # reply cut off at max_tokens: lost, ask for smaller turns
                 if "cut off" not in str(e):
                     raise
@@ -500,8 +510,8 @@ class SceneWorker:
                 for k in self.usage:
                     self.usage[k] += int((getattr(e, "usage", None) or {}).get(k) or 0)
                 self.cutoffs += 1
-                self.note(f"reply cut off at {TURN_TOKENS} tokens")
-                self._say(CUT_NUDGE)
+                self.note(f"reply cut off at {self.TURN_TOKENS} tokens")
+                self._say(self.CUT_NUDGE)
                 continue
             used += 1
             self.turns += 1
@@ -514,7 +524,7 @@ class SceneWorker:
                 pend = [s for s in self._pending if s not in self.submitted]
                 if pend:
                     self.note(f"model stopped ({r.get('stopReason')}) with {pend} pending")
-                    self._say(f"这些分镜还没有通过 submit：{pend}。请继续用工具完成并 submit。")
+                    self._say(f"这些{self.UNIT_WORD}还没有通过 submit：{pend}。请继续用工具完成并 submit。")
                 continue
             results = []
             for u in uses:
@@ -540,7 +550,7 @@ class SceneWorker:
                 lvl, code = self.best.get(sid, (0, None))
                 self.codes[sid] = code if lvl > 0 else None
                 self.scene_status[sid] = "unsubmitted" if self.codes[sid] else "fallback"
-        cd = self.ctx.d / "scenes_code"
+        cd = self.ctx.d / self.CODE_DIR
         cd.mkdir(parents=True, exist_ok=True)
         for sid in self.ids:
             f = cd / f"{sid}.js"

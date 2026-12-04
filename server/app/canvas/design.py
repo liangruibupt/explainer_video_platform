@@ -517,6 +517,11 @@ def _json_obj(t: str) -> dict:
     return json.loads(t[i: j + 1])
 
 
+# public names for reuse by other modules (app.site.design)
+unfence = _unfence
+json_obj = _json_obj
+
+
 def _func(t: str, head: str) -> str:
     t = _unfence(t)
     i = t.find(head)

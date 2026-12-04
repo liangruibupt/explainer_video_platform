@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..canvas.design import _json_obj, _unfence
+from ..canvas.design import json_obj as _json_obj, unfence as _unfence
 from ..canvas.page import contact_sheet
 from . import workers as W
 
