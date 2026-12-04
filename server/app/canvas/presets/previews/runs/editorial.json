@@ -1,0 +1,13 @@
+{
+ "id": "editorial",
+ "sample": "prefill",
+ "rounds": 1,
+ "errors": [],
+ "warnings": 2,
+ "theme_kept": true,
+ "input_tokens": 34753,
+ "output_tokens": 36973,
+ "cost_usd": 1.098,
+ "preview_bytes": 95558,
+ "kind": "live"
+}

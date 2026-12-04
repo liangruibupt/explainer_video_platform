@@ -1,0 +1,13 @@
+{
+ "id": "dark-keynote",
+ "sample": "prefill",
+ "rounds": 1,
+ "errors": [],
+ "warnings": 6,
+ "theme_kept": true,
+ "input_tokens": 32361,
+ "output_tokens": 27932,
+ "cost_usd": 0.86,
+ "preview_bytes": 100427,
+ "kind": "live"
+}

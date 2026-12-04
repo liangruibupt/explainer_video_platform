@@ -1,0 +1,67 @@
+{
+ "id": "blueprint",
+ "name": "工程蓝图",
+ "summary": "蓝图蓝底 + 白色网格与线框，虚线隐藏线、尺寸标注、剖面斜线，适合工程结构、硬件与系统架构",
+ "best_for": [
+  "engineering",
+  "hardware",
+  "tech",
+  "process"
+ ],
+ "layout_hints": [
+  "title",
+  "diagram",
+  "steps",
+  "compare",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/heyiamnick/status/2109174851412119558",
+  "author": "@heyiamnick",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "其中“蓝图”一段的笔法：同色网格每五格加重、白色清晰线框、隐藏线虚线、细斜线填充；色值为我们调整"
+ },
+ "theme": {
+  "bg": "#1a3aa8",
+  "ink": "#f4f7ff",
+  "dim": "#a9b9ec",
+  "accent": "#ffd34d",
+  "accent2": "#45f0dd",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.06,
+  "subtitle": 0.042,
+  "label": 0.032,
+  "small": 0.027
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 10,
+  "enter": "线框按笔画描出",
+  "exit": "fade",
+  "rule": "每段从空白蓝图网格开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeInOutCubic",
+  "reveal_by": 0.55,
+  "beat_lead_frames": 4,
+  "rhythm": "先描外轮廓，再出隐藏线与斜线填充，最后标尺寸与标签；镜头不动"
+ },
+ "background": "蓝图蓝平涂 + 白色网格（约 H/18 一格，12% 透明，每第 5 条 24%），极淡颗粒；网格静止",
+ "motifs": "3-4px 白色线框，隐藏边用更细的虚线，剖面用细斜线（hatch），黄色尺寸标注线带端点短线和数字（dimLine），青色只标数据流",
+ "do": [
+  "所有图形用线框，不做实心填充",
+  "黄色 = 尺寸、数值与注释，青色 = 数据/能量流向",
+  "标签用小号大写/等宽感文字，贴着引线"
+ ],
+ "dont": [
+  "不要阴影、渐变与发光",
+  "不要手绘抖动",
+  "不要镜头移动或旋转"
+ ],
+ "prompt": "Engineering blueprint look. Flat blueprint-blue background with a static white grid (bgGrid, every fifth line stronger) and faint grain. Every object is drawn as a clean white wireframe, 3-4 px outlines, hidden edges as thinner dashed lines, cut faces filled with fine diagonal hatching (hatch); no solid fills, no shadows, no glow. Annotations are yellow (accent) dimension lines with end ticks and a number (dimLine) and small labels on leader lines; cyan (accent2) only for flows of data, power or fluid. The camera is a drafting table: locked and front-on. Motion: outlines draw on first (easeInOutCubic), then hidden lines and hatching, then dimensions and labels, timed to the beats.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // background grid: thin lines every step px, every major-th line stronger\n  function bgGrid(ctx, W, H, step, o) { o = o || {}; const major = o.major || 5;\n    ctx.save(); ctx.strokeStyle = o.color || T.dim; ctx.lineWidth = o.width || 1;\n    const a = o.alpha == null ? 0.12 : o.alpha;\n    for (let i = 0, x = (o.ox || 0); x <= W; i++, x += step) {\n      ctx.globalAlpha = (i % major === 0 ? a * 2 : a); ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }\n    for (let i = 0, y = (o.oy || 0); y <= H; i++, y += step) {\n      ctx.globalAlpha = (i % major === 0 ? a * 2 : a); ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }\n    ctx.restore(); }\n  // diagonal hatching clipped to the rect x,y,w,h; o {gap, color, alpha, angle}\n  function hatch(ctx, x, y, w, h, o) { o = o || {}; const gap = o.gap || 8; ctx.save();\n    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.strokeStyle = o.color || T.ink;\n    ctx.globalAlpha *= (o.alpha == null ? 0.5 : o.alpha); ctx.lineWidth = 1; ctx.beginPath();\n    for (let d = -h; d < w; d += gap) { ctx.moveTo(x + d, y + h); ctx.lineTo(x + d + h, y); }\n    ctx.stroke(); ctx.restore(); }\n  // dimension line between two points with end ticks and centred text; o {t, color, off}\n  function dimLine(ctx, x1, y1, x2, y2, text, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    if (t <= 0) return; const H = ctx.canvas.height; const a = Math.atan2(y2 - y1, x2 - x1), tk = H * 0.012;\n    const xe = x1 + (x2 - x1) * t, ye = y1 + (y2 - y1) * t; ctx.save(); ctx.strokeStyle = ctx.fillStyle = o.color || T.accent;\n    ctx.lineWidth = Math.max(1, H * 0.0018); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(xe, ye);\n    const nx = -Math.sin(a) * tk, ny = Math.cos(a) * tk; ctx.moveTo(x1 - nx, y1 - ny); ctx.lineTo(x1 + nx, y1 + ny);\n    if (t >= 1) { ctx.moveTo(x2 - nx, y2 - ny); ctx.lineTo(x2 + nx, y2 + ny); } ctx.stroke();\n    if (t >= 1 && text) { ctx.font = '600 ' + Math.round(H * 0.028) + 'px ' + T.font; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';\n      ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(Math.abs(a) > 1.6 ? a + Math.PI : a); ctx.fillText(text, 0, -tk * 0.6); }\n    ctx.restore(); }",
+ "kit_extras_demo": "k.bgGrid(ctx, W, H, Math.round(H / 18), {color: '#ffffff', alpha: 0.1}); ctx.save(); ctx.strokeStyle = T.ink; ctx.lineWidth = H*0.004; ctx.strokeRect(W*0.2, H*0.45, W*0.3, H*0.3); ctx.restore(); k.hatch(ctx, W*0.2, H*0.45, W*0.1, H*0.3, {gap: H*0.015}); k.dimLine(ctx, W*0.2, H*0.8, W*0.5, H*0.8, '1200 mm');"
+}

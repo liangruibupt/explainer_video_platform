@@ -1,0 +1,67 @@
+{
+ "id": "whiteboard",
+ "name": "白板马克笔",
+ "summary": "白板底、黑色马克笔手绘线条，只用红色强调关键点，蓝色做辅助，适合流程讲解与商业概念",
+ "best_for": [
+  "process",
+  "education",
+  "business",
+  "science"
+ ],
+ "layout_hints": [
+  "title",
+  "diagram",
+  "steps",
+  "compare",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/tak3sh8/status/2103667481139441895",
+  "author": "@tak3sh8",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "“手绘白板动画讲解”的题材与形式；“白底黑马克笔、红色只强调关键点”的用色约束取自 @NFT_Chen 的提示词集 (https://x.com/NFT_Chen/status/2107653056771068069)"
+ },
+ "theme": {
+  "bg": "#fafaf7",
+  "ink": "#1d1f24",
+  "dim": "#7b8088",
+  "accent": "#e03131",
+  "accent2": "#1c6fd6",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.064,
+  "subtitle": 0.045,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "transition": {
+  "in_frames": 10,
+  "out_frames": 10,
+  "enter": "马克笔描出",
+  "exit": "fade",
+  "rule": "每段从干净白板开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeOutCubic",
+  "reveal_by": 0.6,
+  "beat_lead_frames": 4,
+  "rhythm": "边讲边画：每个 beat 画出一个新元素，线条 12-20 帧描完"
+ },
+ "background": "近白暖灰平涂，极淡的擦拭残影（两三块 3% 灰斑），无网格",
+ "motifs": "黑色马克笔手绘线（markerLine，轻微抖动、圆头）、手绘方框（markerBox）、手绘箭头、红笔圈重点和下划线、火柴人/简笔图标",
+ "do": [
+  "90% 的笔画是黑色",
+  "红色只给每段最关键的一处",
+  "蓝色用于第二个概念或数据"
+ ],
+ "dont": [
+  "不要彩色填充和面板阴影",
+  "不要渐变与发光",
+  "不要一屏超过 6 个元素"
+ ],
+ "prompt": "Hand-drawn whiteboard look. Off-white board with two or three faint eraser ghosts, no grid. Everything is drawn with a black marker: round-cap lines with a slight wobble (markerLine), hand-drawn boxes (markerBox) instead of panels, hand-drawn arrows, simple stick figures and icons. 90% of strokes are black; red (accent) is used once per scene for the single key point (a circle, an underline, a word); blue (accent2) for the second concept or numbers. Text is bold sans-serif set like neat handwriting, large. Motion: drawing as you talk, one new element per beat, each stroke drawn on over 12-20 frames with easeOutCubic. At most six elements per scene; lots of white space.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px,\n  // drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}\n  function wobblyLine(ctx, pts, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    if (!pts || pts.length < 2 || t <= 0) return; const r = rng(o.seed || 7), wb = o.wobble == null ? 2 : o.wobble;\n    const seg = []; let total = 0;\n    for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }\n    const stepLen = 6, out = [];\n    for (let i = 1; i < pts.length; i++) { const k = Math.max(1, Math.ceil(seg[i - 1] / stepLen));\n      for (let j = 0; j < k; j++) { const u = j / k; out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u]); } }\n    out.push(pts[pts.length - 1]); const m = Math.max(2, Math.round(out.length * t));\n    ctx.save(); ctx.strokeStyle = o.color || T.ink; ctx.lineWidth = o.width || 3; ctx.lineCap = o.cap || 'round'; ctx.lineJoin = 'round';\n    ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha); ctx.beginPath();\n    let ph = r() * 6.28;\n    for (let i = 0; i < m; i++) { ph += 0.35 + r() * 0.2; const dx = Math.sin(ph) * wb, dy = Math.cos(ph * 1.3) * wb;\n      if (i === 0) ctx.moveTo(out[i][0] + dx, out[i][1] + dy); else ctx.lineTo(out[i][0] + dx, out[i][1] + dy); }\n    ctx.stroke(); ctx.restore(); }\n  // hand-drawn rectangle (4 wobbly sides, slight overshoot), drawn up to t; o {t, color, width, seed}\n  function markerBox(ctx, x, y, w, h, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    const ov = Math.min(w, h) * 0.04, s = o.seed || 21;\n    const sides = [[[x - ov, y], [x + w + ov, y]], [[x + w, y - ov], [x + w, y + h + ov]], [[x + w + ov, y + h], [x - ov, y + h]], [[x, y + h + ov], [x, y - ov]]];\n    sides.forEach((p, i) => { const u = Math.max(0, Math.min(1, t * 4 - i)); if (u > 0) wobblyLine(ctx, p, {t: u, color: o.color, width: o.width || 3, wobble: o.wobble == null ? 1.2 : o.wobble, seed: s + i}); }); }\n  // marker line alias with whiteboard defaults (black, 3 px, small wobble)\n  function markerLine(ctx, pts, o) { o = o || {}; wobblyLine(ctx, pts, {t: o.t, color: o.color || T.ink, width: o.width || 3, wobble: o.wobble == null ? 1.2 : o.wobble, seed: o.seed}); }",
+ "kit_extras_demo": "k.markerBox(ctx, W*0.1, H*0.45, W*0.25, H*0.2, {width: H*0.004}); k.markerLine(ctx, [[W*0.36,H*0.55],[W*0.55,H*0.55]], {width: H*0.004}); k.markerBox(ctx, W*0.56, H*0.45, W*0.25, H*0.2, {width: H*0.004, color: T.accent2}); k.markerLine(ctx, [[W*0.58,H*0.7],[W*0.79,H*0.71]], {color: T.accent, width: H*0.005});"
+}

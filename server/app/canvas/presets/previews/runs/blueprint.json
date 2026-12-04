@@ -1,0 +1,6 @@
+{
+ "id": "blueprint",
+ "kind": "static",
+ "cost_usd": 0,
+ "note": "demo frame of kit_extras; the live design run was skipped to stay inside the Bedrock budget"
+}

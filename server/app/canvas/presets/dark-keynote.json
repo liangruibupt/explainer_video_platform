@@ -1,0 +1,69 @@
+{
+ "id": "dark-keynote",
+ "name": "暗场科技发布会",
+ "summary": "近黑底 + 细网格，大字号无衬线，一青一橙两个强调色，适合 AI、云、芯片等技术原理讲解",
+ "best_for": [
+  "ai",
+  "tech",
+  "hardware",
+  "product",
+  "data"
+ ],
+ "layout_hints": [
+  "title",
+  "diagram",
+  "steps",
+  "compare",
+  "chart",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/noah_z_zhang/status/2104408692816765393",
+  "author": "@noah_z_zhang",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "纯黑底 + 细网格纹理 + 利落的科技排版节奏（原作为 UI 动效片），配色与组件为我们自定"
+ },
+ "theme": {
+  "bg": "#0a0c11",
+  "ink": "#f2f4f8",
+  "dim": "#8a93a6",
+  "accent": "#4cc9f0",
+  "accent2": "#ff9f43",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.062,
+  "subtitle": 0.044,
+  "label": 0.033,
+  "small": 0.027
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 10,
+  "enter": "fade+rise 20px",
+  "exit": "fade",
+  "rule": "每段从空白网格背景开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeOutCubic",
+  "reveal_by": 0.55,
+  "beat_lead_frames": 4,
+  "rhythm": "元素按 4-6 帧错峰入场，关键数字落定后静止 ≥1 秒"
+ },
+ "background": "近黑 #0a0c11 平涂，叠 48px 细网格（dim 色 10% 透明度，每第 5 条加倍），四角轻暗角；网格静止不动",
+ "motifs": "圆角 8px 的深灰面板（#151922 填充、1px #262c38 描边），青色细线连接箭头，数据用等宽数字，关键元素外加 1px 青色描边而非发光",
+ "do": [
+  "一屏只讲一个结构，左对齐网格排版",
+  "accent 青色 = 主角/当前步骤，accent2 橙色 = 代价/瓶颈/对比面",
+  "图表用细线 + 实心小方块，数字大而少"
+ ],
+ "dont": [
+  "不用渐变彩虹和紫色霓虹",
+  "不用发光光晕、镜头光斑",
+  "不要满屏小字"
+ ],
+ "prompt": "Dark keynote look for technical explainers. Near-black flat background with a fine static 48 px grid (bgGrid) and a soft vignette; nothing moves in the background. Big clean sans-serif headings at the top-left safe margin, short labels, generous empty space, one idea per scene on a left-aligned grid. Panels are dark grey rounded rectangles with a 1 px border; arrows are thin cyan lines. Cyan (accent) marks the subject or the active step, orange (accent2) marks the cost, the bottleneck or the contrasting side; everything else is ink or dim. Motion: elements fade and rise 20 px with easeOutCubic, staggered by 4-6 frames, key numbers count up and then hold still for at least a second. No glow halos, no gradients, no rainbow colours.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // background grid: thin lines every step px, every major-th line stronger\n  function bgGrid(ctx, W, H, step, o) { o = o || {}; const major = o.major || 5;\n    ctx.save(); ctx.strokeStyle = o.color || T.dim; ctx.lineWidth = o.width || 1;\n    const a = o.alpha == null ? 0.12 : o.alpha;\n    for (let i = 0, x = (o.ox || 0); x <= W; i++, x += step) {\n      ctx.globalAlpha = (i % major === 0 ? a * 2 : a); ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }\n    for (let i = 0, y = (o.oy || 0); y <= H; i++, y += step) {\n      ctx.globalAlpha = (i % major === 0 ? a * 2 : a); ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }\n    ctx.restore(); }\n  // radial vignette darkening the corners by strength (0..1)\n  function vignette(ctx, W, H, strength, color) { ctx.save();\n    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);\n    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, color || 'rgba(0,0,0,' + (strength == null ? 0.45 : strength) + ')');\n    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore(); }",
+ "kit_extras_demo": "k.bgGrid(ctx, W, H, Math.round(H * 0.045), {alpha: 0.08}); k.vignette(ctx, W, H, 0.5);"
+}

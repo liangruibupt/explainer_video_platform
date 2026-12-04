@@ -1,0 +1,67 @@
+{
+ "id": "chalkboard",
+ "name": "黑板粉笔",
+ "summary": "墨绿黑板底、粉笔质感线条与手写感标注、黄蓝两色粉笔，适合课堂式原理讲解、数学与科学",
+ "best_for": [
+  "education",
+  "math",
+  "science",
+  "process"
+ ],
+ "layout_hints": [
+  "title",
+  "diagram",
+  "steps",
+  "compare",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/superalesha/status/2103052154931970412",
+  "author": "@superalesha",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "其多画风短片中的“黑纸粉笔”一段（chalk on black paper）的质感思路；黑板色、粉笔笔触与讲解版式为我们自定"
+ },
+ "theme": {
+  "bg": "#1e2a24",
+  "ink": "#eeeee4",
+  "dim": "#9aa79e",
+  "accent": "#ffd166",
+  "accent2": "#80c8f5",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.064,
+  "subtitle": 0.045,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 12,
+  "enter": "粉笔描出 + 淡入",
+  "exit": "擦除式淡出",
+  "rule": "每段从擦干净的黑板开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeOutCubic",
+  "reveal_by": 0.6,
+  "beat_lead_frames": 5,
+  "rhythm": "像老师边讲边写：先写标题，再一笔笔画图，最后圈出重点"
+ },
+ "background": "墨绿黑板平涂 + 粉笔灰斑（chalkDust：大块低透明度擦痕 + 细颗粒），四边略暗",
+ "motifs": "粉笔线（chalkLine：2-3 道轻微错位的半透明笔画叠成）、粉笔圈重点、手写感箭头、黄色粉笔下划线",
+ "do": [
+  "黄色粉笔 = 重点/结论，蓝色粉笔 = 第二概念或对比",
+  "图示简单，像能在黑板上画出来",
+  "公式与关键词写大"
+ ],
+ "dont": [
+  "不要实心色块和面板阴影",
+  "不要整齐的电脑图表风",
+  "不要超过三种粉笔颜色"
+ ],
+ "prompt": "Classroom chalkboard look. Dark green slate background with faint eraser smudges and chalk dust (chalkDust), slightly darker edges. Everything is written or drawn in chalk: lines are 2-3 slightly offset translucent strokes (chalkLine) so they look dry and grainy; shapes are simple enough to draw by hand; panels are chalk outlines, never filled boxes. White chalk for most text and drawings, yellow chalk (accent) for the key result, circles and underlines, blue chalk (accent2) for the second idea. Headings are large; formulas and key words are big. Motion follows a teacher: the heading writes on first, then the diagram draws stroke by stroke on the beats, finally the key point is circled or underlined in yellow.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // chalk dust: big faint smudges + fine specks, static for a seed\n  function chalkDust(ctx, W, H, seed, o) { o = o || {}; const r = rng(seed || 9); ctx.save();\n    for (let i = 0; i < 9; i++) { const x = r() * W, y = r() * H, rad = (0.1 + r() * 0.25) * W;\n      const g = ctx.createRadialGradient(x, y, 0, x, y, rad); g.addColorStop(0, 'rgba(230,235,225,0.045)'); g.addColorStop(1, 'rgba(230,235,225,0)');\n      ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2); }\n    ctx.fillStyle = o.color || '#e8ece2';\n    for (let i = 0; i < W * H / 700; i++) { ctx.globalAlpha = 0.03 + r() * 0.07; ctx.fillRect(r() * W, r() * H, 1 + (r() < 0.1 ? 1 : 0), 1); }\n    ctx.restore(); }\n  // chalk stroke from (x1,y1) to (x2,y2): offset translucent passes + dry gaps; o {t, color, width, seed}\n  function chalkLine(ctx, x1, y1, x2, y2, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    if (t <= 0) return; const r = rng(o.seed || 5), w = o.width || 4; const xe = x1 + (x2 - x1) * t, ye = y1 + (y2 - y1) * t;\n    const len = Math.hypot(xe - x1, ye - y1); ctx.save(); ctx.strokeStyle = o.color || T.ink; ctx.lineCap = 'round';\n    for (let p = 0; p < 3; p++) { ctx.globalAlpha = 0.45 + r() * 0.25; ctx.lineWidth = w * (0.6 + r() * 0.5);\n      ctx.setLineDash([4 + r() * 18, 1 + r() * 2.5, 2 + r() * 9, 1 + r() * 2]); ctx.beginPath();\n      ctx.moveTo(x1 + (r() - 0.5) * w * 0.6, y1 + (r() - 0.5) * w * 0.6); ctx.lineTo(xe + (r() - 0.5) * w * 0.6, ye + (r() - 0.5) * w * 0.6); ctx.stroke(); }\n    ctx.restore(); }\n  // chalk circle / ellipse around a point, drawn up to t; o {t, color, width, seed}\n  function chalkCircle(ctx, cx, cy, rx, ry, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    if (t <= 0) return; const r = rng(o.seed || 13), w = o.width || 4, steps = 48;\n    ctx.save(); ctx.strokeStyle = o.color || T.accent; ctx.lineCap = 'round';\n    for (let p = 0; p < 2; p++) { ctx.globalAlpha = 0.55 + r() * 0.25; ctx.lineWidth = w * (0.7 + r() * 0.4); ctx.beginPath();\n      const a0 = -0.6 + r() * 0.3, end = Math.ceil(steps * t * 1.08);\n      for (let i = 0; i <= end; i++) { const a = a0 + (i / steps) * Math.PI * 2, j = 1 + (r() - 0.5) * 0.04;\n        const x = cx + Math.cos(a) * rx * j, y = cy + Math.sin(a) * ry * j; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }\n      ctx.stroke(); }\n    ctx.restore(); }",
+ "kit_extras_demo": "k.chalkDust(ctx, W, H, 9); k.chalkLine(ctx, W*0.12, H*0.7, W*0.6, H*0.45, {width: H*0.006}); k.chalkLine(ctx, W*0.12, H*0.7, W*0.6, H*0.7, {width: H*0.006, color: T.accent2}); k.chalkCircle(ctx, W*0.75, H*0.6, W*0.08, H*0.08, {width: H*0.005});"
+}

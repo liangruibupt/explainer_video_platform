@@ -1,0 +1,67 @@
+{
+ "id": "pixel-16bit",
+ "name": "16 位像素",
+ "summary": "复古游戏机配色、像素字体、硬边像素块与逐帧步进动画，适合科技发展史、游戏化讲解与轻松题材",
+ "best_for": [
+  "games",
+  "timeline",
+  "tech",
+  "kids"
+ ],
+ "layout_hints": [
+  "title",
+  "steps",
+  "compare",
+  "diagram",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/NFT_Chen/status/2107653056771068069",
+  "author": "@NFT_Chen",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "其提示词集中“16 位像素典故、每段硬切”一条；@xodud_rkd 的像素版人类进步史 (https://x.com/xodud_rkd/status/2106732228181160324) 与 @PluginPlay__ 的像素 LLM 史 (https://x.com/PluginPlay__/status/2103910844677472343) 作同类参照；调色板为我们自选"
+ },
+ "theme": {
+  "bg": "#1a1c2c",
+  "ink": "#f4f4f4",
+  "dim": "#94b0c2",
+  "accent": "#ffcd75",
+  "accent2": "#38b764",
+  "font": "\"Unifont\",\"Noto Sans Mono CJK SC\",\"Noto Sans CJK SC\",monospace"
+ },
+ "type": {
+  "title": 0.066,
+  "subtitle": 0.048,
+  "label": 0.036,
+  "small": 0.03
+ },
+ "transition": {
+  "in_frames": 6,
+  "out_frames": 6,
+  "enter": "像素溶解出现 (dither)",
+  "exit": "硬切前 6 帧像素溶解",
+  "rule": "每段从空白背景开始，结尾 out_frames 内以像素溶解淡出全部元素"
+ },
+ "motion": {
+  "ease": "steps",
+  "reveal_by": 0.5,
+  "beat_lead_frames": 2,
+  "rhythm": "动画按 4 帧一步跳变（12fps 观感），元素逐格移动；文字逐字打出"
+ },
+ "background": "深靛蓝平涂 + 底部一条像素地面/草地带；可加稀疏像素星点；一切坐标对齐到像素格（cell = H/90）",
+ "motifs": "硬边像素块（pxRect 对齐格子）、像素小精灵图（pxSprite：字符串行定义）、对话框式面板（双线像素边框）、像素进度条",
+ "do": [
+  "所有坐标和尺寸对齐到像素格",
+  "金黄 = 主角/得分，绿色 = 成功/下一步",
+  "文字少，像游戏对话框"
+ ],
+ "dont": [
+  "不要抗锯齿圆角、渐变和柔和阴影",
+  "不要平滑缓动（用步进）",
+  "不要细线"
+ ],
+ "prompt": "16-bit pixel-art look. Deep indigo background with a pixel ground strip and a few pixel stars; every position and size snaps to a pixel cell of about H/90 (pxRect). Objects are small sprites defined as rows of characters (pxSprite) in a 16-colour retro palette (ink, dim, gold accent, green accent2 plus #b13e53, #ef7d57, #41a6f6, #5d275d). Panels look like game dialogue boxes: dark fill with a double pixel border. Text uses the pixel font, short, typed on letter by letter. Gold (accent) is the hero or score, green (accent2) success or the next step. Motion is stepped, not smooth: positions update every 4 frames (ease 'steps'), things move cell by cell; scenes end with a short pixel dissolve. No anti-aliased curves, gradients or thin lines.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // pixel cell size for this canvas (H/90, at least 2 px)\n  function pxCell(ctx) { return Math.max(2, Math.round(ctx.canvas.height / 90)); }\n  // rect snapped to the pixel grid; o {color, alpha}\n  function pxRect(ctx, x, y, w, h, o) { o = o || {}; const c = pxCell(ctx), sn = (v) => Math.round(v / c) * c;\n    ctx.save(); ctx.fillStyle = o.color || T.ink; ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha);\n    ctx.fillRect(sn(x), sn(y), Math.max(c, sn(w)), Math.max(c, sn(h))); ctx.restore(); }\n  // sprite from rows of chars; pal maps char -> colour ('.' = empty); scale = pixels per sprite cell\n  function pxSprite(ctx, rows, x, y, scale, pal, o) { o = o || {}; const c = pxCell(ctx), s = Math.max(1, Math.round((scale || c) / c)) * c;\n    const x0 = Math.round(x / c) * c, y0 = Math.round(y / c) * c; ctx.save(); ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha);\n    rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const col = pal[row[i]]; if (!col) continue; ctx.fillStyle = col; ctx.fillRect(x0 + i * s, y0 + j * s, s, s); } });\n    ctx.restore(); }\n  // game dialogue box: dark fill + double pixel border; o {fill, border}\n  function pxBox(ctx, x, y, w, h, o) { o = o || {}; const c = pxCell(ctx); ctx.save();\n    pxRect(ctx, x, y, w, h, {color: o.fill || '#0f1020'}); ctx.strokeStyle = o.border || T.ink; ctx.lineWidth = c;\n    const sn = (v) => Math.round(v / c) * c; ctx.strokeRect(sn(x) + c / 2, sn(y) + c / 2, sn(w) - c, sn(h) - c);\n    ctx.globalAlpha *= 0.5; ctx.strokeRect(sn(x) + c * 2.5, sn(y) + c * 2.5, sn(w) - c * 5, sn(h) - c * 5); ctx.restore(); }\n  // stepped time: frame f quantised to `every` frames (default 4)\n  function pxStep(f, every) { const e = every || 4; return Math.floor(f / e) * e; }\n  // pixel dissolve: covers a fraction p (0..1) of the frame with bg-coloured cells (seeded order)\n  function pxDissolve(ctx, W, H, p, seed) { if (p <= 0) return; const c = pxCell(ctx) * 3, r = rng(seed || 17); ctx.save(); ctx.fillStyle = T.bg;\n    for (let y = 0; y < H; y += c) for (let x = 0; x < W; x += c) if (r() < p) ctx.fillRect(x, y, c, c); ctx.restore(); }",
+ "kit_extras_demo": "k.pxRect(ctx, 0, H*0.8, W, H*0.2, {color: '#257179'}); k.pxRect(ctx, 0, H*0.8, W, H*0.02, {color: T.accent2}); k.pxSprite(ctx, ['..yy..','.yyyy.','yyyyyy','.y..y.'], W*0.2, H*0.6, H*0.03, {y: T.accent}); k.pxBox(ctx, W*0.45, H*0.45, W*0.45, H*0.25, {}); k.pxDissolve(ctx, W, H, 0.1, 3);"
+}

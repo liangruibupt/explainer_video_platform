@@ -1,0 +1,67 @@
+{
+ "id": "math-dark",
+ "name": "深色数学动画",
+ "summary": "深灰黑底、蓝黄两色、坐标轴与函数曲线逐步画出、公式逐项出现，3Blue1Brown 式，适合数学、物理与算法原理",
+ "best_for": [
+  "math",
+  "science",
+  "education",
+  "data"
+ ],
+ "layout_hints": [
+  "title",
+  "diagram",
+  "chart",
+  "steps",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/NFT_Chen/status/2107653056771068069",
+  "author": "@NFT_Chen",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "其提示词集中“3Blue1Brown 式数学可视化：深色底、图形真实变换、公式逐项出现后定格”一条；@_eleanorina 的 3b1b 式讲解 (https://x.com/_eleanorina/status/2107841006909653042) 作同类参照；配色为我们自定"
+ },
+ "theme": {
+  "bg": "#111418",
+  "ink": "#ece9e1",
+  "dim": "#7d8590",
+  "accent": "#f7c548",
+  "accent2": "#58c4dd",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.06,
+  "subtitle": 0.044,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "transition": {
+  "in_frames": 14,
+  "out_frames": 12,
+  "enter": "线条描出 / 公式逐项淡入",
+  "exit": "fade",
+  "rule": "每段从空白深色背景开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeInOutCubic",
+  "reveal_by": 0.6,
+  "beat_lead_frames": 5,
+  "rhythm": "图形做真实的变换（移动、拼合、伸缩）而不是淡入淡出替换；公式一项一项出现，最后定格"
+ },
+ "background": "深灰黑平涂，无纹理；需要时画极淡的坐标网格（dim 6%）",
+ "motifs": "带刻度坐标轴（axes）、逐步画出的函数曲线（plotFn）、衬线斜体公式（formula）、蓝色几何体、黄色高亮当前项",
+ "do": [
+  "蓝色 = 对象/几何体，黄色 = 当前在讲的量或项",
+  "一次只变换一件东西，变换过程看得见",
+  "公式大而居中，关键项高亮"
+ ],
+ "dont": [
+  "不要装饰性图标和面板",
+  "不要纹理与发光",
+  "不要瞬间替换画面（要看得到变形过程）"
+ ],
+ "prompt": "Dark mathematical animation look in the spirit of 3Blue1Brown. Flat dark grey-black background, no texture; a very faint coordinate grid only when the scene has a plot. Objects are clean geometry: blue (accent2) shapes and curves with thin light outlines; yellow (accent) highlights the quantity or term being discussed. Axes have small ticks and labels (axes); curves draw on progressively (plotFn); formulas are large, set in a serif italic (formula) and appear term by term, the current term in yellow, then the result holds still. Show real transformations: shapes move, split, rearrange and stretch with easeInOutCubic over 20-40 frames rather than cutting or cross-fading. One change at a time. No icons, panels, glow or decoration.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // axes with ticks: origin (x0,y0) bottom-left, size w,h, n ticks; o {t, color, xLabel, yLabel}\n  function axes(ctx, x0, y0, w, h, n, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t)), H = ctx.canvas.height;\n    ctx.save(); ctx.strokeStyle = ctx.fillStyle = o.color || T.dim; ctx.lineWidth = Math.max(1, H * 0.002);\n    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + w * t, y0); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h * t); ctx.stroke();\n    const tk = H * 0.008; ctx.beginPath(); for (let i = 1; i <= (n || 5); i++) { const u = i / (n || 5); if (u > t) break;\n      ctx.moveTo(x0 + w * u, y0 - tk); ctx.lineTo(x0 + w * u, y0 + tk); ctx.moveTo(x0 - tk, y0 - h * u); ctx.lineTo(x0 + tk, y0 - h * u); } ctx.stroke();\n    if (t >= 1) { ctx.font = 'italic 400 ' + Math.round(H * 0.03) + 'px \"Noto Serif CJK SC\", serif'; ctx.textBaseline = 'middle';\n      if (o.xLabel) ctx.fillText(o.xLabel, x0 + w + H * 0.015, y0); if (o.yLabel) { ctx.textAlign = 'center'; ctx.fillText(o.yLabel, x0, y0 - h - H * 0.03); } }\n    ctx.restore(); }\n  // plot fn(u) for u in [0,1] -> v in [0,1] inside the axes box, drawn up to t; o {color, width, t}\n  function plotFn(ctx, fn, x0, y0, w, h, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t)); if (t <= 0) return;\n    ctx.save(); ctx.strokeStyle = o.color || T.accent2; ctx.lineWidth = o.width || Math.max(2, ctx.canvas.height * 0.004); ctx.lineJoin = 'round';\n    ctx.beginPath(); const N = 120; for (let i = 0; i <= Math.round(N * t); i++) { const u = i / N, v = fn(u);\n      const x = x0 + w * u, y = y0 - h * v; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); } ctx.stroke(); ctx.restore(); }\n  // formula: parts [{s, hi}] in serif italic, centred at cx, highlighted parts in accent; o {size, alpha, upto}\n  function formula(ctx, parts, cx, y, o) { o = o || {}; const H = ctx.canvas.height; ctx.save();\n    ctx.font = 'italic 400 ' + Math.round(o.size || H * 0.06) + 'px \"Noto Serif CJK SC\", serif'; ctx.textBaseline = 'middle';\n    const ws = parts.map((p) => ctx.measureText(p.s).width), tot = ws.reduce((a, b) => a + b, 0); let x = cx - tot / 2;\n    const upto = o.upto == null ? parts.length : o.upto;\n    parts.forEach((p, i) => { const a = Math.max(0, Math.min(1, upto - i)); if (a > 0) { ctx.globalAlpha = a * (o.alpha == null ? 1 : o.alpha);\n      ctx.fillStyle = p.hi ? T.accent : T.ink; ctx.fillText(p.s, x, y); } x += ws[i]; });\n    ctx.restore(); return tot; }",
+ "kit_extras_demo": "k.axes(ctx, W*0.1, H*0.78, W*0.4, H*0.42, 5, {xLabel: 'x', yLabel: 'y'}); k.plotFn(ctx, (u) => u * u, W*0.1, H*0.78, W*0.4, H*0.42, {}); k.formula(ctx, [{s: 'S = '}, {s: 'π', hi: true}, {s: 'r²'}], W*0.74, H*0.6, {});"
+}
