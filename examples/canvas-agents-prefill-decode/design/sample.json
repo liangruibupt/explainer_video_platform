@@ -1,0 +1,26 @@
+{
+ "scene": "engineering_fixes",
+ "reason": "该段同时包含色带切块、时间线交错、双 GPU 传递 KV 缓存和提示牌四个节拍，元素与图形最多，kit 能画好它就能画好其余各段。",
+ "rounds": 2,
+ "kept_round": 2,
+ "issues": [],
+ "summary": "The earlier beat_missed issue is fixed: at frame 175, P1–P4 and D1–D4 already sit interleaved on one timeline. All four beats show their cues in time, the dim placeholder GPUs light up in amber and cyan at the beat, the warning panel uses ink text with an amber outline above the caption zone, and the layout stays clean, readable and within the two-accent palette.",
+ "feedback": [
+  "时间轴上第四个橙色块没有 P4 标签，补上。播放头竖线不要穿过块上的文字（画在块的上方或下方）。时间轴只占左半宽、字号偏小：请把时间轴放大到安全区宽度的 85% 左右，块上文字至少用 label 档。第 0.4–0.7 段下半部分长时间空白：分离部署的图从一开始就淡淡地占位，到节拍再点亮。“吞吐不会自动提升”在节拍到来前不要出现，到节拍再弹出。"
+ ],
+ "history": [
+  {
+   "round": 1,
+   "errors": 1,
+   "warnings": 0,
+   "kit_rewritten": true
+  },
+  {
+   "round": 2,
+   "errors": 0,
+   "warnings": 0,
+   "kit_rewritten": false
+  }
+ ],
+ "preset": null
+}

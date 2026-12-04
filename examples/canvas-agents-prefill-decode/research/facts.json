@@ -1,0 +1,99 @@
+{
+ "searched": true,
+ "error": null,
+ "queries": [
+  "LLM inference prefill vs decode phase compute-bound memory-bound KV cache",
+  "disaggregated prefill decode serving DistServe Splitwise latest",
+  "TTFT TPOT LLM inference latency metrics vLLM chunked prefill",
+  "大模型推理 Prefill Decode 阶段 区别 KV Cache"
+ ],
+ "summary": "大模型推理分两个阶段。Prefill 一次性并行处理整段提示词，算出每个 token 的 KV 缓存，并生成第一个输出 token。Decode 则逐个生成后续 token，每一步都要重新读取模型权重和不断增长的 KV 缓存。前者主要受算力限制，后者主要受显存带宽限制。这一差异决定了 TTFT、TPOT 等延迟指标，也催生了分块预填充、预填充/解码分离部署等工程优化。",
+ "facts": [
+  {
+   "id": "f1",
+   "claim": "Prefill 阶段对输入提示词的所有 token 同时运行一次模型，计算每个输入 token 的 KV 缓存条目，并产出第一个输出 token。",
+   "source_url": "https://intuitionlabs.ai/articles/gpu-inference-performance-prefill-decode-batching",
+   "source_title": "GPU Inference Performance: Prefill, Decode & Batching Explained",
+   "published": "2026-09-04"
+  },
+  {
+   "id": "f2",
+   "claim": "Decode 阶段无法并行，只能一次生成一个 token，因为每个新 token 都依赖之前生成的 token。",
+   "source_url": "https://www.weka.io/learn/prefill-and-decode",
+   "source_title": "Prefill vs Decode: The Two Phases of LLM Inference",
+   "published": "2026-11-18"
+  },
+  {
+   "id": "f3",
+   "claim": "Prefill 是计算受限的，Decode 是显存带宽受限的，因为每一步都要从 HBM 重新读取模型权重和不断增长的 KV 缓存。",
+   "source_url": "https://intuitionlabs.ai/articles/gpu-inference-performance-prefill-decode-batching",
+   "source_title": "GPU Inference Performance: Prefill, Decode & Batching Explained",
+   "published": "2026-09-04"
+  },
+  {
+   "id": "f4",
+   "claim": "Prefill 计算的是 [N, N] 的完整注意力矩阵；Decode 每步只用一个新 token 的 query 去匹配所有 key，得到 [1, seq_len] 的注意力向量。",
+   "source_url": "https://huggingface.co/blog/atharv6f/prefill-decode-phases",
+   "source_title": "The Two Phases Defined — Prefill and Decode",
+   "published": "2026-01-25"
+  },
+  {
+   "id": "f5",
+   "claim": "如果没有 KV 缓存，每个解码步都要从头重算之前所有 token 的 K 和 V，总工作量是序列长度的 O(n²)；KV 缓存让每个 token 的 K、V 只算一次，降到 O(n)，且不改变计算结果。",
+   "source_url": "https://machinelearningmastery.com/from-prompt-to-prediction-understanding-prefill-decode-and-the-kv-cache-in-llms/",
+   "source_title": "From Prompt to Prediction: Understanding Prefill, Decode, and the KV Cache in LLMs",
+   "published": "2026-03-31"
+  },
+  {
+   "id": "f6",
+   "claim": "LLM 应用通常分阶段衡量延迟：Prefill 阶段看首 token 时间（TTFT），Decode 阶段看每个输出 token 的时间（TPOT）。",
+   "source_url": "https://arxiv.org/pdf/2401.09670v2.pdf",
+   "source_title": "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+   "published": "2024-03-19"
+  },
+  {
+   "id": "f7",
+   "claim": "MLPerf Inference 对 Llama 2 70B 规定了 99 分位的延迟门槛，例如 TTFT ≤ 2000 毫秒、TPOT ≤ 200 毫秒。",
+   "source_url": "https://arxiv.org/pdf/2606.17104v1",
+   "source_title": "Prefill/Decode-Aware Evaluation of LLM Inference on Emerging AI Accelerators",
+   "published": null
+  },
+  {
+   "id": "f8",
+   "claim": "有文章估计，Prefill 阶段的模型算力利用率可能在峰值的 50% 左右，而 Decode 阶段可能降到约 5%。",
+   "source_url": "https://www.mindstudio.ai/blog/how-llm-inference-works-prefill-decode",
+   "source_title": "How LLM Inference Works: Prefill, Decode, and the KV Cache",
+   "published": "2026-10-24"
+  },
+  {
+   "id": "f9",
+   "claim": "DistServe 把 Prefill 和 Decode 分配到不同 GPU 上，在多种模型和场景下，最多可多服务 7.4 倍的请求，或满足严格 12.6 倍的 SLO，同时让超过 90% 的请求满足延迟约束。",
+   "source_url": "https://arxiv.org/abs/2401.09670",
+   "source_title": "Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+   "published": "2024-06-05"
+  },
+  {
+   "id": "f10",
+   "claim": "Sarathi-Serve 的分块预填充调度器把长 Prefill 切成小块，避免解码批次被整段提示词处理卡住，这是完全分离之外另一种减少阶段干扰的方法。",
+   "source_url": "https://arxiv.org/html/2609.23130v1",
+   "source_title": "Splitwise : 3.3 Prefill and decode stop looking like one job",
+   "published": "2026-09-22"
+  },
+  {
+   "id": "f11",
+   "claim": "vLLM 文档明确指出，分离式预填充本身并不会天然提升吞吐量。",
+   "source_url": "https://arxiv.org/html/2609.23130v1",
+   "source_title": "Splitwise : 3.3 Prefill and decode stop looking like one job",
+   "published": "2026-09-22"
+  },
+  {
+   "id": "f12",
+   "claim": "vLLM 的 V1 调度器在可行时默认启用分块预填充，不再把 Prefill 和 Decode 分开处理。",
+   "source_url": "https://www.spheron.network/blog/chunked-prefill-explained-how-it-smooths-ttft-under-load-202/",
+   "source_title": "Chunked Prefill vLLM Explained: How It Smooths TTFT Under Load (2026)",
+   "published": "2026-10-24"
+  }
+ ],
+ "audience": "面向有一定机器学习基础的开发者、AI 工程师和技术爱好者，需要知道 Transformer 和注意力机制的基本概念。内容讲到计算受限与带宽受限、KV 缓存和主流优化思路这一层即可，不深入推导公式。",
+ "angle": "以“为什么 AI 回答时先停顿一下，然后一个字一个字往外蹦”这个直观体验切入。先把 Prefill 比作一口气读完整篇题目，把 Decode 比作逐字写答案。再用 KV 缓存和“算力瓶颈 vs 显存带宽瓶颈”解释两个阶段性能差异的根源，并对应到 TTFT 和 TPOT。最后介绍分块预填充、预填充/解码分离等工程方案，同时说明分离部署并非万能。"
+}

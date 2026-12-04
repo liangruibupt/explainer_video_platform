@@ -191,6 +191,7 @@ Canvas sub-agent 流程的接口：`POST /api/jobs/{id}/sample-review`（`{"acti
 |---|---|---|
 | [LLM 推理的 Prefill 与 Decode](../examples/llm-prefill-decode/) | 竖屏 | 100.5 秒 |
 | [苏轼一生停留的 8 个地方](../examples/sushi-8-places/) | 横屏，北宋地图背景 | 135.6 秒 |
+| [LLM 推理的 Prefill 和 Decode（Canvas sub-agent 流程）](../examples/canvas-agents-prefill-decode/) | 横屏，样张经人工确认 | 58.6 秒 |
 
 ## 运行
 

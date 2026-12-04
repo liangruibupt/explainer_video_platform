@@ -1,0 +1,211 @@
+[
+ {
+  "id": "title_card",
+  "title": "Prefill 与 Decode",
+  "narration": "AI 回答时为什么先停一下，再逐字往外蹦？",
+  "visual": "标题卡：中央大字“LLM 推理的 Prefill 和 Decode”，下方一个聊天气泡。气泡先显示闪烁的光标停顿，随后文字一个字一个字跳出。",
+  "sfx": [
+   {
+    "at": 12,
+    "kind": "whoosh"
+   },
+   {
+    "at": 40,
+    "kind": "pop"
+   }
+  ],
+  "layout_hint": "title",
+  "beats": [
+   {
+    "word": "先停一下",
+    "cue": "聊天气泡里光标闪烁，进度条静止"
+   },
+   {
+    "word": "逐字往外蹦",
+    "cue": "气泡中文字逐个弹出"
+   }
+  ],
+  "facts": []
+ },
+ {
+  "id": "prefill_phase",
+  "title": "Prefill：一口气读完题目",
+  "narration": "Prefill 阶段，模型一口气并行读完整段提示词。它算出每个词的 KV 缓存，并给出第一个字。",
+  "visual": "左侧一排提示词 token 方块，同时亮起，平行箭头一起进入中间的 Transformer 方块。每个 token 下方落下一个标着 K 和 V 的小格子，堆进右侧“KV 缓存”仓库。最后输出端弹出第一个输出 token。",
+  "sfx": [
+   {
+    "at": 15,
+    "kind": "whoosh"
+   },
+   {
+    "at": 50,
+    "kind": "pop"
+   }
+  ],
+  "layout_hint": "diagram",
+  "beats": [
+   {
+    "word": "并行读完",
+    "cue": "所有提示词方块同时亮起，平行箭头射入模型"
+   },
+   {
+    "word": "KV 缓存",
+    "cue": "每个 token 下落出 K、V 小格，堆入右侧缓存仓库"
+   },
+   {
+    "word": "第一个字",
+    "cue": "输出端弹出第一个高亮 token"
+   }
+  ],
+  "facts": [
+   "f1"
+  ]
+ },
+ {
+  "id": "decode_phase",
+  "title": "Decode：逐字写答案",
+  "narration": "Decode 阶段只能一个字一个字地写，因为每个新字都依赖前面的字。每写一步，都要重新读取模型权重和 KV 缓存。",
+  "visual": "输出 token 一个接一个生成，每个新 token 用弯箭头连回前面所有 token。每生成一次，从底部“显存”方块升起两条数据流，一条标“模型权重”，一条标“KV 缓存”，送进模型。KV 缓存仓库随步数逐渐变高。",
+  "sfx": [
+   {
+    "at": 20,
+    "kind": "pop"
+   },
+   {
+    "at": 45,
+    "kind": "rise"
+   }
+  ],
+  "layout_hint": "steps",
+  "beats": [
+   {
+    "word": "一个字一个字",
+    "cue": "输出 token 依次单个出现"
+   },
+   {
+    "word": "依赖前面的字",
+    "cue": "新 token 画出弯箭头连回之前的 token"
+   },
+   {
+    "word": "模型权重",
+    "cue": "显存方块升起“模型权重”和“KV 缓存”两条数据流，缓存仓库变高"
+   }
+  ],
+  "facts": [
+   "f2",
+   "f3"
+  ]
+ },
+ {
+  "id": "bottleneck_metrics",
+  "title": "两种瓶颈，两个指标",
+  "narration": "所以 Prefill 卡在算力，决定首字等待时间 TTFT。Decode 卡在显存带宽，决定每字间隔 TPOT。",
+  "visual": "左右对比两栏。左栏 Prefill：满载的计算单元图标，标签“算力受限”，下方计时器标“TTFT 首 token 时间”。右栏 Decode：一根细窄的显存管道，标签“带宽受限”，下方节拍器标“TPOT 每 token 时间”。",
+  "sfx": [
+   {
+    "at": 15,
+    "kind": "thud"
+   },
+   {
+    "at": 45,
+    "kind": "thud"
+   }
+  ],
+  "layout_hint": "compare",
+  "beats": [
+   {
+    "word": "卡在算力",
+    "cue": "左栏计算单元图标满载变红，标签“算力受限”出现"
+   },
+   {
+    "word": "TTFT",
+    "cue": "左栏下方计时器出现，标“TTFT 首 token 时间”"
+   },
+   {
+    "word": "显存带宽",
+    "cue": "右栏细窄显存管道出现，标签“带宽受限”"
+   },
+   {
+    "word": "TPOT",
+    "cue": "右栏下方节拍器出现，标“TPOT 每 token 时间”"
+   }
+  ],
+  "facts": [
+   "f3",
+   "f6"
+  ]
+ },
+ {
+  "id": "engineering_fixes",
+  "title": "工程优化思路",
+  "narration": "优化有两种。分块预填充把长提示词切成小块，避免卡住解码。分离部署把两阶段放到不同 GPU，但不会天然提升吞吐。",
+  "visual": "上半部分：一条长 Prefill 色带被剪刀切成小段，与 Decode 小方块交错排进同一条时间线。下半部分：两块 GPU 图标，左边标 Prefill，右边标 Decode，中间箭头传递 KV 缓存。右下角出现提示牌“吞吐不会自动提升”。",
+  "sfx": [
+   {
+    "at": 20,
+    "kind": "hiss"
+   },
+   {
+    "at": 50,
+    "kind": "pop"
+   }
+  ],
+  "layout_hint": "steps",
+  "beats": [
+   {
+    "word": "分块预填充",
+    "cue": "长 Prefill 色带被切成小段"
+   },
+   {
+    "word": "避免卡住解码",
+    "cue": "小段与 Decode 方块在时间线上交错排列"
+   },
+   {
+    "word": "不同 GPU",
+    "cue": "两块 GPU 分别标 Prefill 和 Decode，箭头传递 KV 缓存"
+   },
+   {
+    "word": "不会天然提升吞吐",
+    "cue": "右下角弹出提示牌“吞吐不会自动提升”"
+   }
+  ],
+  "facts": [
+   "f9",
+   "f10",
+   "f11"
+  ]
+ },
+ {
+  "id": "recap",
+  "title": "回顾",
+  "narration": "总结一下，先并行读题，再逐字作答，瓶颈不同，优化也不同。",
+  "visual": "两张卡片并排：Prefill 卡写“并行读题 · 算力 · TTFT”，Decode 卡写“逐字作答 · 带宽 · TPOT”，底部一行“分块预填充 / 分离部署”。",
+  "sfx": [
+   {
+    "at": 30,
+    "kind": "rise"
+   }
+  ],
+  "layout_hint": "end",
+  "beats": [
+   {
+    "word": "并行读题",
+    "cue": "Prefill 卡片滑入"
+   },
+   {
+    "word": "逐字作答",
+    "cue": "Decode 卡片滑入"
+   },
+   {
+    "word": "优化也不同",
+    "cue": "底部优化方案一行淡入"
+   }
+  ],
+  "facts": [
+   "f1",
+   "f2",
+   "f3",
+   "f6"
+  ]
+ }
+]

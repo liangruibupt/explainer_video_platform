@@ -1,0 +1,88 @@
+{
+  "passed": true,
+  "failed": [],
+  "soft_failed": [
+    "static_frames"
+  ],
+  "skipped": [],
+  "checks": [
+    {
+      "name": "av_duration",
+      "level": "hard",
+      "ok": true,
+      "value": 0.04,
+      "threshold": 0.1,
+      "detail": "画面 58.60s，音频（narration_bgm.wav）58.56s"
+    },
+    {
+      "name": "total_frames",
+      "level": "hard",
+      "ok": true,
+      "value": 1758,
+      "threshold": 1758,
+      "detail": "silent.mp4 1758 帧，durations.json 合计 1758 帧"
+    },
+    {
+      "name": "no_fallback",
+      "level": "hard",
+      "ok": true,
+      "value": 0,
+      "threshold": 0,
+      "detail": "全部分镜都用了自己的代码"
+    },
+    {
+      "name": "narration_level",
+      "level": "soft",
+      "ok": true,
+      "value": -22.6,
+      "threshold": [
+        -30.0,
+        -14.0
+      ],
+      "detail": "有声 RMS -22.6 dBFS（按 narration.wav 有声窗口，842 个 50ms 窗口）"
+    },
+    {
+      "name": "music_bed",
+      "level": "soft",
+      "ok": true,
+      "value": -24.3,
+      "threshold": [
+        -45.0,
+        -20.0
+      ],
+      "detail": "句间纯音乐 RMS -24.3 dBFS（293 个 50ms 窗口）；开头 450ms -29.1 dBFS"
+    },
+    {
+      "name": "static_frames",
+      "level": "soft",
+      "ok": false,
+      "value": 4.0,
+      "threshold": 3.0,
+      "detail": "最长静止 4.0s，在分镜 title_card（第 0.8s 起）"
+    },
+    {
+      "name": "beat_motion",
+      "level": "soft",
+      "ok": true,
+      "value": 0.842,
+      "threshold": 0.7,
+      "detail": "16/19 个关键词处画面有变化；无变化：title_card「先停一下」0.30，title_card「逐字往外蹦」0.92，engineering_fixes「分块预填充」0.81"
+    },
+    {
+      "name": "captions",
+      "level": "soft",
+      "ok": true,
+      "value": 1.0,
+      "threshold": 0.95,
+      "detail": "字幕 228 字 / 旁白 228 字"
+    },
+    {
+      "name": "review_errors_left",
+      "level": "info",
+      "ok": true,
+      "value": 0,
+      "threshold": 0,
+      "detail": "检查发现 0 个 error，剩 0 个；无"
+    }
+  ]
+}

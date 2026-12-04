@@ -1,0 +1,701 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#141210;overflow:hidden}
+canvas{display:block}</style></head><body><canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const DUR = [159, 301, 349, 321, 400, 228]; const FPS = 30; const W = 1920, H = 1080;
+const T = {"bg": "#0f1420", "ink": "#eef2f7", "dim": "#8a94a6", "accent": "#ffb020", "accent2": "#38bdf8", "font": "\"PingFang SC\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Microsoft YaHei\", \"Helvetica Neue\", Arial, sans-serif"};
+T.style = {"theme": {"bg": "#0f1420", "ink": "#eef2f7", "dim": "#8a94a6", "accent": "#ffb020", "accent2": "#38bdf8", "font": "\"PingFang SC\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Microsoft YaHei\", \"Helvetica Neue\", Arial, sans-serif"}, "type": {"title": 0.062, "subtitle": 0.044, "label": 0.034, "small": 0.03}, "safe": {"caption_bottom": 0.16, "margin_x": 0.06, "margin_top": 0.07}, "transition": {"in_frames": 12, "out_frames": 10, "enter": "fade+rise 24px", "exit": "fade", "rule": "每段从空白背景开始，结尾 out_frames 内淡出全部元素", "rise_px": 24}, "motion": {"reveal_by": 0.6, "ease": "easeOutCubic", "beat_lead_frames": 4}, "motifs": [{"name": "token", "helper": "tokenChip", "desc": "圆角方块 token：提示词 token 用 accent（Prefill），输出 token 用 accent2（Decode）；hot=true 表示正在被处理/刚生成，实心发光。中心定位，文字过宽时自动加宽。"}, {"name": "kv_pair", "helper": "kvPair", "desc": "一对 K|V 小格，表示一个 token 的 KV 缓存条目；从 token 下方落下或在 GPU 间传递时使用，中心定位。"}, {"name": "kv_cache", "helper": "kvStack", "desc": "开口仓库，内部从底向上堆 K|V 行；count 可为小数，最上面一行带下落动画，count 增长即“缓存变高”。左上定位，标签在上方。"}, {"name": "model", "helper": "modelBlock", "desc": "Transformer 模型方块，带层状横线，glow 0..1 表示正在计算。左上定位。"}, {"name": "gpu", "helper": "gpuChip", "desc": "带引脚的 GPU 芯片，load 0..1 表示算力占用；color=T.dim 为未激活占位，节拍时换成 accent/accent2 点亮。也可作“显存”方块。左上定位。"}, {"name": "data_flow", "helper": "flowStream", "desc": "半透明管道 + 流动圆点，表示数据从显存流向模型（权重/KV 缓存）或 KV 在 GPU 间传递；phase 由 f 推进，width 小表示带宽窄。"}, {"name": "time_segment", "helper": "segment", "desc": "时间线上的一段工作块（Prefill 段 accent、Decode 段 accent2），块内文字固定 label 档且自动缩放不低于 H*0.03，放不下时写在块上方；t 控制从左向右生长。"}, {"name": "playhead", "helper": "playhead", "desc": "时间线播放头：一个朝下的三角标记，尖端放在块行的上沿之上，绝不穿过块上的文字。"}], "kit_api": [{"name": "title", "sig": "title(ctx, text, opts) -> {x, y, w, h}", "desc": "左上安全边距处的标题+accent 短横线；opts {f, sub, align, color, alpha}，有 f 时按 enter 淡入上升"}, {"name": "panel", "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}", "desc": "圆角面板文字，按 measureText 定宽，按 maxW 换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}"}, {"name": "label", "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}", "desc": "无面板短文字；opts {size, weight, color, align, baseline, alpha, maxW}（maxW 时缩字但不低于 H*0.03）"}, {"name": "arrow", "sig": "arrow(ctx, x1, y1, x2, y2, opts)", "desc": "直箭头，画到 opts.t；opts {t, color, width, head, dash, alpha}"}, {"name": "curveArrow", "sig": "curveArrow(ctx, x1, y1, x2, y2, opts)", "desc": "二次曲线弯箭头（依赖关系）；opts {t, bend(px, 负值向上拱), color, width, head, alpha}"}, {"name": "box", "sig": "box(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "圆角矩形；opts {fill, stroke, width, radius, alpha, glow}"}, {"name": "ease", "sig": "ease(t, kind) -> 0..1", "desc": "缓动，kind: linear|easeOutCubic|easeInOutCubic，夹紧 0..1"}, {"name": "reveal", "sig": "reveal(f, at, dur) -> 0..1", "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"}, {"name": "stagger", "sig": "stagger(f, at, i, step, dur) -> 0..1", "desc": "第 i 个元素延迟 i*step 帧的 reveal"}, {"name": "pop", "sig": "pop(t) -> scale", "desc": "弹出缩放（easeOutBack，可略超 1），只用于 scale"}, {"name": "lift", "sig": "lift(a) -> px", "desc": "入场上升偏移 (1-a)*rise_px"}, {"name": "beat", "sig": "beat(word) -> frame | null", "desc": "当前场景节拍词的帧"}, {"name": "beatAt", "sig": "beatAt(word, fallback) -> frame", "desc": "beat(word) - beat_lead_frames，无时间时用 fallback"}, {"name": "enter", "sig": "enter(f) -> 0..1", "desc": "场景入场 alpha（in_frames 内 0→1）"}, {"name": "exit", "sig": "exit(f, n) -> 0..1", "desc": "场景退场 alpha（最后 out_frames 内 1→0）"}, {"name": "rand", "sig": "rand(seed) -> () => [0, 1)", "desc": "种子伪随机数"}, {"name": "wrap", "sig": "wrap(ctx, text, maxW) -> [lines]", "desc": "按当前字体换行：中文逐字、拉丁逐词，\\n 换行，不丢字"}, {"name": "font", "sig": "font(kind, weight, ctx?) -> css font", "desc": "kind=title|subtitle|label|small 或像素数；传 ctx 时按其画布高度"}, {"name": "safe", "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}", "desc": "安全区：左右/顶部边距，y1 在字幕区之上"}, {"name": "rgba", "sig": "rgba(hex, a) -> css color", "desc": "#rrggbb 转带透明度颜色"}, {"name": "tokenChip", "sig": "tokenChip(ctx, x, y, size, opts) -> {x, y, w, h}", "desc": "token 方块，中心定位；opts {text, t, alpha, color, hot}"}, {"name": "kvPair", "sig": "kvPair(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "K|V 小格对，中心定位；opts {t, alpha, color}"}, {"name": "kvStack", "sig": "kvStack(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "KV 缓存仓库，左上定位；opts {count, cap, t, alpha, label, color}"}, {"name": "modelBlock", "sig": "modelBlock(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "Transformer 方块，左上定位；opts {label, t, alpha, glow, color}"}, {"name": "gpuChip", "sig": "gpuChip(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "GPU 芯片，左上定位；opts {label, t, alpha, color, load}"}, {"name": "flowStream", "sig": "flowStream(ctx, x1, y1, x2, y2, opts)", "desc": "数据流管道+流动点；opts {t, phase, color, width, dots, label, labelOff, alpha}"}, {"name": "segment", "sig": "segment(ctx, x, y, w, h, opts) -> {x, y, w, h}", "desc": "时间线工作块，左上定位；opts {text, t(从左生长), color, alpha, hot, radius}；文字 label 档，放不下写在块上方"}, {"name": "playhead", "sig": "playhead(ctx, x, y, size, opts)", "desc": "朝下三角播放头，尖端在 (x, y)，整体画在 y 之上；opts {color, alpha, t}"}], "notes": "颜色含义固定：accent 琥珀色 = Prefill / 提示词 token / 算力 / TTFT；accent2 青色 = Decode / 输出 token / 显存带宽 / KV 缓存 / TPOT；ink 为正文，dim 为辅助线、未激活元素和占位。不要引入其他强调色，警示（如“吞吐不会自动提升”）用 ink 文字配 accent 描边面板。布局：内容只放在 safe(ctx) 内，标题占顶部约 0.15H，图表区在标题下到 y1；时间线类图表横向占安全区宽度约 85%，块上文字一律用 segment（label 档），每个块都要有标签；播放头用 playhead 画在块行上方，竖线不得穿过文字。左右对比用两等分栏，栏距 ≥ 0.04W。占位原则：后半段才讲到的图（如下半部分）从场景开头就以 dim 颜色、约 0.35 透明度画出轮廓占位，到节拍再换成 accent/accent2 点亮，避免长时间空白；但节拍专属的提示/警示牌在节拍前不出现，到节拍才弹出（pop）。密度：每屏 1~2 个主图 + 不超过 4 个文字标签，文字都用 label/panel/segment，不手写 fillText。时序：节拍元素在 k.beatAt(word, 回退帧) 开始，用 k.reveal(f, at, 12~18) 入场；其余文字在 p=0.6 前完全出现；节拍之间保持流动点、播放头、发光脉动等持续运动。转场：draw 开头 ctx.globalAlpha = k.exit(f, n)，kit 所有函数都在当前 globalAlpha 上相乘；标题传 {f} 自动入场。尺寸：token 边长约 0.07~0.09H，时间线块高约 0.08H，箭头线宽约 0.005H。"};
+T.beats = {"title_card": [{"word": "先停一下", "cue": "聊天气泡里光标闪烁，进度条静止", "frame": 56}, {"word": "逐字往外蹦", "cue": "气泡中文字逐个弹出", "frame": 99}], "prefill_phase": [{"word": "并行读完", "cue": "所有提示词方块同时亮起，平行箭头射入模型", "frame": 83}, {"word": "KV 缓存", "cue": "每个 token 下落出 K、V 小格，堆入右侧缓存仓库", "frame": 198}, {"word": "第一个字", "cue": "输出端弹出第一个高亮 token", "frame": 250}], "decode_phase": [{"word": "一个字一个字", "cue": "输出 token 依次单个出现", "frame": 50}, {"word": "依赖前面的字", "cue": "新 token 画出弯箭头连回之前的 token", "frame": 132}, {"word": "模型权重", "cue": "显存方块升起“模型权重”和“KV 缓存”两条数据流，缓存仓库变高", "frame": 245}], "bottleneck_metrics": [{"word": "卡在算力", "cue": "左栏计算单元图标满载变红，标签“算力受限”出现", "frame": 46}, {"word": "TTFT", "cue": "左栏下方计时器出现，标“TTFT 首 token 时间”", "frame": 119}, {"word": "显存带宽", "cue": "右栏细窄显存管道出现，标签“带宽受限”", "frame": 197}, {"word": "TPOT", "cue": "右栏下方节拍器出现，标“TPOT 每 token 时间”", "frame": 264}], "engineering_fixes": [{"word": "分块预填充", "cue": "长 Prefill 色带被切成小段", "frame": 68}, {"word": "避免卡住解码", "cue": "小段与 Decode 方块在时间线上交错排列", "frame": 167}, {"word": "不同 GPU", "cue": "两块 GPU 分别标 Prefill 和 Decode，箭头传递 KV 缓存", "frame": 278}, {"word": "不会天然提升吞吐", "cue": "右下角弹出提示牌“吞吐不会自动提升”", "frame": 321}], "recap": [{"word": "并行读题", "cue": "Prefill 卡片滑入", "frame": 57}, {"word": "逐字作答", "cue": "Decode 卡片滑入", "frame": 100}, {"word": "优化也不同", "cue": "底部优化方案一行淡入", "frame": 171}]};
+const ctx = document.getElementById('c').getContext('2d');
+const BG = "";
+const IMGS = {};
+window.__errors = [];
+const loadImg = (src) => new Promise((ok) => { const im = new Image();
+  im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+T.img = {};
+const bgReady = Promise.all([
+  BG ? loadImg(BG).then((im) => { if (im) T.bg_img = im; }) : null,
+  ...Object.entries(IMGS).map(([k, src]) => loadImg(src).then((im) => { if (im) T.img[k] = im; })),
+]);
+// ---- design kit (design/kit.js): function makeKit(T) { ...; return {...} }
+function makeKit(T) {
+  const S = T.style, M = S.motion, TR = S.transition;
+  const cl = v => Math.max(0, Math.min(1, v));
+  const C = '\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u3000-\u303F';
+  const TOK = new RegExp('[' + C + ']|[^\\s' + C + ']+|\\s+', 'g');
+  const E = { linear: t => t, easeOutCubic: t => 1 - Math.pow(1 - t, 3), easeInOutCubic: t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 };
+  // px size of a type kind or px number
+  const px = (H, k) => typeof k === 'number' ? k : H * (S.type[k] || S.type.label);
+  // minimum label px
+  const mn = H => H * 0.03;
+  // css font string
+  const F = (p, w) => (w || '500') + ' ' + Math.round(p) + 'px ' + T.font;
+  // opts alpha
+  const al = o => (o && o.alpha != null ? cl(o.alpha) : 1);
+  // opts progress
+  const tt = o => (o.t == null ? 1 : cl(o.t));
+  // clamped easing
+  function ease(t, kind) { t = cl(t); return t <= 0 ? 0 : t >= 1 ? 1 : cl((E[kind || M.ease] || E.easeOutCubic)(t)); }
+  // eased progress from frame at over dur frames
+  function reveal(f, at, dur) { return ease((f - at) / Math.max(1, dur || 15)); }
+  // reveal delayed by i*step
+  function stagger(f, at, i, step, dur) { return reveal(f, at + i * step, dur); }
+  // easeOutBack scale
+  function pop(t) { t = cl(t); if (t >= 1) return 1; const u = t - 1; return 1 + 2.70158 * u * u * u + 1.70158 * u * u; }
+  // entrance rise px
+  function lift(a) { return (1 - cl(a)) * (TR.rise_px || 24); }
+  // beat frame of a word
+  function beat(word) {
+    const bs = T.sceneBeats || [];
+    for (const b of bs) if (b && b.word === word) return b.frame == null ? null : b.frame;
+    for (const b of bs) if (b && b.word && (b.word.indexOf(word) >= 0 || word.indexOf(b.word) >= 0)) return b.frame == null ? null : b.frame;
+    return null;
+  }
+  // beat minus lead, or fallback
+  function beatAt(word, fb) { const b = beat(word); return b == null ? fb : Math.max(0, b - M.beat_lead_frames); }
+  // scene entrance alpha
+  function enter(f) { return ease(f / Math.max(1, TR.in_frames)); }
+  // scene exit alpha
+  function exit(f, n) { const o = TR.out_frames; return f < n - o ? 1 : cl((n - 1 - f) / Math.max(1, o - 1)); }
+  // seeded PRNG
+  function rand(seed) {
+    let a = (seed | 0) || 1;
+    return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // wrap with current font: CJK per char, latin per word
+  function wrap(ctx, text, maxW) {
+    const out = [];
+    String(text == null ? '' : text).split('\n').forEach(par => {
+      let line = ''; const push = () => { out.push(line.replace(/\s+$/, '')); line = ''; };
+      (par.match(TOK) || []).forEach(tk => {
+        if (/^\s+$/.test(tk)) { if (line) line += tk; return; }
+        if (line && ctx.measureText(line + tk).width > maxW) push();
+        if (ctx.measureText(tk).width > maxW) { for (const ch of tk) { if (line && ctx.measureText(line + ch).width > maxW) push(); line += ch; } }
+        else line += tk;
+      });
+      push();
+    });
+    return out;
+  }
+  // css font for a kind
+  function font(kind, weight, ctx) { return F(px(ctx ? ctx.canvas.height : (T.H || 1080), kind || 'label'), weight); }
+  // safe box above captions
+  function safe(ctx) {
+    const W = ctx.canvas.width, H = ctx.canvas.height, s = S.safe, x0 = W * s.margin_x, y0 = H * s.margin_top, x1 = W - x0, y1 = H * (1 - s.caption_bottom);
+    return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+  }
+  // hex to rgba
+  function rgba(hex, a) {
+    const h = String(hex).replace('#', ''); if (h.length < 6) return hex;
+    return 'rgba(' + parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) + ',' + parseInt(h.slice(4, 6), 16) + ',' + a + ')';
+  }
+  // rounded rect path
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  // shrink font until text fits maxW (not below min); sets ctx.font
+  function fit(ctx, text, H, p, wt, maxW) { ctx.font = F(p, wt); while (maxW && ctx.measureText(text).width > maxW && p > mn(H)) { p--; ctx.font = F(p, wt); } return p; }
+  // rounded rectangle with fill/stroke/glow
+  function box(ctx, x, y, w, h, o) {
+    o = o || {}; const H = ctx.canvas.height; ctx.save(); ctx.globalAlpha *= al(o);
+    rr(ctx, x, y, w, h, o.radius == null ? H * 0.014 : o.radius);
+    if (o.glow) { ctx.shadowColor = o.stroke || o.fill || T.accent; ctx.shadowBlur = H * 0.03 * cl(o.glow); }
+    if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+    ctx.shadowBlur = 0;
+    if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.width || H * 0.003; ctx.stroke(); }
+    ctx.restore(); return { x, y, w, h };
+  }
+  // scene heading with accent bar
+  function title(ctx, text, o) {
+    o = o || {}; const s = safe(ctx), H = ctx.canvas.height, a = o.f == null ? 1 : enter(o.f), dy = lift(a);
+    ctx.save(); ctx.globalAlpha *= a * al(o);
+    const p = fit(ctx, text, H, H * S.type.title, '700', s.w), c = o.align === 'center', x = c ? (s.x0 + s.x1) / 2 : s.x0;
+    const tw = Math.min(s.w, ctx.measureText(text).width), bw = H * 0.08;
+    ctx.textAlign = c ? 'center' : 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = o.color || T.ink; ctx.fillText(text, x, s.y0 + dy);
+    let h = p * 1.15; ctx.fillStyle = T.accent; ctx.fillRect(c ? x - bw / 2 : x, s.y0 + dy + h + H * 0.004, bw * a, H * 0.006); h += H * 0.016;
+    if (o.sub) { const sp = H * S.type.subtitle; ctx.font = F(sp, '400'); ctx.fillStyle = T.dim; ctx.fillText(o.sub, x, s.y0 + dy + h + H * 0.012); h += H * 0.012 + sp * 1.2; }
+    ctx.restore(); return { x: c ? x - tw / 2 : x, y: s.y0, w: tw, h };
+  }
+  // wrapped text in a measured rounded panel
+  function panel(ctx, text, x, y, o) {
+    o = o || {}; const H = ctx.canvas.height, p = Math.max(mn(H), px(H, o.size || 'label')), wt = o.weight || '500';
+    const pad = o.pad == null ? p * 0.6 : o.pad, maxW = o.maxW || safe(ctx).w;
+    ctx.save(); ctx.globalAlpha *= al(o); ctx.font = F(p, wt);
+    let ls = []; (Array.isArray(text) ? text : [text]).forEach(t => { ls = ls.concat(wrap(ctx, t, Math.max(1, maxW - 2 * pad))); });
+    let lw = 0; ls.forEach(l => { lw = Math.max(lw, ctx.measureText(l).width); });
+    const w = Math.min(maxW, lw + 2 * pad), lh = p * 1.32, py = pad * 0.6, h = ls.length * lh + 2 * py;
+    if (o.anchor === 'center') { x -= w / 2; y -= h / 2; }
+    rr(ctx, x, y, w, h, o.radius == null ? H * 0.014 : o.radius);
+    if (o.fill !== false) { ctx.fillStyle = o.fill || rgba(T.ink, 0.06); ctx.fill(); }
+    if (o.stroke !== false) { ctx.strokeStyle = o.stroke || rgba(T.ink, 0.22); ctx.lineWidth = H * 0.0025; ctx.stroke(); }
+    const c = o.align === 'center'; ctx.textAlign = c ? 'center' : 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = o.color || T.ink;
+    ls.forEach((l, i) => ctx.fillText(l, c ? x + w / 2 : x + pad, y + py + lh * (i + 0.5)));
+    ctx.restore(); return { x, y, w, h };
+  }
+  // short text without panel
+  function label(ctx, text, x, y, o) {
+    o = o || {}; const H = ctx.canvas.height, wt = o.weight || '500'; text = String(text);
+    ctx.save(); ctx.globalAlpha *= al(o);
+    const p = fit(ctx, text, H, Math.max(mn(H), px(H, o.size || 'label')), wt, o.maxW), w = ctx.measureText(text).width, a = o.align || 'left', b = o.baseline || 'middle';
+    ctx.textAlign = a; ctx.textBaseline = b; ctx.fillStyle = o.color || T.ink; ctx.fillText(text, x, y); ctx.restore();
+    return { x: a === 'center' ? x - w / 2 : (a === 'right' || a === 'end') ? x - w : x, y: b === 'top' ? y : b === 'middle' ? y - p / 2 : y - p, w, h: p };
+  }
+  // filled arrow head
+  function head(ctx, x, y, a, s) {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - s * Math.cos(a - 0.45), y - s * Math.sin(a - 0.45));
+    ctx.lineTo(x - s * Math.cos(a + 0.45), y - s * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill();
+  }
+  // straight arrow up to opts.t
+  function arrow(ctx, x1, y1, x2, y2, o) {
+    o = o || {}; const t = tt(o); if (t <= 0) return;
+    const H = ctx.canvas.height, lw = o.width || H * 0.005, hd = o.head || lw * 3.4, an = Math.atan2(y2 - y1, x2 - x1);
+    const ex = x1 + (x2 - x1) * t, ey = y1 + (y2 - y1) * t, bk = Math.min(hd * 0.8, Math.hypot(ex - x1, ey - y1));
+    ctx.save(); ctx.globalAlpha *= al(o); ctx.strokeStyle = ctx.fillStyle = o.color || T.ink; ctx.lineWidth = lw; ctx.lineCap = 'round';
+    if (o.dash) ctx.setLineDash(o.dash);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex - Math.cos(an) * bk, ey - Math.sin(an) * bk); ctx.stroke();
+    ctx.setLineDash([]); head(ctx, ex, ey, an, hd); ctx.restore();
+  }
+  // quadratic curved arrow up to opts.t
+  function curveArrow(ctx, x1, y1, x2, y2, o) {
+    o = o || {}; const t = tt(o); if (t <= 0) return;
+    const H = ctx.canvas.height, lw = o.width || H * 0.004, hd = o.head || lw * 3.6, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+    const bd = o.bend == null ? -0.35 * L : o.bend, cx = (x1 + x2) / 2 - dy / L * bd, cy = (y1 + y2) / 2 + dx / L * bd;
+    const q = u => [(1 - u) * (1 - u) * x1 + 2 * u * (1 - u) * cx + u * u * x2, (1 - u) * (1 - u) * y1 + 2 * u * (1 - u) * cy + u * u * y2];
+    ctx.save(); ctx.globalAlpha *= al(o); ctx.strokeStyle = ctx.fillStyle = o.color || T.ink; ctx.lineWidth = lw; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x1, y1); const e = Math.max(0, t - 0.04);
+    for (let i = 1; i <= 30; i++) { const p = q(e * i / 30); ctx.lineTo(p[0], p[1]); }
+    ctx.stroke();
+    const p = q(t), tx = 2 * (1 - t) * (cx - x1) + 2 * t * (x2 - cx), ty = 2 * (1 - t) * (cy - y1) + 2 * t * (y2 - cy);
+    head(ctx, p[0], p[1], Math.atan2(ty, tx), hd); ctx.restore();
+  }
+  // token chip centered, widens to fit text
+  function tokenChip(ctx, x, y, size, o) {
+    o = o || {}; const t = o.t == null ? 1 : o.t; if (t <= 0) return { x, y, w: 0, h: 0 };
+    const H = ctx.canvas.height, col = o.color || T.accent, sc = pop(t), fs = Math.max(mn(H), size * 0.42);
+    ctx.save(); ctx.globalAlpha *= al(o) * cl(t * 3); ctx.font = F(fs, '700');
+    const w = Math.max(size, (o.text ? ctx.measureText(o.text).width : 0) + size * 0.45), h = size;
+    ctx.translate(x, y); ctx.scale(sc, sc); rr(ctx, -w / 2, -h / 2, w, h, size * 0.18);
+    if (o.hot) { ctx.shadowColor = col; ctx.shadowBlur = H * 0.025; }
+    ctx.fillStyle = o.hot ? col : rgba(col, 0.16); ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = H * 0.003; ctx.stroke();
+    if (o.text) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = o.hot ? T.bg : T.ink; ctx.fillText(o.text, 0, h * 0.03); }
+    ctx.restore(); return { x: x - w / 2, y: y - h / 2, w, h };
+  }
+  // K|V cell pair centered
+  function kvPair(ctx, x, y, w, h, o) {
+    o = o || {}; const t = o.t == null ? 1 : o.t; if (t <= 0) return { x, y, w: 0, h: 0 };
+    const H = ctx.canvas.height, col = o.color || T.accent2, g = w * 0.06, cw = (w - g) / 2, fs = Math.max(mn(H), h * 0.62);
+    ctx.save(); ctx.globalAlpha *= al(o) * cl(t);
+    ['K', 'V'].forEach((L, i) => {
+      const cx = x - w / 2 + i * (cw + g); rr(ctx, cx, y - h / 2, cw, h, Math.min(h, cw) * 0.2);
+      ctx.fillStyle = rgba(col, i ? 0.3 : 0.55); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = H * 0.002; ctx.stroke();
+      if (fs <= h * 0.98 && fs <= cw * 0.9) { ctx.font = F(fs, '700'); ctx.fillStyle = T.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(L, cx + cw / 2, y + h * 0.04); }
+    });
+    ctx.restore(); return { x: x - w / 2, y: y - h / 2, w, h };
+  }
+  // KV cache warehouse stacking count rows
+  function kvStack(ctx, x, y, w, h, o) {
+    o = o || {}; const H = ctx.canvas.height, col = o.color || T.accent2, a = tt(o), n = Math.max(0, o.count || 0);
+    const sl = Math.max(o.cap || 8, Math.ceil(n)), p = w * 0.08, rh = (h - 2 * p) / sl;
+    ctx.save(); ctx.globalAlpha *= al(o) * a; ctx.strokeStyle = T.dim; ctx.lineWidth = H * 0.004; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y); ctx.stroke();
+    for (let i = 0; i < Math.ceil(n); i++) {
+      const e = ease(Math.min(1, n - i)); kvPair(ctx, x + w / 2, y + h - p - (i + 0.5) * rh - (1 - e) * rh * 3, w - 2 * p, rh * 0.8, { t: e, color: col });
+    }
+    ctx.restore();
+    if (o.label) label(ctx, o.label, x + w / 2, y - H * 0.014, { align: 'center', baseline: 'bottom', color: col, alpha: al(o) * a, weight: '600' });
+    return { x, y, w, h };
+  }
+  // Transformer block with layer lines and glow
+  function modelBlock(ctx, x, y, w, h, o) {
+    o = o || {}; const H = ctx.canvas.height, col = o.color || T.ink, g = cl(o.glow || 0), a = tt(o);
+    ctx.save(); ctx.globalAlpha *= al(o) * a;
+    box(ctx, x, y, w, h, { fill: rgba(col, 0.06 + 0.2 * g), stroke: col, width: H * 0.004, glow: g, radius: H * 0.02 });
+    ctx.strokeStyle = rgba(col, 0.25 + 0.3 * g); ctx.lineWidth = H * 0.003;
+    for (let i = 1; i <= 5; i++) { const ly = y + h * i / 6; ctx.beginPath(); ctx.moveTo(x + w * 0.1, ly); ctx.lineTo(x + w * 0.9, ly); ctx.stroke(); }
+    ctx.restore();
+    panel(ctx, o.label || 'Transformer', x + w / 2, y + h / 2, { anchor: 'center', align: 'center', maxW: w * 0.92, fill: rgba(T.bg, 0.88), stroke: false, weight: '700', alpha: al(o) * a });
+    return { x, y, w, h };
+  }
+  // GPU chip with pins and load bar
+  function gpuChip(ctx, x, y, w, h, o) {
+    o = o || {}; const H = ctx.canvas.height, col = o.color || T.ink, a = tt(o);
+    const pl = Math.min(w, h) * 0.08, bx = x + pl, by = y + pl, bw = w - 2 * pl, bh = h - 2 * pl, di = Math.min(bw, bh) * 0.12, pw = Math.min(bw, bh) * 0.05;
+    ctx.save(); ctx.globalAlpha *= al(o) * a; ctx.fillStyle = T.dim;
+    for (let i = 0; i < 5; i++) {
+      const u = (i + 0.5) / 5;
+      ctx.fillRect(bx + bw * u - pw / 2, y, pw, pl); ctx.fillRect(bx + bw * u - pw / 2, by + bh, pw, pl);
+      ctx.fillRect(x, by + bh * u - pw / 2, pl, pw); ctx.fillRect(bx + bw, by + bh * u - pw / 2, pl, pw);
+    }
+    box(ctx, bx, by, bw, bh, { fill: rgba(col, 0.08), stroke: col, width: H * 0.004, radius: H * 0.012 });
+    const dx = bx + di, dy = by + di, dw = bw - 2 * di, dh = bh - 2 * di, ld = cl(o.load || 0);
+    box(ctx, dx, dy, dw, dh, { fill: rgba(T.bg, 0.6), stroke: rgba(col, 0.5), radius: H * 0.008 });
+    if (ld > 0) box(ctx, dx, dy + dh * (1 - ld), dw, dh * ld, { fill: rgba(col, 0.45), radius: H * 0.008 });
+    ctx.restore();
+    label(ctx, o.label || 'GPU', bx + bw / 2, by + bh / 2, { align: 'center', weight: '700', maxW: dw * 0.92, alpha: al(o) * a });
+    return { x, y, w, h };
+  }
+  // data pipe with moving dots
+  function flowStream(ctx, x1, y1, x2, y2, o) {
+    o = o || {}; const t = tt(o); if (t <= 0) return;
+    const H = ctx.canvas.height, col = o.color || T.accent2, lw = o.width || H * 0.014, nd = o.dots || 6, ph = o.phase || 0;
+    const ex = x1 + (x2 - x1) * t, ey = y1 + (y2 - y1) * t, L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    ctx.save(); ctx.globalAlpha *= al(o); ctx.lineCap = 'round'; ctx.strokeStyle = rgba(col, 0.25); ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke(); ctx.fillStyle = col;
+    for (let i = 0; i < nd; i++) {
+      const u = (((i / nd) + ph) % 1 + 1) % 1; if (u > t) continue;
+      ctx.beginPath(); ctx.arc(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, Math.max(lw * 0.4, H * 0.004), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (o.label) {
+      const off = o.labelOff == null ? lw + H * 0.04 : o.labelOff;
+      panel(ctx, o.label, (x1 + ex) / 2 - (y2 - y1) / L * off, (y1 + ey) / 2 + (x2 - x1) / L * off, { anchor: 'center', align: 'center', color: col, fill: rgba(T.bg, 0.85), stroke: rgba(col, 0.5), alpha: al(o) * cl(t * 2), size: 'small' });
+    }
+  }
+  // timeline work segment (top-left), grows from left; text label size, above if too narrow
+  function segment(ctx, x, y, w, h, o) {
+    o = o || {}; const t = tt(o); if (t <= 0) return { x, y, w: 0, h };
+    const H = ctx.canvas.height, col = o.color || T.accent, gw = w * t;
+    box(ctx, x, y, gw, h, { fill: rgba(col, o.hot ? 1 : 0.82), stroke: col, radius: o.radius == null ? H * 0.01 : o.radius, glow: o.hot ? 0.7 : 0, alpha: al(o) });
+    if (o.text) {
+      ctx.save(); const ok = fit(ctx, o.text, H, px(H, 'label'), '700', w - h * 0.3) && ctx.measureText(o.text).width <= w - h * 0.2; ctx.restore();
+      const ta = al(o) * cl((t - 0.6) / 0.4);
+      if (ok) label(ctx, o.text, x + w / 2, y + h / 2, { align: 'center', weight: '700', color: T.bg, maxW: w - h * 0.3, alpha: ta });
+      else label(ctx, o.text, x + w / 2, y - H * 0.012, { align: 'center', baseline: 'bottom', weight: '700', color: col, alpha: ta });
+    }
+    return { x, y, w: gw, h };
+  }
+  // downward triangle playhead with tip at (x, y), drawn above y
+  function playhead(ctx, x, y, size, o) {
+    o = o || {}; const t = tt(o); if (t <= 0) return;
+    const H = ctx.canvas.height; ctx.save(); ctx.globalAlpha *= al(o) * t; ctx.fillStyle = ctx.strokeStyle = o.color || T.ink;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - size * 0.5, y - size * 0.8); ctx.lineTo(x + size * 0.5, y - size * 0.8); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = H * 0.003; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y - size * 0.8); ctx.lineTo(x, y - size * 1.4); ctx.stroke();
+    ctx.restore();
+  }
+  return { title, panel, label, arrow, curveArrow, box, ease, reveal, stagger, pop, lift, beat, beatAt, enter, exit, rand, wrap, font, safe, rgba,
+    tokenChip, kvPair, kvStack, modelBlock, gpuChip, flowStream, segment, playhead };
+}
+T.k = (typeof makeKit === 'function') ? makeKit(T) : {};
+const SCENES = [
+{id: "title_card", title: "Prefill 与 Decode", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  const b1 = k.beatAt('先停一下', 52), b2 = k.beatAt('逐字往外蹦', 95);
+  ctx.save(); ctx.translate(0, H * 0.15);
+  k.title(ctx, 'LLM 推理的 Prefill 和 Decode', { f, align: 'center', sub: '为什么先停一下，再逐字往外蹦？' });
+  ctx.restore();
+  // chat bubble
+  const ba = k.reveal(f, 14, 18), dy = k.lift(ba);
+  const bx = W * 0.27, bw = W * 0.46, by = H * 0.47 + dy, bh = H * 0.24;
+  const wait = f >= b1 && f < b2;
+  ctx.save(); ctx.globalAlpha *= ba;
+  ctx.fillStyle = k.rgba(T.ink, 0.06); ctx.strokeStyle = k.rgba(B, 0.7); ctx.lineWidth = H * 0.003;
+  ctx.beginPath(); ctx.moveTo(bx + H * 0.06, by + bh - 2); ctx.lineTo(bx + H * 0.02, by + bh + H * 0.045); ctx.lineTo(bx + H * 0.12, by + bh - 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  k.box(ctx, bx, by, bw, bh, { fill: k.rgba(T.bg, 1), stroke: k.rgba(B, 0.7), alpha: ba, glow: wait ? 0.3 + 0.3 * Math.sin(f * 0.2) : 0, radius: H * 0.03 });
+  k.box(ctx, bx, by, bw, bh, { fill: k.rgba(T.ink, 0.06), alpha: ba, radius: H * 0.03 });
+  // avatar
+  const ax = bx + H * 0.08, ay = by + bh * 0.4;
+  ctx.save(); ctx.globalAlpha *= ba; ctx.fillStyle = k.rgba(B, 0.2); ctx.strokeStyle = B; ctx.lineWidth = H * 0.003;
+  ctx.beginPath(); ctx.arc(ax, ay, H * 0.042, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+  k.label(ctx, 'AI', ax, ay, { align: 'center', weight: '700', color: B, alpha: ba });
+  // answer chars popping
+  const chars = ['好', '的', '，', '这', '就', '来', '解', '释', '。'];
+  const x0 = bx + H * 0.17, ty = ay;
+  ctx.save(); ctx.font = k.font('subtitle', '600', ctx);
+  let x = x0, shown = 0;
+  chars.forEach((c, i) => {
+    const w = ctx.measureText(c).width, t = k.reveal(f, b2 + i * 3, 8);
+    if (t > 0) {
+      shown = i + t;
+      ctx.save(); ctx.translate(x + w / 2, ty); ctx.scale(k.pop(t), k.pop(t));
+      k.label(ctx, c, 0, 0, { size: 'subtitle', weight: '600', align: 'center', alpha: Math.min(1, t * 3) });
+      ctx.restore();
+      x += w * Math.min(1, t * 2);
+    }
+  });
+  ctx.restore();
+  // cursor: blinks while waiting, solid while typing
+  const on = f < b2 ? Math.floor(f / 9) % 2 === 0 : true;
+  if (on) k.box(ctx, x + H * 0.006, ty - H * 0.028, H * 0.006, H * 0.056, { fill: B, radius: 1, alpha: ba });
+  // progress bar: frozen during the pause, fills as chars appear
+  const px = x0, py = by + bh * 0.76, pw = bw - H * 0.25, phh = H * 0.012;
+  k.box(ctx, px, py, pw, phh, { fill: k.rgba(T.dim, 0.3), radius: phh / 2, alpha: ba });
+  const fr = f < b2 ? 0.08 : 0.08 + 0.92 * shown / chars.length;
+  k.box(ctx, px, py, pw * fr, phh, { fill: f < b2 ? T.dim : B, radius: phh / 2, alpha: ba });
+}
+ return draw; })()},
+{id: "prefill_phase", title: "Prefill：一口气读完题目", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  k.title(ctx, 'Prefill：一口气读完题目', { f });
+  const b1 = k.beatAt('并行读完', 79), b2 = k.beatAt('KV 缓存', 194), b3 = k.beatAt('第一个字', 246);
+  const toks = ['请', '解', '释', '什么', '是', 'LLM'];
+  const N = toks.length, gap = H * 0.15, ts = H * 0.09, ty = H * 0.31, mx = s.x0, mw = N * gap, my = H * 0.46, mh = H * 0.2;
+  const cx = i => mx + gap * (i + 0.5);
+  const la = k.reveal(f, 8, 16);
+  k.label(ctx, '提示词 token', mx, H * 0.225 + k.lift(la), { color: A, weight: '600', alpha: la });
+  const fire = k.reveal(f, b1, 16);
+  // prompt tokens: appear, then all light up at once
+  for (let i = 0; i < N; i++) {
+    const t = k.stagger(f, 10, i, 5, 14), bob = f < b1 ? Math.sin(f * 0.12 + i) * H * 0.004 : 0;
+    k.tokenChip(ctx, cx(i), ty + bob, ts, { text: toks[i], t, color: A, hot: f >= b1 });
+  }
+  // parallel arrows into the model (dim placeholders before the beat)
+  for (let i = 0; i < N; i++) {
+    const y1 = ty + ts / 2 + H * 0.015, y2 = my - H * 0.012;
+    k.arrow(ctx, cx(i), y1, cx(i), y2, { t: la, color: T.dim, width: H * 0.003, alpha: 0.35 * (1 - fire), dash: [H * 0.008, H * 0.008] });
+    k.flowStream(ctx, cx(i), y1, cx(i), y2, { t: fire, phase: f * 0.04, color: A, dots: 3, width: H * 0.014 });
+    k.arrow(ctx, cx(i), y1, cx(i), y2, { t: fire, color: A, width: H * 0.005 });
+  }
+  const glow = f >= b1 ? fire * (0.55 + 0.3 * Math.sin(f * 0.15)) : 0.05;
+  k.modelBlock(ctx, mx, my, mw, mh, { t: k.reveal(f, 6, 18), glow, color: fire > 0.5 ? A : T.ink });
+  // KV cache warehouse (dim placeholder until its beat)
+  const sx = W * 0.75, sw = W * 0.14, sy = H * 0.40, sh = H * 0.40, cap = N;
+  const sp = sw * 0.08, rh = (sh - 2 * sp) / cap, slotY = i => sy + sh - sp - (i + 0.5) * rh;
+  let count = 0;
+  for (let i = 0; i < N; i++) {
+    const d = k.stagger(f, b2, i, 6, 14), fs = b2 + i * 6 + 16, u = k.reveal(f, fs, 16);
+    if (d <= 0) continue;
+    if (u >= 1) { count++; continue; }
+    const x0 = cx(i), y0 = my + mh + H * 0.03 + (H * 0.06) * d, x1 = sx + sw / 2, y1 = slotY(i);
+    const pw = H * 0.11 + (sw - 2 * sp - H * 0.11) * u, phh = H * 0.06 + (rh * 0.8 - H * 0.06) * u;
+    k.kvPair(ctx, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, pw, phh, { t: d, color: B });
+  }
+  const lit = f >= b2;
+  k.kvStack(ctx, sx, sy, sw, sh, { count, cap, t: k.reveal(f, 12, 18), alpha: lit ? 1 : 0.5, label: 'KV 缓存', color: lit ? B : T.dim });
+  // output: placeholder, then first token pops
+  const ox = W * 0.65, oy = ty, ot = k.reveal(f, b3 + 6, 16), oa = k.reveal(f, b3, 16), pa = k.reveal(f, 16, 18);
+  k.label(ctx, '输出', ox, H * 0.225 + k.lift(pa), { align: 'center', weight: '600', color: f >= b3 ? B : T.dim, alpha: pa });
+  if (ot < 1) {
+    ctx.save(); ctx.globalAlpha *= 0.4 * pa * (1 - ot);
+    ctx.setLineDash([H * 0.01, H * 0.008]); ctx.strokeStyle = T.dim; ctx.lineWidth = H * 0.003;
+    ctx.strokeRect(ox - ts / 2, oy - ts / 2, ts, ts); ctx.restore();
+  }
+  k.curveArrow(ctx, mx + mw + H * 0.015, my + mh * 0.5, ox, oy + ts / 2 + H * 0.025, { t: oa, bend: H * 0.08, color: B, width: H * 0.005 });
+  if (ot > 0) {
+    const pulse = ot >= 1 ? 1 + 0.03 * Math.sin(f * 0.25) : 1;
+    ctx.save(); ctx.translate(ox, oy); ctx.scale(pulse, pulse);
+    k.tokenChip(ctx, 0, 0, ts * 1.1, { text: '好', t: ot, color: B, hot: true }); ctx.restore();
+  }
+}
+ return draw; })()},
+{id: "decode_phase", title: "Decode：逐字写答案", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  k.title(ctx, 'Decode：逐字写答案', { f });
+  const b1 = k.beatAt('一个字一个字', 46), b2 = k.beatAt('依赖前面的字', 128), b3 = k.beatAt('模型权重', 241);
+  const toks = ['好', '的', '，', '我', '来', '讲', '解'], N = toks.length, P = 22;
+  const gap = H * 0.13, ts = H * 0.085, ty = H * 0.31, x0 = s.x0 + gap * 0.5;
+  const tx = i => x0 + i * gap, gen = i => i === 0 ? -100 : b1 + (i - 1) * P;
+  let last = 0; for (let i = 1; i < N; i++) if (f >= gen(i)) last = i;
+  // model block below the token row
+  const mx = s.x0, mw = N * gap, my = H * 0.43, mh = H * 0.14;
+  const step = f >= b1 ? ((f - b1) % P) / P : 0, pulse = Math.exp(-step * 4);
+  const lit = k.reveal(f, b3, 16);
+  k.modelBlock(ctx, mx, my, mw, mh, { t: k.reveal(f, 6, 18), glow: 0.2 + 0.6 * pulse, color: B });
+  // output tokens one at a time; newest is hot
+  for (let i = 0; i < N; i++) {
+    const t = i === 0 ? k.reveal(f, 4, 14) : k.reveal(f, gen(i), 12);
+    k.tokenChip(ctx, tx(i), ty, ts, { text: toks[i], t, color: B, hot: i === last });
+  }
+  // model writes the newest token
+  if (f >= b1) {
+    const nt = k.reveal(f, gen(last), 10);
+    k.arrow(ctx, tx(last), my - H * 0.01, tx(last), ty + ts / 2 + H * 0.012, { t: nt, color: B, width: H * 0.005, alpha: 0.4 + 0.6 * pulse });
+  }
+  // dependency arcs from the newest token back to all previous ones
+  if (f >= b2) {
+    const at = Math.max(b2, gen(last));
+    for (let j = 0; j < last; j++) {
+      const d = tx(last) - tx(j), t = k.stagger(f, at, last - 1 - j, 2, 14);
+      k.curveArrow(ctx, tx(last), ty - ts / 2 - H * 0.008, tx(j), ty - ts / 2 - H * 0.008, { t, bend: Math.min(H * 0.1, d * 0.2), color: T.ink, width: H * 0.0035, alpha: 0.75 });
+    }
+  }
+  // VRAM chip below, two streams up into the model
+  const gx = s.x0 + W * 0.06, gw = mw - W * 0.12, gy = H * 0.665, gh = H * 0.17;
+  const pa = k.reveal(f, 14, 18);
+  k.gpuChip(ctx, gx, gy, gw, gh, { label: '显存', color: lit > 0 ? B : T.dim, alpha: pa * (0.45 + 0.55 * lit), load: 0.3 + 0.4 * lit });
+  const fy1 = gy + H * 0.008, fy2 = my + mh + H * 0.01, fx1 = mx + mw * 0.3, fx2 = mx + mw * 0.7;
+  const fc = lit > 0 ? B : T.dim, fa = pa * (0.35 + 0.65 * lit), sp = f * (lit > 0 ? 0.035 : 0.012);
+  k.flowStream(ctx, fx1, fy1, fx1, fy2, { t: pa, phase: sp, color: fc, dots: 4, alpha: fa, label: '模型权重', labelOff: -H * 0.13 });
+  k.flowStream(ctx, fx2, fy1, fx2, fy2, { t: pa, phase: sp + 0.4, color: fc, dots: 4, alpha: fa, label: 'KV 缓存', labelOff: H * 0.12 });
+  // KV cache warehouse grows one row per step
+  const sx = W * 0.74, sw = W * 0.14, sy = H * 0.36, sh = H * 0.46;
+  const grow = f >= b1 ? Math.min(last + k.ease((f - gen(last)) / 12), N) : 0;
+  const extra = lit > 0 ? Math.min(2, (f - b3) / 20) : 0;
+  k.kvStack(ctx, sx, sy, sw, sh, { count: 2 + grow + extra, cap: 14, t: k.reveal(f, 12, 18), alpha: 0.5 + 0.5 * lit, label: 'KV 缓存', color: lit > 0 ? B : T.dim });
+  if (lit > 0) k.curveArrow(ctx, sx - H * 0.01, sy + sh * 0.75, gx + gw + H * 0.02, gy + gh * 0.5, { t: lit, bend: -H * 0.04, color: B, width: H * 0.004, alpha: 0.8 });
+}
+ return draw; })()},
+{id: "bottleneck_metrics", title: "两种瓶颈，两个指标", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  k.title(ctx, '两种瓶颈，两个指标', { f });
+  const b1 = k.beatAt('卡在算力', 42), b2 = k.beatAt('TTFT', 115), b3 = k.beatAt('显存带宽', 193), b4 = k.beatAt('TPOT', 260);
+  const gap = W * 0.05, cw = (s.w - gap) / 2, L = s.x0, R = s.x0 + cw + gap;
+  const pre = k.reveal(f, 8, 20);
+  const a1 = k.reveal(f, b1, 16), a2 = k.reveal(f, b2, 16), a3 = k.reveal(f, b3, 16), a4 = k.reveal(f, b4, 16);
+  const dy = H * 0.29, dh = H * 0.22, dc = dy + dh / 2, my = H * 0.71, mr = H * 0.085;
+  // divider
+  ctx.save(); ctx.globalAlpha *= pre * 0.5; ctx.strokeStyle = T.dim; ctx.lineWidth = H * 0.003; ctx.setLineDash([H * 0.01, H * 0.01]);
+  ctx.beginPath(); ctx.moveTo(L + cw + gap / 2, H * 0.22); ctx.lineTo(L + cw + gap / 2, H * 0.8); ctx.stroke(); ctx.restore();
+  // headers
+  const hd = (x, t, col, at) => { const a = k.reveal(f, at, 16); k.label(ctx, t, x, H * 0.235 + k.lift(a), { size: 'subtitle', weight: '700', color: col, alpha: a }); };
+  hd(L, 'Prefill', A, 6); hd(R, 'Decode', B, 14);
+  // bound tag: dim placeholder text, pops to colour at beat
+  function tag(text, cx, col, a) {
+    k.panel(ctx, text, cx, H * 0.555 + k.lift(pre), { anchor: 'center', align: 'center', weight: '700', color: T.dim, stroke: k.rgba(T.dim, 0.4), alpha: pre * (1 - a) });
+    if (a <= 0) return;
+    ctx.save(); ctx.translate(cx, H * 0.555); const sc = k.pop(a); ctx.scale(sc, sc);
+    const r = k.panel(ctx, text, 0, 0, { anchor: 'center', align: 'center', weight: '700', color: T.ink, fill: k.rgba(col, 0.16), stroke: col, alpha: Math.min(1, a * 2) });
+    k.box(ctx, r.x, r.y, r.w, r.h, { stroke: col, width: H * 0.004, glow: 0.5 + 0.3 * Math.sin(f * 0.2), alpha: a });
+    ctx.restore();
+  }
+  // metric label to the right of an icon, vertically centred
+  function metric(text, x, col, a) {
+    const r0 = k.panel(ctx, text, x, 0, { alpha: 0 }), y = my - r0.h / 2;
+    k.panel(ctx, text, x, y + k.lift(pre), { color: T.dim, stroke: k.rgba(T.dim, 0.4), alpha: pre * (1 - a) });
+    k.panel(ctx, text, x, y + k.lift(a), { color: T.ink, weight: '700', fill: k.rgba(col, 0.12), stroke: col, alpha: a });
+  }
+  // stopwatch
+  function timer(cx, cy, col, al, run) {
+    if (al <= 0) return;
+    ctx.save(); ctx.globalAlpha *= al; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = H * 0.005; ctx.lineCap = 'round';
+    ctx.fillRect(cx - H * 0.015, cy - mr - H * 0.03, H * 0.03, H * 0.018);
+    ctx.beginPath(); ctx.arc(cx, cy, mr, 0, Math.PI * 2); ctx.stroke();
+    if (run > 0) { const fr = Math.min(1, run); ctx.fillStyle = k.rgba(col, 0.3); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, mr * 0.86, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * fr); ctx.closePath(); ctx.fill(); }
+    const an = -Math.PI / 2 + f * 0.07; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(an) * mr * 0.75, cy + Math.sin(an) * mr * 0.75); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, H * 0.008, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.restore();
+  }
+  // metronome
+  function metro(cx, cy, col, al) {
+    if (al <= 0) return;
+    const hb = mr, th = 0.45 * Math.sin(f * 0.16), px = cx, py = cy + hb * 0.6, Lp = hb * 1.6;
+    ctx.save(); ctx.globalAlpha *= al; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = H * 0.005; ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - H * 0.07, cy + hb); ctx.lineTo(cx + H * 0.07, cy + hb); ctx.lineTo(cx + H * 0.028, cy - hb); ctx.lineTo(cx - H * 0.028, cy - hb); ctx.closePath();
+    ctx.fillStyle = k.rgba(col, 0.12); ctx.fill(); ctx.stroke();
+    const ex = px + Math.sin(th) * Lp, ey = py - Math.cos(th) * Lp;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ex, ey); ctx.stroke();
+    const wx = px + Math.sin(th) * Lp * 0.62, wy = py - Math.cos(th) * Lp * 0.62;
+    ctx.fillStyle = col; ctx.fillRect(wx - H * 0.016, wy - H * 0.011, H * 0.032, H * 0.022);
+    const fl = Math.max(0, Math.abs(Math.sin(f * 0.16)) - 0.85) / 0.15;
+    if (fl > 0) { ctx.globalAlpha *= fl; ctx.beginPath(); ctx.arc(ex, ey, H * 0.014, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+  }
+  // ---- left: compute-bound chip ----
+  const gw = W * 0.13, gx = L + cw / 2 - gw / 2;
+  k.gpuChip(ctx, gx, dy + k.lift(pre), gw, dh, { color: T.dim, alpha: pre * 0.45 * (1 - a1), load: 0.3 + 0.1 * Math.sin(f * 0.1) });
+  if (a1 > 0) {
+    k.box(ctx, gx + gw * 0.08, dy + dh * 0.08, gw * 0.84, dh * 0.84, { stroke: A, glow: 0.7 + 0.3 * Math.sin(f * 0.25), alpha: a1, width: H * 0.004 });
+    k.gpuChip(ctx, gx, dy, gw, dh, { color: A, alpha: a1, load: a1 * (0.92 + 0.08 * Math.sin(f * 0.3)) });
+  }
+  tag('算力受限', L + cw / 2, A, a1);
+  const tx = L + cw * 0.2;
+  timer(tx, my, T.dim, pre * 0.45 * (1 - a2), 0);
+  timer(tx, my, A, a2, (f - b2) / 60);
+  metric('TTFT 首 token 时间', tx + mr + H * 0.06, A, a2);
+  // ---- right: narrow memory pipe ----
+  const mw = W * 0.11, m1 = R + cw * 0.02, m2 = R + cw - mw - cw * 0.02, p1 = m1 + mw + H * 0.015, p2 = m2 - H * 0.015;
+  k.gpuChip(ctx, m1, dy + k.lift(pre), mw, dh, { label: '显存', color: a3 > 0 ? B : T.dim, alpha: pre * (0.45 + 0.55 * a3), load: 0.5 + 0.3 * a3 });
+  k.modelBlock(ctx, m2, dy + k.lift(pre), mw, dh, { label: '模型', color: a3 > 0 ? B : T.dim, alpha: pre * (0.45 + 0.55 * a3), glow: a3 * (0.2 + 0.15 * Math.sin(f * 0.2)) });
+  k.flowStream(ctx, p1, dc, p2, dc, { t: pre, phase: f * 0.01, color: T.dim, width: H * 0.007, dots: 4, alpha: 0.5 * (1 - a3) });
+  k.flowStream(ctx, p1, dc, p2, dc, { t: a3, phase: f * 0.012, color: B, width: H * 0.007, dots: 5 });
+  tag('带宽受限', R + cw / 2, B, a3);
+  const rx = R + cw * 0.2;
+  metro(rx, my, T.dim, pre * 0.45 * (1 - a4));
+  metro(rx, my, B, a4);
+  metric('TPOT 每 token 时间', rx + mr + H * 0.06, B, a4);
+}
+ return draw; })()},
+{id: "engineering_fixes", title: "工程优化思路", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  k.title(ctx, '工程优化思路', { f });
+  const lim = Math.round(0.6 * n);
+  const b1 = k.beatAt('分块预填充', Math.round(0.16 * n));
+  const b2 = k.beatAt('避免卡住解码', Math.round(0.41 * n));
+  const b3 = k.beatAt('不同 GPU', Math.round(0.68 * n));
+  const b4 = k.beatAt('不会天然提升吞吐', Math.round(0.79 * n));
+  const ia = Math.min(b2, lim - 24); // interleave starts exactly at its beat (lead already applied)
+  const sepAt = Math.min(b1 + 36, ia - 12);
+
+  // section heading: bold title + dim subtitle, rises in
+  function head(text, sub, y, at) {
+    const a = k.reveal(f, at, 16), r = k.label(ctx, text, s.x0, y + k.lift(a), { size: 'subtitle', weight: '700', alpha: a });
+    k.label(ctx, sub, s.x0 + r.w + H * 0.02, y + k.lift(a), { size: 'small', color: T.dim, alpha: a });
+  }
+  // dashed vertical cut mark
+  function cut(x, y1, y2, a) {
+    if (a <= 0) return;
+    ctx.save(); ctx.globalAlpha *= a; ctx.strokeStyle = T.ink; ctx.lineWidth = H * 0.003;
+    ctx.setLineDash([H * 0.01, H * 0.008]); ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y2); ctx.stroke(); ctx.restore();
+  }
+  // scissors: rings above the band, blades crossing it
+  function scissors(x, ry, bh, a, open) {
+    if (a <= 0) return;
+    const pv = ry - bh * 0.2, rc = ry - bh / 2 - H * 0.02, r = H * 0.011, tip = ry + bh / 2 + H * 0.012;
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(x, pv); ctx.lineCap = 'round';
+    for (const pass of [[T.bg, H * 0.009], [T.ink, H * 0.004]]) {
+      ctx.strokeStyle = pass[0]; ctx.lineWidth = pass[1];
+      for (const d of [-1, 1]) {
+        ctx.save(); ctx.rotate(d * open); ctx.beginPath(); ctx.moveTo(0, rc - pv + r); ctx.lineTo(0, tip - pv); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, rc - pv, r, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ---------- top: chunked prefill on one wide timeline (85% of safe width) ----------
+  const hy = H * 0.215;
+  head('① 分块预填充', 'Chunked Prefill', hy, 6);
+  const TL = s.w * 0.85, bx = s.x0, bh = H * 0.08, rt = H * 0.30, ry = rt + bh / 2;
+  const g = W * 0.008, dw = H * 0.1, sw = TL / 4 - dw - 2 * g, slot = sw + dw + 2 * g;
+  const lane = bh + H * 0.03, ay = rt + 2 * bh + H * 0.035;
+  const axT = k.reveal(f, 10, 30), bandT = k.ease((f - 14) / 30, 'linear'), sep = k.reveal(f, sepAt, 12);
+  const mX = k.reveal(f, ia, 16), settled = f >= ia + 16;
+  // time axis
+  k.arrow(ctx, bx, ay, bx + TL + H * 0.02, ay, { t: axT, color: T.dim, width: H * 0.003 });
+  k.label(ctx, '时间', bx + TL + H * 0.035, ay, { size: 'small', color: T.dim, alpha: axT });
+  // playhead sweeps continuously above the block row (never crosses block text)
+  const ph = bx + ((f * 5) % TL);
+  k.playhead(ctx, ph, rt - H * 0.008, H * 0.035, { t: axT, color: T.ink, alpha: 0.85 });
+  // prefill chunks P1..P4: one long band -> cut -> slide right to open the gaps
+  for (let i = 0; i < 4; i++) {
+    const xs = bx + i * (sw + g * sep), xf = bx + i * slot, x = xs + (xf - xs) * mX;
+    const hot = settled && ph >= x && ph <= x + sw;
+    k.segment(ctx, x, rt, sw, bh, { text: 'P' + (i + 1), t: Math.max(0, Math.min(1, bandT * 4 - i)), color: A, hot, radius: H * 0.003 + sep * H * 0.007 });
+  }
+  // three snips at the chunk borders
+  for (let j = 1; j <= 3; j++) {
+    const u = k.ease((f - (b1 + (j - 1) * 12)) / 12, 'linear'), cx = bx + j * sw + (j - 0.5) * g * sep;
+    if (u > 0.5) cut(cx, rt - H * 0.006, rt + bh + H * 0.006, 1 - sep);
+    if (u > 0 && u < 1) scissors(cx, ry, bh, Math.sin(Math.PI * u), 0.05 + 0.32 * (1 - u));
+  }
+  // decode blocks D1..D4: wait after the band, then dip under it and slide straight into their gaps
+  for (let i = 0; i < 4; i++) {
+    const ct = k.stagger(f, 30, i, 5, 14);
+    const xp = bx + 4 * sw + 5 * g + i * (dw + g), xf = bx + i * slot + sw + g, x = xp + (xf - xp) * mX;
+    const bob = f < ia ? Math.sin(f * 0.15 + i) * H * 0.004 : 0, dip = Math.sin(Math.PI * mX) * lane;
+    k.segment(ctx, x, rt + dip + bob, dw, bh, { text: 'D' + (i + 1), t: ct, color: B, hot: settled && ph >= x && ph <= x + dw });
+  }
+  const nt = k.reveal(f, Math.min(ia + 14, lim - 16), 16);
+  k.label(ctx, 'Decode 不再被长 Prefill 卡住', s.x1, hy + k.lift(nt), { size: 'small', color: B, weight: '600', align: 'right', alpha: nt });
+
+  // ---------- bottom: disaggregated deployment, dim placeholder from the start ----------
+  head('② 分离部署', 'Prefill / Decode 分到不同 GPU', H * 0.575, 18);
+  const pre = k.reveal(f, 12, 20), act = k.reveal(f, b3, 18);
+  const gy = H * 0.615, gw = W * 0.16, gh = H * 0.22, gx1 = bx, gx2 = bx + W * 0.36, cy = gy + gh / 2;
+  const gpu = (x, name, col, load) => {
+    k.gpuChip(ctx, x, gy + k.lift(pre), gw, gh, { label: ' ', color: T.dim, alpha: pre * 0.4 * (1 - act), load: 0.15 + 0.1 * Math.sin(f * 0.08) });
+    k.gpuChip(ctx, x, gy, gw, gh, { label: ' ', color: col, alpha: act, load: act * load });
+    const lo = { align: 'center', weight: '700', maxW: gw * 0.6 };
+    k.label(ctx, name, x + gw / 2, cy + k.lift(pre), Object.assign({ color: T.dim, alpha: pre * (1 - act) }, lo));
+    k.label(ctx, name, x + gw / 2, cy, Object.assign({ color: T.ink, alpha: act }, lo));
+  };
+  gpu(gx1, 'Prefill', A, 0.75 + 0.2 * Math.sin(f * 0.2));
+  gpu(gx2, 'Decode', B, 0.35 + 0.15 * Math.sin(f * 0.3 + 1));
+  const ax1 = gx1 + gw + H * 0.02, ax2 = gx2 - H * 0.02;
+  k.arrow(ctx, ax1, cy, ax2, cy, { t: pre, color: T.dim, dash: [H * 0.01, H * 0.01], width: H * 0.003, alpha: 0.6 * (1 - act) });
+  k.flowStream(ctx, ax1, cy, ax2 - H * 0.02, cy, { t: act, phase: f * 0.025, color: B, dots: 7 });
+  k.arrow(ctx, ax1, cy, ax2, cy, { t: act, color: B, width: H * 0.004 });
+  const po = { anchor: 'center', align: 'center', size: 'small', weight: '600', fill: k.rgba(T.bg, 0.85) };
+  k.panel(ctx, 'KV 缓存', (ax1 + ax2) / 2, cy + H * 0.07, Object.assign({ color: T.dim, stroke: k.rgba(T.dim, 0.5), alpha: pre * (1 - act) }, po));
+  k.panel(ctx, 'KV 缓存', (ax1 + ax2) / 2, cy + H * 0.07, Object.assign({ color: B, stroke: k.rgba(B, 0.5), alpha: act }, po));
+  // a K|V pair rides above the arrow from Prefill to Decode
+  if (act > 0) {
+    const kw = H * 0.13, kh = H * 0.065, u = (((f - b3) / 50) % 1 + 1) % 1;
+    k.kvPair(ctx, ax1 + kw / 2 + (ax2 - ax1 - kw) * u, cy - H * 0.06, kw, kh, { color: B, alpha: act * Math.min(1, u * 8) });
+  }
+  // warning sign: absent until its beat, then pops in
+  if (f >= b4) {
+    const wt = k.reveal(f, b4, 18), sc = k.pop(wt) * (wt >= 1 ? 1 + 0.015 * Math.sin(f * 0.2) : 1);
+    ctx.save(); ctx.translate(s.x1 - W * 0.13, cy); ctx.scale(sc, sc);
+    const r = k.panel(ctx, '吞吐不会自动提升', 0, 0, { anchor: 'center', align: 'center', weight: '700', color: T.ink, fill: k.rgba(A, 0.14), stroke: A, alpha: Math.min(1, wt * 3) });
+    k.box(ctx, r.x, r.y, r.w, r.h, { stroke: A, width: H * 0.004, glow: 0.6 + 0.3 * Math.sin(f * 0.2), alpha: wt });
+    k.box(ctx, r.x, r.y + r.h + H * 0.014, r.w * wt, H * 0.005, { fill: A, radius: 0, alpha: wt });
+    ctx.restore();
+  }
+}
+ return draw; })()},
+{id: "recap", title: "回顾", draw: (() => { function draw(ctx, f, n, W, H, T) {
+  const k = T.k, s = k.safe(ctx), A = T.accent, B = T.accent2;
+  ctx.globalAlpha = k.exit(f, n);
+  k.title(ctx, '回顾', { f });
+  const b1 = k.beatAt('并行读题', 53), b2 = k.beatAt('逐字作答', 96), b3 = k.beatAt('优化也不同', 167);
+  const gap = W * 0.05, cw = (s.w - gap) / 2, L = s.x0, R = s.x0 + cw + gap, cy0 = H * 0.22, ch = H * 0.46;
+  const pre = k.reveal(f, 8, 20), a1 = k.reveal(f, b1, 18), a2 = k.reveal(f, b2, 18), a3 = k.reveal(f, b3, 18);
+  function card(x, col, name, items, a, dir, start, seq) {
+    k.box(ctx, x, cy0 + k.lift(pre), cw, ch, { stroke: T.dim, alpha: pre * 0.35 * (1 - a) });
+    if (a <= 0) return;
+    ctx.save(); ctx.translate(dir * (1 - a) * W * 0.05, 0); ctx.globalAlpha *= a;
+    k.box(ctx, x, cy0, cw, ch, { fill: k.rgba(col, 0.07), stroke: col, width: H * 0.004, radius: H * 0.02 });
+    const pad = H * 0.05;
+    k.label(ctx, name, x + pad, cy0 + H * 0.065, { size: 'subtitle', weight: '700', color: col });
+    const ts = H * 0.075, ty = cy0 + H * 0.16;
+    for (let i = 0; i < 5; i++) {
+      const tx = x + pad + ts / 2 + i * ts * 1.3;
+      if (!seq) k.tokenChip(ctx, tx, ty, ts, { color: col, t: k.stagger(f, start, 0, 0, 14), hot: Math.sin(f * 0.15) > 0 });
+      else {
+        const c = ((f - start) / 12) % 7, t = Math.max(0, Math.min(1, c - i));
+        k.tokenChip(ctx, tx, ty, ts, { color: col, t: f < start ? 0 : t, hot: c - i > 0 && c - i < 1.5 });
+      }
+    }
+    items.forEach((it, i) => {
+      const yy = cy0 + H * (0.27 + 0.07 * i);
+      k.box(ctx, x + pad, yy - H * 0.009, H * 0.018, H * 0.018, { fill: col, radius: H * 0.004 });
+      k.label(ctx, it, x + pad + H * 0.04, yy, { weight: i ? '500' : '700', color: T.ink });
+    });
+    ctx.restore();
+  }
+  card(L, A, 'Prefill', ['并行读题', '瓶颈：算力', '指标：TTFT'], a1, -1, b1, false);
+  card(R, B, 'Decode', ['逐字作答', '瓶颈：显存带宽', '指标：TPOT'], a2, 1, b2, true);
+  const txt = '优化：分块预填充 / 分离部署', by = H * 0.775, p2 = k.reveal(f, 30, 20);
+  k.panel(ctx, txt, W / 2, by + k.lift(p2), { anchor: 'center', align: 'center', color: T.dim, stroke: k.rgba(T.dim, 0.4), alpha: p2 * (1 - a3) });
+  if (a3 > 0) {
+    const r = k.panel(ctx, txt, W / 2, by + k.lift(a3), { anchor: 'center', align: 'center', weight: '700', color: T.ink, fill: k.rgba(A, 0.1), stroke: A, alpha: a3 });
+    k.box(ctx, r.x, r.y, r.w, r.h, { stroke: A, glow: 0.4 + 0.3 * Math.sin(f * 0.2), alpha: a3, width: H * 0.003 });
+  }
+}
+ return draw; })()}
+];
+const CLIPS = {};
+T.clip = {};
+for (const [k, n] of Object.entries(CLIPS)) {
+  T.clip[k] = { n, frame: (i) => loadImg(`clip_${k}/${String(Math.min(Math.max(i, 0), n - 1) + 1).padStart(5, '0')}.jpg`) };
+}
+function paintBg() {
+  ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
+  if (T.bg_img) ctx.drawImage(T.bg_img, 0, 0, W, H);
+}
+function fallback(ctx, f, n, W, H, T, title) {
+  ctx.fillStyle = T.bg_img ? '#3a2a1c' : T.ink; ctx.font = `600 ${Math.round(H*0.06)}px ${T.font}`;
+  ctx.textAlign = 'center'; ctx.globalAlpha = Math.min(1, f / 15);
+  ctx.fillText(title, W/2, H*0.42); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+}
+window.seek = async (frame) => {
+  await bgReady;
+  let start = 0, i = 0;
+  while (i < DUR.length - 1 && frame >= start + DUR[i]) { start += DUR[i]; i++; }
+  const f = Math.min(frame - start, DUR[i] - 1), n = DUR[i];
+  const sc = SCENES[i];
+  const cl = T.clip[sc.id];
+  T.clipFrame = cl ? await cl.frame(f) : null;
+  T.scene = sc.id; T.sceneBeats = T.beats[sc.id] || [];
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  paintBg();
+  if (T.clipFrame) ctx.drawImage(T.clipFrame, 0, 0, W, H);
+  ctx.save();
+  try {
+    if (!sc.draw) throw new Error('no draw() for this scene');
+    sc.draw(ctx, f, n, W, H, T);
+  } catch (e) {
+    window.__errors.push({scene: sc.id, frame, f, error: String(e && e.message || e)});
+    ctx.restore(); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+    paintBg(); if (T.clipFrame) ctx.drawImage(T.clipFrame, 0, 0, W, H);
+    fallback(ctx, f, n, W, H, T, sc.title);
+  }
+  ctx.restore();
+};
+</script></body></html>

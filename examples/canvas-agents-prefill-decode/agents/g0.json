@@ -1,0 +1,47 @@
+{
+ "group": [
+  "title_card",
+  "prefill_phase",
+  "decode_phase"
+ ],
+ "turns": 5,
+ "rounds": 1,
+ "status": "done",
+ "error": null,
+ "tool_calls": 8,
+ "cutoffs": 0,
+ "seconds": 201.3,
+ "usage": {
+  "inputTokens": 12,
+  "outputTokens": 20809,
+  "cacheReadInputTokens": 106342,
+  "cacheWriteInputTokens": 100343
+ },
+ "scenes": {
+  "title_card": {
+   "status": "accepted",
+   "fallback": false,
+   "problems": []
+  },
+  "prefill_phase": {
+   "status": "accepted",
+   "fallback": false,
+   "problems": []
+  },
+  "decode_phase": {
+   "status": "accepted",
+   "fallback": false,
+   "problems": []
+  }
+ },
+ "log": [
+  "t1: render title_card at=[0.2, 0.5, 0.7, 0.9]: 0 errors",
+  "t1: render prefill_phase at=[0.15, 0.35, 0.7, 0.8, 0.95]: 0 errors",
+  "t2: submit title_card: accepted",
+  "t2: render prefill_phase at=[0.35, 0.72, 0.95]: 0 errors",
+  "t3: submit prefill_phase: accepted",
+  "t3: render decode_phase at=[0.1, 0.3, 0.45, 0.62, 0.8, 0.95]: 0 errors",
+  "t4: render decode_phase at=[0.5, 0.78, 0.9]: 0 errors",
+  "t5: submit decode_phase: accepted"
+ ]
+}

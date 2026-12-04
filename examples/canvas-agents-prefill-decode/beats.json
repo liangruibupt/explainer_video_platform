@@ -1,0 +1,135 @@
+[
+ {
+  "scene": "title_card",
+  "word": "先停一下",
+  "cue": "聊天气泡里光标闪烁，进度条静止",
+  "frame": 56,
+  "t": 1.87
+ },
+ {
+  "scene": "title_card",
+  "word": "逐字往外蹦",
+  "cue": "气泡中文字逐个弹出",
+  "frame": 99,
+  "t": 3.29
+ },
+ {
+  "scene": "prefill_phase",
+  "word": "并行读完",
+  "cue": "所有提示词方块同时亮起，平行箭头射入模型",
+  "frame": 83,
+  "t": 8.05
+ },
+ {
+  "scene": "prefill_phase",
+  "word": "KV 缓存",
+  "cue": "每个 token 下落出 K、V 小格，堆入右侧缓存仓库",
+  "frame": 198,
+  "t": 11.91
+ },
+ {
+  "scene": "prefill_phase",
+  "word": "第一个字",
+  "cue": "输出端弹出第一个高亮 token",
+  "frame": 250,
+  "t": 13.63
+ },
+ {
+  "scene": "decode_phase",
+  "word": "一个字一个字",
+  "cue": "输出 token 依次单个出现",
+  "frame": 50,
+  "t": 17.003
+ },
+ {
+  "scene": "decode_phase",
+  "word": "依赖前面的字",
+  "cue": "新 token 画出弯箭头连回之前的 token",
+  "frame": 132,
+  "t": 19.723
+ },
+ {
+  "scene": "decode_phase",
+  "word": "模型权重",
+  "cue": "显存方块升起“模型权重”和“KV 缓存”两条数据流，缓存仓库变高",
+  "frame": 245,
+  "t": 23.503
+ },
+ {
+  "scene": "bottleneck_metrics",
+  "word": "卡在算力",
+  "cue": "左栏计算单元图标满载变红，标签“算力受限”出现",
+  "frame": 46,
+  "t": 28.497
+ },
+ {
+  "scene": "bottleneck_metrics",
+  "word": "TTFT",
+  "cue": "左栏下方计时器出现，标“TTFT 首 token 时间”",
+  "frame": 119,
+  "t": 30.917
+ },
+ {
+  "scene": "bottleneck_metrics",
+  "word": "显存带宽",
+  "cue": "右栏细窄显存管道出现，标签“带宽受限”",
+  "frame": 197,
+  "t": 33.517
+ },
+ {
+  "scene": "bottleneck_metrics",
+  "word": "TPOT",
+  "cue": "右栏下方节拍器出现，标“TPOT 每 token 时间”",
+  "frame": 264,
+  "t": 35.757
+ },
+ {
+  "scene": "engineering_fixes",
+  "word": "分块预填充",
+  "cue": "长 Prefill 色带被切成小段",
+  "frame": 68,
+  "t": 39.917
+ },
+ {
+  "scene": "engineering_fixes",
+  "word": "避免卡住解码",
+  "cue": "小段与 Decode 方块在时间线上交错排列",
+  "frame": 167,
+  "t": 43.217
+ },
+ {
+  "scene": "engineering_fixes",
+  "word": "不同 GPU",
+  "cue": "两块 GPU 分别标 Prefill 和 Decode，箭头传递 KV 缓存",
+  "frame": 278,
+  "t": 46.937
+ },
+ {
+  "scene": "engineering_fixes",
+  "word": "不会天然提升吞吐",
+  "cue": "右下角弹出提示牌“吞吐不会自动提升”",
+  "frame": 321,
+  "t": 48.357
+ },
+ {
+  "scene": "recap",
+  "word": "并行读题",
+  "cue": "Prefill 卡片滑入",
+  "frame": 57,
+  "t": 52.89
+ },
+ {
+  "scene": "recap",
+  "word": "逐字作答",
+  "cue": "Decode 卡片滑入",
+  "frame": 100,
+  "t": 54.33
+ },
+ {
+  "scene": "recap",
+  "word": "优化也不同",
+  "cue": "底部优化方案一行淡入",
+  "frame": 171,
+  "t": 56.69
+ }
+]
