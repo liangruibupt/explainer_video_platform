@@ -26,31 +26,38 @@
 
 ## 2. 总体架构
 
+现在的实现（2026-12 更新；最初的设计用 SageMaker 异步端点、SQS 和 DynamoDB，2026-11-04 起改成下面的结构，原因见第 4 节）：
+
 ```
-浏览器（工作台 / 对话 / 工作流编辑器 / 作品集 / 设置）
-        │  HTTPS + WebSocket（任务进度）
+浏览器（工作台 / 对话 / 工作流 / 编辑器 / 任务中心 / 设置）
+        │  HTTP，只监听 127.0.0.1:8765（远程用 SSM 端口转发）；前端轮询任务进度
         ▼
-API 服务（FastAPI）── 鉴权、项目、作品、任务、工作流 CRUD
+工作室（一台 CPU 机器：FastAPI 后端 + React 前端，单用户）
         │
-        ├── 编排器：把工作流图拆成任务，按依赖顺序派发，收集结果
-        │       │
-        │       ├── Agent 节点 ──▶ Bedrock（Claude Opus 5.5 等）
-        │       ├── 代码绘制节点 ──▶ 渲染 Worker（CPU，Remotion/Playwright/Manim）
-        │       ├── 图像节点 ────▶ SageMaker 异步端点：Qwen-Image 2.1
-        │       ├── 视频节点 ────▶ SageMaker 异步端点：MiniMax H3
-        │       ├── 音乐节点 ────▶ SageMaker 异步端点：YuE2-3B
-        │       └── 配音/字幕 ──▶ Polly / Whisper（渲染 Worker 内）
-        │
-        ├── 任务队列：SQS（任务）+ DynamoDB（任务状态、工作流运行记录）
-        └── 存储：S3（模型权重缓存、输入素材、产出作品）
+        ├── 讲解视频流水线（pipeline.py）：每个作品一个后台线程，按步骤执行
+        │     Canvas：样张与设计约定 → 多个 sub-agent 线程并行写分镜（Bedrock 工具调用循环）→ 统一检查 → 评估
+        ├── 联网检索 ──▶ AgentCore Gateway（Web Search，us-east-1，IAM 签名）
+        ├── 工作流引擎：按拓扑序找上游都完成的节点，每个节点一个线程；缓存、人工审核、候选数
+        ├── 对话 Agent、动效编辑器的 Opus 助手、反馈分析 ──▶ Bedrock（Claude Opus 5.5）
+        ├── 配音 ──▶ Amazon Polly；字幕 ──▶ faster-whisper（本机 CPU）
+        ├── 渲染（本机 CPU）：Playwright（Canvas）、Remotion、three.js（3D 预演）、FFmpeg
+        ├── GPU 客户端（gpu_ec2.py）──▶ S3：jobs/<模块>/in/<id>.json（任务）和结果
+        │                                    │
+        │                                    ▼
+        │                        EC2 GPU worker（按需开机，每个模块最多一台）
+        │                          us-east-1：图像 Qwen-Image 2.1、音乐 YuE2-3B、
+        │                                     数字人 InfiniteTalk / LongCat、图生 3D Hunyuan3D-2mini
+        │                          ap-south-1：视频 MiniMax H3
+        │                          权重从同区域的 S3 桶 evp-models-<账号>-<区域> 拉取
+        └── 本机数据目录 data/：作品、工作流运行和缓存、素材、对话、通知、设置
 ```
 
 设计原则：
 
-- **GPU 只跑生成模型。** 编排、Agent 调用、代码绘制、配音、字幕都在 CPU 上，常驻成本低。
-- **控制面在 us-east-1，GPU 端点按区域部署。** 每个模块可以在多个区域各有一个端点，编排器按容量选择区域（见第 4 节）。
-- **所有生成都是异步任务。** 前端提交后拿到任务 ID，通过 WebSocket 看进度。这样冷启动几分钟也不会让请求超时。
-- **一个模型一个端点。** 用多少部署多少，和 Muse Studio 设置页一致。
+- **GPU 只跑生成模型。** 编排、Agent 调用、代码绘制、配音、字幕、渲染都在 CPU 上，常驻成本低。
+- **控制面在工作室这台机器上，GPU 按区域部署。** 每个模块一份配置（`infra/gpu_ec2/modules/<模块>.json`）写明区域、机型顺序和权重位置；视频按 MiniMax H3 许可证放在 ap-south-1（见第 4 节）。
+- **所有生成都是异步任务。** 前端提交后拿到任务 ID，轮询进度。GPU 冷启动几分钟也不会让请求超时。
+- **用多少开多少。** GPU 有任务才开机，闲置 15 分钟自己终止，开机满 4 小时强制终止；设置页每个模块一张卡片，和 Muse Studio 设置页一致。
 
 ## 3. 生成模型（阶段 2）
 

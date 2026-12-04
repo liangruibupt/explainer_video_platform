@@ -1,10 +1,23 @@
 # explainer_video_platform
 
-用一句话做出讲解视频、图像和音乐，或者用一张工作流图把它们串起来。讲解视频是原理讲解、幻灯片式讲解，不做 AI 短剧。
+用一句话做出讲解视频、图像、音乐和数字人口播，或者用一张工作流图把它们串起来。讲解视频是原理讲解、幻灯片式讲解，不做 AI 短剧。
 
-平台分两部分：
-- **基础版**：一个 agent skill 加一个本地网页工作室。Opus 5.5 写分镜和绘制代码，代码逐帧画出画面，配上 Polly 旁白、逐字字幕、背景音乐和音效，用 FFmpeg 合成 MP4。
-- **生成模块**：图像、视频、音乐、数字人四个自部署的开源模型，跑在平台自己启停的 EC2 GPU 上，闲置 15 分钟自动终止。可以单独用，也可以在讲解视频里配插图、实拍镜头和背景音乐，或在工作流里做商品口播。
+## 平台能力
+
+| 能力 | 怎么做 | 入口 |
+|---|---|---|
+| 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间设计画面 → 样张与设计约定 → 多个 sub-agent 并行写绘制代码并自查 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[Canvas sub-agent 流程](docs/CANVAS_AGENTS.md) |
+| 动效编辑 | Remotion 作品可以在剪映式编辑器里改文案、镜头和配音，Opus 助手按一句话改参数或重写一段画面 | [动效编辑器](#动效编辑器) |
+| 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
+| 编排 | 节点图工作流：缓存、人工审核、候选数、拖拽编辑器，一句话让 Agent 生成或修改工作流 | [工作流](#工作流) |
+| 对话创作 | 说一句话出图、出 MV，再说「改成夜景」只重跑需要的节点；引导创作是同一个 Agent 的表单模式 | [对话与引导创作](#对话与引导创作) |
+| 资产与管理 | 素材库（图片、音视频、3D 模型）、项目、任务中心（审核收件箱）、完成通知 | [素材库与项目](#素材库与项目)、[任务中心](#任务中心与通知) |
+| 自我改进 | 「不满意」反馈 → Opus 分析 → 聚类 → 起草 skill 修改并做改前改后对比 → 开 PR，人工合并才生效 | [反馈与改进](#反馈与改进) |
+| 云上 GPU | 平台自己启停 EC2 GPU，按需 / Spot、换可用区重试，闲置 15 分钟自动终止 | [云上 GPU](#云上-gpu) |
+
+平台分两层：
+- **基础版**：一个 agent skill（[skills/explainer-video-pipeline/](skills/explainer-video-pipeline/)）加一个本地网页工作室，只用 CPU 和 Bedrock / Polly，就能出讲解视频。
+- **生成模块**：五个自部署的开源模型，跑在平台自己启停的 EC2 GPU 上。可以单独用，也可以给讲解视频配插图、实拍镜头和背景音乐，或在工作流里串起来。
 
 ## 界面一览
 
@@ -23,73 +36,146 @@
 
 ```bash
 scripts/studio.sh start    # 打开 http://127.0.0.1:8765
+scripts/studio.sh status   # 查看是否在运行
+scripts/studio.sh stop
 ```
 
-依赖和用法见 [docs/STUDIO.md](docs/STUDIO.md)。
+- 工作室只监听 `127.0.0.1`。从另一台电脑访问时，用 SSM 端口转发或 `ssh -L` 把 8765 端口转到本地。
+- 依赖（Python venv、Playwright Chromium、带 libass 的 FFmpeg、Node）和每个页面的用法见 [docs/STUDIO.md](docs/STUDIO.md)。
+- 只用基础版、不开工作室：按 [skills/explainer-video-pipeline/SKILL.md](skills/explainer-video-pipeline/SKILL.md) 的步骤，在 agent 里一句话出片。
+- 生成模块要先在 AWS 账户里准备 GPU 后端，见 [infra/gpu_ec2/](infra/gpu_ec2/) 和 [docs/DESIGN.md](docs/DESIGN.md) 第 4 节。
 
-## 功能
+## 平台架构
+
+```mermaid
+flowchart LR
+  U[浏览器<br/>工作台 / 对话 / 工作流 / 编辑器 / 设置] -->|127.0.0.1:8765| API
+
+  subgraph Studio[工作室（一台 CPU 机器）]
+    API[FastAPI + React 前端]
+    API --> P[讲解视频流水线<br/>pipeline.py]
+    API --> WF[工作流引擎<br/>缓存 / 审核 / 候选]
+    API --> CH[对话 Agent]
+    API --> ME[动效编辑器 + Opus 助手]
+    API --> FB[反馈与改进]
+    API --> MG[素材库 / 项目 / 任务中心 / 设置]
+    CH --> WF
+    WF --> P
+    P --> R[渲染：Playwright Canvas /<br/>Remotion / three.js 预演]
+    P --> AV[Whisper 字幕 · 混音 · FFmpeg]
+    P --> CA[Canvas sub-agents<br/>样张 + kit → 并行分镜 → 统一检查 → 评估]
+    CA --> R
+    P --> G[GPU 客户端 gpu_ec2]
+    WF --> G
+    D[(data/：作品、工作流缓存、<br/>素材、对话、通知)]
+  end
+
+  P --> WS[AgentCore Gateway<br/>Web Search]
+  P & WF & CH & ME & FB & CA --> B[Bedrock<br/>Claude Opus 5.5]
+  P & WF --> PO[Amazon Polly]
+  G -->|任务 JSON + 结果| S3[(S3 任务队列<br/>和模型权重缓存)]
+  S3 --- E1[EC2 GPU worker<br/>图像 · 音乐 · 数字人 · 图生 3D<br/>us-east-1]
+  S3 --- E2[EC2 GPU worker<br/>视频 MiniMax H3<br/>ap-south-1]
+  FB -->|起草修改| GH[GitHub PR<br/>人工合并]
+```
+
+- **GPU 只跑生成模型。** 编排、Agent、代码绘制、配音、字幕、渲染都在工作室这台 CPU 机器上。
+- **GPU 按任务开机。** 客户端把任务写进 S3，没有实例时启动一台；worker 处理完任务，闲置 15 分钟后自己终止，开机满 4 小时强制终止。每个模块最多一台。
+- **所有生成都是异步任务。** 前端提交后轮询进度，GPU 冷启动几分钟也不会让请求超时。
+- 设计取舍（为什么用 EC2 而不是 SageMaker、各模块的区域和机型）见 [docs/DESIGN.md](docs/DESIGN.md)。
+
+## 功能模块
 
 ### 讲解视频（工作台）
 
 1. 写一句主题，选时长（30–120 秒）、横屏或竖屏。
-2. Opus 5.5 写分镜和每一段的 Canvas 绘制代码，画面逐步搭起图表、箭头、标注。
-3. Polly 合成旁白：多音字按拼音读（如调优），英文词按英语读，缩写逐个字母读。每段时长由真实语音长度决定。
-4. Whisper 生成逐字高亮字幕。音效按帧放置，背景音乐在人声出现时自动压低。
-5. 可选背景：例如北宋地图，地点按经纬度标在正确位置（见 [苏轼示例](examples/sushi-8-places/)）。
-6. 可选 AI 素材，和配音同时生成：
+2. 理解需求并联网检索（Amazon Bedrock AgentCore Web Search）：Opus 写检索词，只保留有出处的事实，作品页列出资料来源。
+3. Opus 5.5 写旁白和分镜，每段标出关键词（beat）和这时画面上要出现什么。
+4. Polly 合成旁白：多音字按拼音读（如调优），英文词按英语读，缩写逐个字母读。每段时长由真实语音长度决定；Whisper 的字级时间把每个关键词换算成帧，画面在说到这个词时变化。
+5. Canvas 渲染时，画面由多个 sub-agent 并行完成（[docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）：
+   - **样张与设计约定**：Opus 挑信息最密的一段写样张，同时写出 `style.json`（配色、字号、安全区、转场）和共用画法库 `kit.js`，自己截图检查最多 2 轮。勾选「样张需人工确认」时，任务停下等你通过或带意见重做。
+   - **并行分镜**：每个 sub-agent 负责相邻 2–3 段，循环执行写代码 → 静态检查 → 渲染截图 → 自己看 → 改，满意了再提交。
+   - **统一检查**：全片总览图 + 组与组交界的帧，一次视觉调用找风格不一致、重叠、出界、压字幕，问题交回原来的 sub-agent 改。
+   - **评估**：音画时长、帧数、标题卡兜底、旁白和音乐电平、长时间静止、关键词时刻画面是否变化、字幕覆盖率，写成评估报告。
+   - 实测 60 秒横屏一支约 15–17 分钟、Bedrock 约 $3.3；设 `EVP_CANVAS_AGENTS=0` 可回到旧流程（每段一次 Opus 调用，约 3 分钟、$0.6）。
+6. Whisper 生成逐字高亮字幕。音效按帧放置，背景音乐在人声出现时自动压低。
+7. 可选背景：例如北宋地图，地点按经纬度标在正确位置（见 [苏轼示例](examples/sushi-8-places/)）。
+8. 可选 AI 素材，和配音同时生成：
    - **AI 插图**（最多 4 张）：分镜挑出适合配图的段落，作为整幅背景或左右半幅。
    - **AI 视频镜头**（最多 2 段）：5 秒实拍感镜头，循环到整段长度，作为背景，上面叠文字和图表。
    - **AI 背景音乐**：按主题写英文风格词生成纯音乐。生成后用 Whisper 检查，有人声就重试，再不行退回古琴或合成垫乐。
-7. 音乐也可以选合成垫乐、公有领域古琴录音（《秋风词》）或不要音乐。
-8. 可选渲染方式「Remotion 动效卡」（见 [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)）：
-   - Opus 从 [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) 的 122 张镜头配方卡里给每段挑一张，再参考卡片的 Remotion 实现写成 React 组件。写坏的段落重写一次，再不行退回标题卡。
-   - 版面检查（默认开，`EVP_LAYOUT_CHECK=0` 关闭）：每段渲染 5 张截图（2 张入场中、3 张画面稳定后），一次 Opus 视觉调用找出被裁切、重叠、大片空白、遮住标题、字太小等可见问题；有明显问题（裁切、重叠、遮住标题、侵入字幕区、字小到看不清）才带着问题清单重写一次并复查：复查不再有明显问题才算「已修复」，明显问题变少记为「有改善」，否则保留原版本；字偏小、留白只记录（「已记录」），不重写。所有截图一次打包渲染。结果和耗时明细记在 `remotion/.check/result.json`。
-   - 字幕、配音、音效都在 Remotion 里渲染，每个作品留下一个完整的 Remotion 工程。
-   - 作品页点「在动效编辑器中打开」，进入 shotcraft 的剪映式动效编辑器（多轨时间线、属性面板、实时预览）：可以改字幕和每段的文案、颜色、字号，挪动、裁剪、变速镜头，换成别的动效卡。
-   - 「保存为新版本」渲染出 v2、v3……，原片保留。配音轨锁定：保存时总是恢复原配音；镜头和配音偏离超过 0.5 秒会提示。
-   - 编辑器右侧有「Opus 助手」对话面板（见 [docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)）：用一句话改标题、颜色、字幕文字、镜头时长和速度，2–3 秒出结果，点「应用修改」后编辑器即时刷新，可撤销；要改画面结构（如「柱状图换成折线图」）时，Opus 重写这一段代码，经类型检查、静帧和版式检查后给出新静帧，约 80 秒，确认后才替换，可一键撤销。
-   - 「配音」面板（见 [docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)）：改了画面数据后，「检查一致性」让 Opus 通读全片的旁白、字幕和画面参数，找出对不上的地方并起草修改；「重新配音改动的段落」只重配改过的段落，同一个 Polly 声音、不变速，整条重新混音，改过的段落用 Whisper 重新对齐字幕，约 15–50 秒；应用后保存为新版本即可出片。每个版本保存自己的配音，切换版本时配音跟着切换。重配前会抽一段没改的旁白重新合成比对，声音若有变化会提示整片重配。
-   - 编辑器经 studio 的 `/motion/` 路径访问，同一条端口转发即可。每台机器先运行一次 `infra/motion/setup.sh`。
-9. 可选渲染方式「3D 白模预演」（见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)）：
-   - Opus 按分镜写规划：带真实尺寸（米）的 3D 资产、布景、每段一个镜头（相机路径、动作、标注、剖切），时间点写成旁白里的字（例如「点火」）。
-   - 资产和配音同时构建；Whisper 字幕出来后，镜头编译器把每个字换算成帧，逐帧检查相机穿模、目标出画、跳变等问题。有 error 的镜头带着报告让 Opus 重写，最多 2 轮，还不行换成自动环绕镜头。
-   - 本机 CPU 用 Remotion + three.js（SwiftShader 软件 WebGL）渲染，每个镜头一个独立片段，再出带字幕和配音的成片。1080p 带阴影每秒约 5–6 帧。
-   - 作品页多一个「镜头」标签：静帧、俯视路径图、检查报告、独立片段，可以单独重渲一个镜头。
+9. 音乐也可以选合成垫乐、公有领域古琴录音（《秋风词》）或不要音乐。
 
-### 3D 资产（素材库）
+三种渲染方式：
 
-素材库的「3D 模型」标签（见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md) 第 4 节）：
-- 三种来源，都存成带真实尺寸的 GLB：一句话写参数化规格（Opus，机械、建筑、示意结构）；图生 3D（Qwen-Image 概念图 + Hunyuan3D-2mini，见 [docs/MESH.md](docs/MESH.md)：g7.2xlarge 从 0 冷启动约 6 分钟，热机一个模型约 14 秒）；上传 GLB 后按目标尺寸缩放。
-- 构建后校验尺寸、落地、关节活动范围，生成 4 秒转台视频。卡片悬停播放转台，点开是 three.js 查看器，可以拖动自由度滑块（例如曲轴转角）看联动。
+| 渲染方式 | 画面 | 检查 | 说明 |
+|---|---|---|---|
+| Canvas（默认） | 每段一个 Canvas 2D `draw()` 函数，共用同一份设计约定和 `kit.js`，由并行的 sub-agent 写成；Playwright 逐帧截图 | sub-agent 自己截图检查；全片统一检查；评估报告。写坏的段落换成标题卡 | [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) |
+| Remotion 动效卡 | Opus 从 [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) 的 122 张镜头配方卡里给每段挑一张，写成 React 组件 | 版面检查：每段 5 张截图，一次视觉调用找出裁切、重叠、侵入字幕区等问题，有明显问题就带着清单重写一次（`EVP_LAYOUT_CHECK=0` 关闭） | [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md) |
+| 3D 白模预演 | Opus 规划带真实尺寸（米）的 3D 资产、布景和每段的镜头，时间点写成旁白里的字（例如「点火」）；Remotion + three.js 在 CPU 上渲染 | 镜头编译器把字换算成帧，逐帧检查相机穿模、目标出画、跳变；有 error 的镜头让 Opus 重写，最多 2 轮，还不行换成自动环绕镜头 | [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md) |
+
+3D 预演在 1080p 带阴影时每秒约渲染 5–6 帧；作品页多一个「镜头」标签：静帧、俯视路径图、检查报告、独立片段，可以单独重渲一个镜头。
+
+### 动效编辑器
+
+Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品页点「在动效编辑器中打开」，进入 shotcraft 的剪映式编辑器（多轨时间线、属性面板、实时预览）。
+
+- 改字幕和每段的文案、颜色、字号，挪动、裁剪、变速镜头，换成别的动效卡。「保存为新版本」渲染出 v2、v3……，原片保留。
+- **Opus 助手**（[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)）：一句话改标题、颜色、字幕、镜头时长和速度，2–3 秒出结果，可撤销；要改画面结构（如「柱状图换成折线图」）时 Opus 重写这一段代码，经类型检查、静帧和版式检查后给出新静帧，约 80 秒，确认后才替换。
+- **配音面板**（[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)）：「检查一致性」让 Opus 通读旁白、字幕和画面参数，找出对不上的地方并起草修改；「重新配音改动的段落」只重配改过的段落，用 Whisper 重新对齐字幕，约 15–50 秒。每个版本保存自己的配音。
+- 编辑器经工作室的 `/motion/` 路径访问，同一条端口转发即可。每台机器先运行一次 `infra/motion/setup.sh`。
 
 ### 单独生成
 
 | 页面 | 模型 | 能做什么 |
 |---|---|---|
-| 图像 | Qwen-Image 2.1 | 1080p 图片，16:9 / 9:16 / 1:1，可选透明背景 PNG |
-| AI 视频 | MiniMax H3 | 768p、5 秒、带声音的片子，16:9 或 9:16 |
-| 音乐 | YuE2-3B | 歌曲或纯音乐，48 kHz 立体声 FLAC，附乐谱。可写「编排说明」控制乐器和段落，不会被唱出来 |
-| 数字人 | InfiniteTalk（默认）、LongCat-Video-Avatar 1.5 | 一张人像（或参考视频）加口播稿（Polly 合成）或音频，生成口型同步、带头部和上半身动作的口播视频，480p / 720p，横屏或竖屏 9:16。超过 55 秒的口播自动分段（按句子或停顿切开，每段从原人像生成再拼接，人像不会越来越不像）。用于电商口播、商超口播、直播间预录片段，离线生成，不是实时直播。只用有权使用的人像 |
+| 图像 | Qwen-Image 2.1 | 1080p 图片，16:9 / 9:16 / 1:1，可选透明背景 PNG。[docs/IMAGE.md](docs/IMAGE.md) |
+| AI 视频 | MiniMax H3 | 768p、5 秒、带声音的片子，16:9 或 9:16。[docs/VIDEO.md](docs/VIDEO.md) |
+| 音乐 | YuE2-3B | 歌曲或纯音乐，48 kHz 立体声 FLAC，附乐谱。可写「编排说明」控制乐器和段落，不会被唱出来。[docs/MUSIC.md](docs/MUSIC.md) |
+| 数字人 | InfiniteTalk（默认）、LongCat-Video-Avatar 1.5 | 一张人像（或参考视频）加口播稿（Polly 合成）或音频，生成口型同步、带头部和上半身动作的口播视频，480p / 720p，横屏或竖屏。超过 55 秒自动按句子分段再拼接。用于电商、商超口播和直播间预录片段，离线生成，不是实时直播。只用有权使用的人像。[docs/AVATAR.md](docs/AVATAR.md) |
+| 3D 模型（素材库） | Opus 参数化规格；Qwen-Image 概念图 + Hunyuan3D-2mini | 一句话写参数化规格（机械、建筑、示意结构），或图生 3D，或上传 GLB 后按目标尺寸缩放；都存成带真实尺寸的 GLB，生成 4 秒转台视频，查看器里可以拖动自由度滑块看联动。[docs/MESH.md](docs/MESH.md) |
 
-每个页面顶部显示 GPU 状态：已就绪、启动中，或已缩到 0（提交后自动启动）。
+每个生成页顶部显示 GPU 状态：已就绪、启动中，或已缩到 0（提交后自动启动）。
 
 ### 工作流
 
-`/workflow` 页面用节点图把生成步骤串起来，设计和实测见 [docs/WORKFLOW.md](docs/WORKFLOW.md)。
+`/workflow` 用节点图把生成步骤串起来，设计和实测见 [docs/WORKFLOW.md](docs/WORKFLOW.md)。
 
-- **节点库**：文本输入；Agent 写作、写词、写图像/视频提示词、写音乐风格；Qwen-Image 生图、MiniMax H3 生视频（可用首帧图）、YuE2 生成音乐；Polly 语音合成、数字人口播；讲解视频（整条基础版流水线作为一个节点）；配乐合成；人工审核；自动质检（时长、分辨率、响度、纯音乐里有没有人声）；保存作品。
-- **快捷开始**：一句话做 MV、科普讲解视频（AI 插图 + AI 背景音乐）、封面图；模板「商品口播（数字人）」：商品介绍 → 口播稿 → 审核 → 语音 → 人像 → 数字人 → 审核 → 保存。
-- **一句话生成工作流**：Agent 读节点声明写出工作流，校验不通过就带着错误重写，最多 3 轮。实测 5 个不同的句子都是第 1 轮通过。右侧「AI 助手」用同样的方法按一句话改图，页面显示改了什么。
-- **缓存**：每个节点的结果按「类型 + 参数 + 输入」缓存。实测把 MV 的视频 seed 改掉重跑，歌词、歌、图、提示词 5 个节点全部命中缓存，2 分钟就能审核（第一次 14 分钟）。
-- **人工审核和重跑**：审核节点暂停运行等批准或打回；失败的节点可以单独重跑，上游不动。
+- **节点库**：文本输入、素材输入；Agent 写作、写词、写图像/视频提示词、写音乐风格；生图、生视频（可用首帧图）、生成音乐；Polly 语音合成、数字人口播；讲解视频（整条基础版流水线作为一个节点）；配乐合成；人工审核；自动质检（时长、分辨率、响度、纯音乐里有没有人声）；保存作品。
+- **快捷开始**：一句话做 MV、科普讲解视频（AI 插图 + AI 背景音乐）、封面图、商品口播（数字人）。
+- **一句话生成工作流**：Agent 读节点声明写出工作流，校验不通过就带着错误重写，最多 3 轮。实测 5 个不同的句子都是第 1 轮通过。右侧「AI 助手」按一句话改图，页面显示改了什么。
+- **拖拽编辑器**（`/workflow/edit/:id`）：节点库、按端口类型连线、参数面板、自动布局、校验、保存、运行，节点位置随工作流保存。
+- **缓存**：每个节点的结果按「类型 + 参数 + 输入」缓存。实测把 MV 的视频 seed 改掉重跑，上游 5 个节点全部命中缓存，2 分钟就能审核（第一次 14 分钟）。
+- **候选数**：GPU 生成节点可以设 2–4 个候选（seed、seed+1…），审核时选一个往下走；候选全部来自缓存时沿用上次的选择。
+- **人工审核和重跑**：审核节点暂停等批准或打回；失败的节点可以单独重跑，上游不动。
+
+### 对话与引导创作
+
+`/chat` 和 `/guide`，设计见 [docs/DESIGN.md](docs/DESIGN.md) 第 7 节。
+
+- Agent 判断要图像、视频、音乐还是组合，信息不够时最多追问 3 次，然后生成工作流、校验并运行。进度、中间结果和审核都在对话里显示。
+- 说「改成夜景」时 Agent 只改需要改的节点，其余节点命中缓存。实测改图只重跑 2 个节点，89 秒出图。
+- 「引导创作」是同一个 Agent 的 3 步表单，适合不熟悉提示词的用户。
+
+### 素材库与项目
+
+`/library` 和 `/projects`：上传图片、音频、视频和 GLB（按文件头校验格式，上限 200 MB，自动生成缩略图和元数据），导入已生成的作品，在工作流里用「素材输入」节点引用；作品和素材可以按项目分组。
+
+### 任务中心与通知
+
+`/tasks` 把讲解视频、单页生成和工作流运行放在一个列表里，带审核收件箱（预览、候选选择）。完成、失败、等待审核时发通知：页面内的铃铛，设置里打开后也弹浏览器通知；服务重启后不重复通知。
+
+### 设置
+
+`/settings`：每个 GPU 模块一张卡片（状态、实例、价格、容量尝试顺序、worker 日志、带确认的开关机）、本月成本和预算、S3 模型缓存、通知和外观设置。
 
 ### 反馈与改进
 
-`/feedback` 页面（系统组，任务中心旁边），设计见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节，接口见 [docs/STUDIO.md](docs/STUDIO.md)。
+`/feedback`，设计见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节。
 
 - 作品页、工作流、图像、视频、音乐、数字人页都有「不满意」按钮：选原因（画面、声音、字幕、内容、节奏、其他）并写一句话。系统保存当时的运行记录、质检指标和 skill 版本。
 - Opus 分析问题出在哪一层：偶然失败就用新 seed 或新提示词重跑那一步；规则问题归进聚类（例如 `storyboard:overrun_duration`）。
-- 同一聚类累计 3 条反馈，系统在单独的 git 工作区起草对 skill 的最小修改（只允许改几个固定文件），用同一个输入跑改前和改后并比较质检指标。改善了才开 GitHub PR，**只有人工合并后才生效**；没改善就留作草稿。
+- 同一聚类累计 3 条反馈，系统在单独的 git 工作区起草对 skill 的最小修改，用同一个输入跑改前和改后并比较质检指标。改善了才开 GitHub PR，**只有人工合并后才生效**。
 - 每个任务和工作流运行都记录 `skill_version` 和 `skill_commit`。
 
 ### 云上 GPU
@@ -105,13 +191,31 @@ scripts/studio.sh start    # 打开 http://127.0.0.1:8765
 | 视频 | ap-south-1（按 MiniMax H3 许可证的地区限制） | Spot g7e.4xlarge | 12.5 分钟 | 一条约 52 秒 |
 | 音乐 | us-east-1 | 按需 g5.2xlarge | 9 分钟 | 4 分钟纯音乐约 3 分钟 |
 | 数字人 | us-east-1 | Spot g7e.4xlarge | 13 分钟 | 480P 快速每秒视频约 27 秒（90 秒口播自动分 2 段，约 40 分钟）；竖屏 9:16 480P 约 24 秒 |
+| 图生 3D | us-east-1 | g7.2xlarge | 约 6 分钟 | 一个模型约 14 秒 |
 
-## 示例
+## 平台能力的样例
 
-| 示例 | 内容 |
-|---|---|
-| [examples/llm-prefill-decode/](examples/llm-prefill-decode/) | 竖屏，LLM 推理的 Prefill 与 Decode，100 秒 |
-| [examples/sushi-8-places/](examples/sushi-8-places/) | 横屏，苏轼一生停留的 8 个地方，北宋地图背景，古琴配乐 |
+| 样例 | 能力 | 预览 |
+|---|---|---|
+| [examples/canvas-agents-prefill-decode/](examples/canvas-agents-prefill-decode/) | 讲解视频（Canvas sub-agent 流程）：横屏，LLM 推理的 Prefill 和 Decode，58.6 秒；12 条带出处的事实、19 个关键词对齐、样张人工意见前后对比、评估报告、新旧流程对比 | <img src="examples/canvas-agents-prefill-decode/poster.jpg" width="280"> |
+| [examples/llm-prefill-decode/](examples/llm-prefill-decode/) | 讲解视频（旧 Canvas 流程）：竖屏，LLM 推理的 Prefill 与 Decode，100 秒 | <img src="examples/llm-prefill-decode/output/poster.jpg" width="180"> |
+| [examples/sushi-8-places/](examples/sushi-8-places/) | 讲解视频 + 自定义背景：横屏，苏轼一生停留的 8 个地方，北宋地图背景，古琴配乐 | <img src="examples/sushi-8-places/output/poster.jpg" width="280"> |
+| [server/app/previs/examples/four_stroke/](server/app/previs/examples/four_stroke/) | 3D 白模预演：四冲程发动机，镜头按旁白卡点（[实测](docs/PREVIS_CONTRACT.md)） | <img src="docs/media/previs/real-916-final.jpg" width="280"> |
+| [docs/MESH.md](docs/MESH.md) | 图生 3D：Qwen-Image 概念图 → Hunyuan3D-2mini → 放进 3D 布景 | <img src="docs/media/previs/mesh_cat_in_set.jpg" width="280"> |
+| [examples/avatar/](examples/avatar/) | 数字人口播：InfiniteTalk / LongCat，横屏、竖屏、90 秒自动分段；工作流「商品口播」成片 | <img src="examples/avatar/wf_product_pitch_milk_sheet.jpg" width="280"> |
+
+## 能力路线图
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| 1 | 基础版 skill + 工作室（工作台、作品详情、作品集、任务中心） | 已完成 |
+| 2 | 云端生成：图像、视频、音乐，自管 EC2 GPU，闲置自动终止；接入工作室 | 已完成 |
+| 2b | 数字人：InfiniteTalk / LongCat 口播视频，数字人页面、工作流节点和「商品口播」模板 | 已完成（实测见 [docs/AVATAR.md](docs/AVATAR.md)） |
+| 3 | 工作流编排 + Agent 生成工作流 | 已完成：节点库、校验、缓存、人工审核、Agent 生成和改图、模板、工作流页面 |
+| 4 | 进阶界面：对话创作、引导创作、拖拽工作流编辑器 + 候选数、素材库与项目、任务中心与通知、设置 | 已完成（[PR #19](https://github.com/liangruibupt/explainer_video_platform/pull/19)，真实 GPU 验收：对话出图、模板出 MV 并选候选、编辑器改参数重跑）。还没做：深色主题的样式；按模块统计成本要先在付款账户激活 `project` / `module` 成本分配标签 |
+| 5 | 差评驱动的 skill 自动改进（以 PR 形式提交，人工批准） | 已完成：不满意按钮、快照与质检、Opus 分析、聚类、起草 PR、改前改后对比（实测见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节） |
+| 6 | 3D 白模预演：参数化 / 图生 3D 资产、按旁白卡点的镜头、逐镜头检查和渲染 | 已完成，见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、图生 3D 实测见 [docs/MESH.md](docs/MESH.md) |
+| 7 | Canvas sub-agent 流程：联网检索、按词级时间设计分镜、样张与设计约定（可人工确认）、并行自查 sub-agent、统一检查、自动评估 | 已完成（[PR #57](https://github.com/liangruibupt/explainer_video_platform/pull/57)，见 [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）。进行中：5 个题目的新旧流程盲评；Canvas 画风预置（来自 awesome-opus5-5-videos 和 video-shotcraft）；设计步骤提速 |
 
 ## 目录
 
@@ -119,29 +223,22 @@ scripts/studio.sh start    # 打开 http://127.0.0.1:8765
 |---|---|
 | [skills/explainer-video-pipeline/](skills/explainer-video-pipeline/) | 基础版 skill：`SKILL.md`、脚本、示例 |
 | [server/](server/)、[web/](web/) | 工作室：FastAPI 后端，React 前端 |
+| [server/app/canvas/](server/app/canvas/) | Canvas sub-agent 流程：检索、分镜与关键词、样张与设计约定、并行 sub-agent、统一检查、评估 |
+| [server/app/previs/](server/app/previs/) | 3D 白模预演：规划、参数化资产构建、镜头编译和检查、Remotion 工程 |
 | [infra/gpu_ec2/](infra/gpu_ec2/) | EC2 GPU 后端：模块配置、worker、控制脚本、最小权限角色脚本 |
 | [infra/image/](infra/image/)、[infra/video/](infra/video/)、[infra/music/](infra/music/) | 三个模块的推理容器；SageMaker 部署脚本作为 g5/g4dn 的备用方案 |
 | [infra/avatar/](infra/avatar/) | 数字人模块：一个镜像两个模型（InfiniteTalk、LongCat），权重拷贝、构建机、测评脚本 |
+| [infra/mesh/](infra/mesh/)、[infra/previs/](infra/previs/) | 图生 3D 容器、构建机、权重；3D 渲染的共享 Node 依赖和基准测试 |
+| [infra/motion/](infra/motion/) | 动效编辑器的安装脚本 |
+| [infra/websearch/](infra/websearch/) | 联网检索：AgentCore Gateway + Web Search 的建立脚本（$7 / 1000 次查询） |
 | [infra/budget/](infra/budget/) | AWS 成本告警配置 |
+| [examples/](examples/) | 样例作品和数字人测试结果 |
 | [docs/STUDIO.md](docs/STUDIO.md) | 工作室的功能、制作步骤、接口和运行方式 |
-| [server/app/previs/](server/app/previs/) | 3D 白模预演：规划、参数化资产构建、镜头编译和检查、Remotion 工程；示例 [four_stroke](server/app/previs/examples/four_stroke/) |
-| [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MESH.md](docs/MESH.md) | 3D 白模预演的接口约定和实测；图生 3D 模块 |
-| [infra/previs/](infra/previs/)、[infra/mesh/](infra/mesh/) | 3D 渲染的共享 Node 依赖和基准测试；图生 3D 容器、构建机、权重 |
-| [docs/WORKFLOW.md](docs/WORKFLOW.md) | 工作流：格式、节点、编排器、缓存、审核、Agent 生成、接口和实测 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 平台总体设计：架构、GPU 后端选择、工作流、对话创作、自我改进、阶段与验收 |
-| [docs/IMAGE.md](docs/IMAGE.md)、[docs/VIDEO.md](docs/VIDEO.md)、[docs/MUSIC.md](docs/MUSIC.md)、[docs/AVATAR.md](docs/AVATAR.md) | 四个生成模块的设计和实测数据（数字人接口约定见 [docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)） |
-
-## 路线图
-
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| 1 | 基础版 skill + 工作室（工作台、作品详情、作品集、任务中心） | 已完成 |
-| 2 | 云端生成：图像、视频、音乐，自管 EC2 GPU，闲置自动终止；接入工作室 | 已完成 |
-| 2b | 数字人：InfiniteTalk / LongCat 口播视频，数字人页面、工作流节点和「商品口播」模板 | 已完成（实测见 docs/AVATAR.md） |
-| 3 | 工作流编排 + Agent 生成工作流 | 已完成：节点库、校验、缓存、人工审核、Agent 生成和改图、模板、工作流页面（还没有拖拽编辑和候选数） |
-| 4 | 进阶界面：对话创作、工作流编辑器、设置 | 设计中 |
-| 5 | 差评驱动的 skill 自动改进（以 PR 形式提交，人工批准） | 已完成：不满意按钮、快照与质检、Opus 分析、聚类、起草 PR、改前改后对比（实测见 docs/DESIGN.md 第 8 节） |
-| 6 | 3D 白模预演：参数化 / 图生 3D 资产、按旁白卡点的镜头、逐镜头检查和渲染 | 已完成，见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、图生 3D 实测见 [docs/MESH.md](docs/MESH.md) |
+| [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) | Canvas sub-agent 流程：为什么这样设计、步骤、工具循环、人工确认、检索、评估、实测和新旧对比 |
+| [docs/WORKFLOW.md](docs/WORKFLOW.md) | 工作流：格式、节点、编排器、缓存、审核、候选数、Agent 生成、接口和实测 |
+| [docs/IMAGE.md](docs/IMAGE.md)、[docs/VIDEO.md](docs/VIDEO.md)、[docs/MUSIC.md](docs/MUSIC.md)、[docs/AVATAR.md](docs/AVATAR.md)、[docs/MESH.md](docs/MESH.md) | 各生成模块的设计和实测数据 |
+| [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)、[docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)、[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)、[docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)、[docs/PHASE4_CONTRACTS.md](docs/PHASE4_CONTRACTS.md)、[docs/PHASE5_CONTRACTS.md](docs/PHASE5_CONTRACTS.md)、[docs/CANVAS_AGENTS_CONTRACT.md](docs/CANVAS_AGENTS_CONTRACT.md) | 各功能并行开发时的接口约定 |
 
 ## 来源
 
@@ -156,5 +253,6 @@ scripts/studio.sh start    # 打开 http://127.0.0.1:8765
 - 音乐模型 YuE2-3B：CC BY-NC 4.0，限制商用。
 - 视频模型 MiniMax H3：MiniMax H3 Community License，授权地区不包括欧盟、英国、韩国和美国。
 - 数字人模型 InfiniteTalk、Wan2.1：Apache-2.0；LongCat-Video-Avatar：MIT；4 步 lightx2v LoRA 的仓库没有写许可证，本项目只做个人、非商业使用。人像必须是本人、已同意的他人或 AI 生成的虚构人物；输出不加水印。
+- 图生 3D 模型 Hunyuan3D-2mini：[Tencent Hunyuan 3D 2.0 Community License](https://huggingface.co/tencent/Hunyuan3D-2/blob/main/LICENSE.txt)，授权地区不包括欧盟、英国和韩国。
 
 详见 [设计文档](docs/DESIGN.md) 第 3 节和 [docs/VIDEO.md](docs/VIDEO.md)。MIT 只覆盖本仓库的代码，不改变这些模型的许可条款。
