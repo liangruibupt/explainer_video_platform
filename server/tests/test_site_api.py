@@ -41,6 +41,13 @@ class FakeAssets:
         self.metas[m["id"]] = m
         return m
 
+    def confirm_owner(self, aid, confirmed=True):
+        m = self.metas[aid]
+        if m.get("license"):
+            raise ValueError("这个模型有许可证，不需要确认版权")
+        m.update(owner_confirmed=confirmed, deploy_ok=confirmed)
+        return dict(m)
+
     def import_glb(self, path, meta, log=None):
         assert path.read_bytes()[:4] == b"glTF"
         self.calls.append(("glb", meta))
@@ -54,8 +61,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(P, "ROOT", tmp_path / "sites")
     fa = FakeAssets(tmp_path / "sites" / "_assets")
     mod = types.ModuleType("app.site.assets")
-    for k in ("ROOT", "load_asset", "check_license", "import_sketchfab", "import_glb"):
+    for k in ("ROOT", "load_asset", "check_license", "import_sketchfab", "import_glb", "confirm_owner"):
         setattr(mod, k, getattr(fa, k))
+    mod.list_assets = lambda: [dict(m) for m in fa.metas.values()]
     monkeypatch.setitem(sys.modules, "app.site.assets", mod)
     monkeypatch.setattr(site_pkg, "assets", mod, raising=False)
     started = []
@@ -409,3 +417,15 @@ def test_startup_hook_recovers(env):
     with TestClient(app):
         pass
     assert P.read_job(sid)["status"] == "failed"
+
+
+def test_owner_confirmation_endpoint(env):
+    env.fa.metas["mine"] = {"id": "mine", "name": "M", "source": "upload", "license": "",
+                            "deploy_ok": False, "owner_confirmed": False}
+    env.fa.metas["cc"] = {"id": "cc", "name": "C", "source": "upload", "license": "CC0", "deploy_ok": True}
+    row = next(a for a in env.get("/api/sites/assets").json() if a["id"] == "mine")
+    assert row["needs_owner"] is True and row["owner_confirmed"] is False and row["deploy_ok"] is False
+    r = env.post("/api/sites/assets/mine/owner", json={"confirmed": True})
+    assert r.status_code == 200 and r.json()["deploy_ok"] is True and r.json()["owner_confirmed"] is True
+    assert env.post("/api/sites/assets/cc/owner", json={"confirmed": True}).status_code == 422
+    assert env.post("/api/sites/assets/nope/owner", json={"confirmed": True}).status_code == 404

@@ -200,6 +200,9 @@ function ModelPicker({ picked, setPicked }) {
   const toggle = (id) => setPicked((p) => (p.some((x) => x.id === id) ? p.filter((x) => x.id !== id)
     : [...p, { id, role: p.some((x) => x.role === 'hero') ? 'support' : 'hero' }]))
   const setRole = (id, role) => setPicked((p) => p.map((x) => (x.id === id ? { ...x, role } : role === 'hero' && x.role === 'hero' ? { ...x, role: 'support' } : x)))
+  const confirmOwner = async (id, confirmed) => {
+    try { await api(`/sites/assets/${id}/owner`, { method: 'POST', body: JSON.stringify({ confirmed }) }); load() } catch (e) { setErr(e.message) }
+  }
   const added = (m) => { load(); if (m?.id) setPicked((p) => (p.some((x) => x.id === m.id) ? p : [...p, { id: m.id, role: p.some((x) => x.role === 'hero') ? 'support' : 'hero' }])) }
   return (
     <div className="st-block">
@@ -220,6 +223,13 @@ function ModelPicker({ picked, setPicked }) {
                     {m.real_size_m?.value ? ` · ${m.real_size_m.value} 米` : ''}
                     {m.parts ? ` · ${m.parts} 个部件` : ''}
                   </div>
+                  {m.named_parts?.length > 0 && <div className="st-meta" title="视觉标注的部件">{m.named_parts.slice(0, 8).join('、')}</div>}
+                  {m.needs_owner && (
+                    <label className="st-meta" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input type="checkbox" checked={!!m.owner_confirmed} onChange={(e) => confirmOwner(m.id, e.target.checked)} />
+                      我拥有这个模型的版权（勾选后才能部署）
+                    </label>
+                  )}
                 </span>
                 <LicensePill m={m} />
                 <select disabled={!sel} value={sel?.role || 'support'} onChange={(e) => setRole(m.id, e.target.value)}>

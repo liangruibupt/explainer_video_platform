@@ -193,6 +193,10 @@ def asset_public(m: dict) -> dict:
             "deploy_ok", "attribution", "real_size_m", "bbox_m", "raw", "web", "created")
     out = {k: m.get(k) for k in keys}
     out["parts"] = len(m.get("parts") or [])
+    out["named_parts"] = [p.get("label") or p.get("name") for p in m.get("parts") or []
+                          if p.get("source") == "vision"]
+    out["owner_confirmed"] = m.get("owner_confirmed")
+    out["needs_owner"] = m.get("source") in ("library", "upload", "mesh") and not str(m.get("license") or "").strip()
     out["thumb_url"] = f"/api/sites/assets/{m['id']}/thumb" if m.get("thumb") else None
     return out
 
@@ -384,6 +388,23 @@ def get_asset(aid: str):
     if not m:
         raise HTTPException(404, "no such asset")
     return asset_public(m) | {"parts": m.get("parts") or []}
+
+
+class OwnerIn(BaseModel):
+    confirmed: bool
+
+
+@router.post("/assets/{aid}/owner")
+def confirm_owner(aid: str, body: OwnerIn):
+    """The user confirms (or withdraws) owning an unlicensed library / upload / image-to-3D
+    model; deploy_ok follows it (asset.json owner_confirmed)."""
+    if not _load_asset(aid):
+        raise HTTPException(404, "no such asset")
+    try:
+        m = _assets_mod().confirm_owner(aid, body.confirmed)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e, "确认版权") from None
+    return asset_public(m)
 
 
 @router.get("/assets/{aid}/thumb")

@@ -17,6 +17,9 @@ DEFAULTS = {
     # AgentCore Gateway URL for the Canvas flow's web search (canvas/websearch.py); empty =
     # fall back to data/websearch.json written by infra/websearch/setup_gateway.py
     "websearch": {"websearch_url": ""},
+    # Sketchfab API token for the 3D website generator's model import (app.site.assets.read_token:
+    # this file, then the SKETCHFAB_TOKEN env var, then ~/.env). The API only ever returns it masked.
+    "sketchfab": {"token": ""},
 }
 _lock = threading.Lock()
 

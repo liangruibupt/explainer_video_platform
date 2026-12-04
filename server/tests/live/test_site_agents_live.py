@@ -1,6 +1,6 @@
 """LIVE smoke of part D (opt-in: RUN_LIVE=1): make_design + one SectionWorker run against
 Bedrock Opus 5.5 on a 3-section procedural-only plan (no models), rendered for real in
-software WebGL by tests/live/site_page_real.py (a minimal stand-in for part C's page.py).
+software WebGL by the real app.site.page (build_page / render_stills / check_section).
 
 Output: EVP_LIVE_OUT (default: a temp dir) with theme.json, sections/, design/, stills/,
 agents/g0.json, final_<id>_<p>.png and usage.json (tokens of every Bedrock call, cost at
@@ -8,7 +8,6 @@ $5/M input, $25/M output, cache write 1.25x, cache read 0.1x).
 """
 import json
 import os
-import sys
 import tempfile
 import threading
 import time
@@ -18,10 +17,6 @@ import pytest
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="live Bedrock smoke")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import site_page_real as REAL  # noqa: E402
-
-import app.site as site_pkg  # noqa: E402
 from app import llm  # noqa: E402
 from app.site import design as D  # noqa: E402
 from app.site import presets as PR  # noqa: E402
@@ -98,12 +93,9 @@ class Meter:
         return t
 
 
-@pytest.mark.skipif(not REAL.available(), reason="three 0.178.0 not found")
 def test_live_design_and_one_worker(monkeypatch):
     out = Path(os.environ.get("EVP_LIVE_OUT") or tempfile.mkdtemp(prefix="site-agents-live-"))
     out.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setitem(sys.modules, "app.site.page", REAL)
-    monkeypatch.setattr(site_pkg, "page", REAL, raising=False)
     meter = Meter(llm._bedrock())
     monkeypatch.setattr(llm, "_client", meter)
     logs = []

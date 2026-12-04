@@ -8,7 +8,7 @@ from typing import Literal
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..gpu_ec2 import NoCapacity
 from . import aws, store
@@ -114,6 +114,43 @@ def notifications_get():
 @router.put("/notifications")
 def notifications_put(body: NotificationsIn):
     return store.put("notifications", body.model_dump())
+
+
+class SketchfabIn(BaseModel):
+    token: str = Field("", max_length=200)
+
+
+def _mask(tok: str) -> str:
+    return ("•" * 8 + tok[-4:]) if len(tok) > 8 else ("•" * len(tok))
+
+
+def sketchfab_status() -> dict:
+    """Where the Sketchfab token comes from, masked (the token itself never leaves the server)."""
+    import os
+    tok = (store.get("sketchfab").get("token") or "").strip()
+    if tok:
+        return {"configured": True, "source": "settings", "masked": _mask(tok)}
+    from ..site import assets as site_assets
+    env = site_assets.read_token()
+    if env:
+        return {"configured": True, "source": "env" if os.environ.get("SKETCHFAB_TOKEN") else "dotenv",
+                "masked": _mask(env)}
+    return {"configured": False, "source": None, "masked": ""}
+
+
+@router.get("/sketchfab")
+def sketchfab_get():
+    return sketchfab_status()
+
+
+@router.put("/sketchfab")
+def sketchfab_put(body: SketchfabIn):
+    """Saves the token (an empty string clears it, falling back to the environment)."""
+    tok = body.token.strip()
+    if tok and (len(tok) < 16 or not tok.isalnum()):
+        raise HTTPException(422, "Sketchfab API token 应该是一串字母和数字")
+    store.put("sketchfab", {"token": tok})
+    return sketchfab_status()
 
 
 @router.get("/ui")

@@ -257,3 +257,20 @@ def test_notifications_and_ui(env):
     assert c.put("/api/settings/ui", json={"theme": "dark", "density": "compact"}
                  ).json() == {"theme": "dark", "density": "compact"}
     assert c.get("/api/settings/ui").json()["theme"] == "dark"
+
+
+def test_sketchfab_token_saved_and_only_returned_masked(env, monkeypatch):
+    c, _, _, tmp = env
+    monkeypatch.delenv("SKETCHFAB_TOKEN", raising=False)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp)       # no ~/.env
+    assert c.get("/api/settings/sketchfab").json() == {"configured": False, "source": None, "masked": ""}
+    tok = "abcdef0123456789abcdef0123456789"
+    r = c.put("/api/settings/sketchfab", json={"token": tok}).json()
+    assert r == {"configured": True, "source": "settings", "masked": "••••••••6789"}
+    assert tok not in c.get("/api/settings/sketchfab").text
+    from app.site import assets as A
+    assert A.read_token() == tok                                 # the importer reads the same file
+    assert c.put("/api/settings/sketchfab", json={"token": "x y"}).status_code == 422
+    monkeypatch.setenv("SKETCHFAB_TOKEN", "fromenv0123456789")
+    assert c.put("/api/settings/sketchfab", json={"token": ""}).json()["source"] == "env"
+    assert store.get("sketchfab") == {"token": ""}
