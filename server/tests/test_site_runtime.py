@@ -475,3 +475,115 @@ def test_render_stills_unknown_section(tmp_path):
     demo_site(tmp_path)
     with pytest.raises(ValueError):
         page.render_stills(tmp_path, [("nope", 0.5)], tmp_path / "s", w=320, h=180)
+
+
+# ------------------------------------------------------------------------------- layout (fix wave R)
+SECTION_LAYOUT = r"""
+// layout probe: two hotspots pinned to screen positions (right edge, inside the copy column)
+let edge, inside;
+export default {
+  setup(ctx) {
+    edge = ctx.kit.hotspot([0, 0, 0], 'Edge label', 'a long description that would run past the right edge');
+    inside = ctx.kit.hotspot([0, 0, 0], 'Copy label', 'sits where the copy column is');
+  },
+  update(ctx, p) {
+    const k = ctx.kit, S = k.S;
+    k.camPath([{ p: 0, pos: [S * 0.9, S * 0.3, S * 0.9], target: [0, S * 0.05, 0], fov: 40 },
+               { p: 1, pos: [S * 0.5, S * 0.4, S * 1.2], target: [0, S * 0.1, 0], fov: 30 }], p);
+    ctx.camera.position.y += S * 0.05;          // an offset the plan's camera keys do not know about
+    ctx.camera.updateMatrixWorld();
+    const at = (x, y) => new ctx.THREE.Vector3(x, y, 0.5).unproject(ctx.camera);
+    edge.set(at(0.97, 0.2)).show(1);
+    inside.set(at(-0.6, 0.05)).show(1);
+    for (const el of ['kicker', 'heading', 'body']) k.textIn(el, 1, 0);
+  },
+};
+"""
+
+_ORPHANS_JS = """() => {
+  const el = document.getElementById('heading');
+  const r = document.createRange(), tops = [];
+  const t = el.firstChild;
+  for (let i = 0; i < t.data.length; i++) {
+    if (/\\s/.test(t.data[i])) continue;
+    r.setStart(t, i); r.setEnd(t, i + 1);
+    const q = [...r.getClientRects()].find((x) => x.width > 0);
+    if (q) tops.push(Math.round(q.top));
+  }
+  const fs = parseFloat(getComputedStyle(el).fontSize);
+  const lines = [];
+  for (const y of tops.sort((a, b) => a - b)) {
+    if (lines.length && y - lines[lines.length - 1].y < fs / 2) lines[lines.length - 1].n++;
+    else lines.push({ y, n: 1 });
+  }
+  return { counts: lines.map((l) => l.n), fs };
+}"""
+
+
+def _open(tmp_path, w, h):
+    from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    b = pw.chromium.launch(args=page.CHROMIUM_ARGS)
+    ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=1)
+    ctx.route("**/*", page._route(tmp_path / "dist", []))
+    pg = ctx.new_page()
+    pg.goto(page.ORIGIN + "/index.html?capture=1")
+    pg.wait_for_function("window.__ready === true", timeout=120000)
+    return pw, b, pg
+
+
+@needs_browser
+def test_layout_heading_hotspots_camera(tmp_path):
+    meta = make_rover(tmp_path / "_assets")
+    plan = json.loads(json.dumps(PLAN))
+    plan["sections"] = [dict(plan["sections"][0], id="probe", kind="feature", hotspots=[], camera={},
+                             heading="一二三四五六七八", body="short body")]
+    page.build_page(tmp_path, plan, THEME, {"probe": SECTION_LAYOUT}, [meta])
+    W, H = 800, 450
+    pw, b, pg = _open(tmp_path, W, H)
+    try:
+        pg.evaluate("() => window.__seekSection('probe', 0.5)")
+        assert pg.evaluate("window.__errors") == []
+        # 1. no heading line holds a single character (balance + JS fallback)
+        o = pg.evaluate(_ORPHANS_JS)
+        assert len(o["counts"]) >= 1 and (len(o["counts"]) == 1 or 1 not in o["counts"]), o
+        # ... also when CSS balance is unavailable: the JS fallback shrinks the font (>= 70%)
+        base = o["fs"]
+        pg.add_style_tag(content="h1,h2{text-wrap:wrap!important}")
+        pg.evaluate("() => { document.getElementById('heading').__fitKey = null; window.__seekSection('probe', 0.5); }")
+        o2 = pg.evaluate(_ORPHANS_JS)
+        assert 1 not in o2["counts"] or len(o2["counts"]) == 1, o2
+        assert o2["fs"] >= base * 0.7 - 0.5
+        # 2. cards stay inside the viewport and off the copy column
+        rects = pg.evaluate("""() => {
+          const c = ['kicker','heading','body'].map((i) => document.getElementById(i).getBoundingClientRect());
+          const copy = {l: Math.min(...c.map((r) => r.left)), t: Math.min(...c.map((r) => r.top)),
+                        r: Math.max(...c.map((r) => r.right)), b: Math.max(...c.map((r) => r.bottom))};
+          const cards = [...document.querySelectorAll('#labels .hs-card')].map((e) => {
+            const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; });
+          return {copy, cards};
+        }""")
+        assert len(rects["cards"]) == 2
+        for c in rects["cards"]:
+            assert c["l"] >= 0 and c["t"] >= 0 and c["r"] <= W and c["b"] <= H, rects
+            cp = rects["copy"]
+            assert c["r"] <= cp["l"] or c["l"] >= cp["r"] or c["b"] <= cp["t"] or c["t"] >= cp["b"], rects
+        # 3. camera state after the section's own update (incl. its offset)
+        cam = pg.evaluate("() => window.__cameraState()")
+        assert set(cam) >= {"pos", "target", "fov", "aspect", "near", "far", "viewMatrix", "projMatrix"}
+        assert len(cam["viewMatrix"]) == 16 and len(cam["projMatrix"]) == 16
+        assert abs(cam["aspect"] - W / H) < 1e-6 and abs(cam["fov"] - 35) < 1e-6   # keys at p=0.5 -> 35
+        S = plan.get("scene", {}).get("scale_m") or 20
+        assert abs(cam["pos"][1] - 0.40 * S) < 1e-3 * S, cam["pos"]                   # keys 0.35 S + offset
+        # projecting the target lands at the screen centre; the edge hotspot lands near x=0.97
+        import numpy as np
+        V = np.array(cam["viewMatrix"]).reshape(4, 4).T
+        P = np.array(cam["projMatrix"]).reshape(4, 4).T
+
+        def ndc(pt):
+            v = P @ V @ np.array([*pt, 1.0])
+            return v[:3] / v[3]
+        assert np.allclose(ndc(cam["target"])[:2], 0, atol=1e-3)
+    finally:
+        b.close()
+        pw.stop()

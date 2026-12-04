@@ -265,6 +265,173 @@ function draw() {
   if (bloomPass.enabled || bokeh.enabled) composer.render();
   else { renderer.render(scene, camera); sceneInfo = snap(); }
   labels.render(scene, camera);
+  try { layoutHotspots(); } catch (x) { err('__site', 'layout', x); }
+}
+
+// ---------------------------------------------------------------- heading fit
+// CSS text-wrap:balance does most of the work; this fallback shrinks h1/h2 (down to 70%) until
+// no line holds a single CJK character or a single word.
+const CJK = /[\u2E80-\u2FFF\u3040-\u30FF\u3100-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/;
+const PUNCT = /[\p{P}\p{S}]/u;
+function textUnits(el) {
+  // [{node, start, end}] = one per CJK character or per word; punctuation joins the unit before it
+  const out = [];
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const s = node.data;
+    let word = null;
+    for (let i = 0; i < s.length;) {
+      const ch = String.fromCodePoint(s.codePointAt(i));
+      const j = i + ch.length;
+      if (/\s/.test(ch)) word = null;
+      else if (PUNCT.test(ch) && out.length) { out[out.length - 1].end = out[out.length - 1].node === node ? j : out[out.length - 1].end; word = null; }
+      else if (CJK.test(ch)) { out.push({ node, start: i, end: j }); word = null; }
+      else if (word) word.end = j;
+      else { word = { node, start: i, end: j }; out.push(word); }
+      i = j;
+    }
+  }
+  return out;
+}
+function lineCounts(el) {
+  const us = textUnits(el);
+  if (us.length < 2) return [];
+  const fs = parseFloat(getComputedStyle(el).fontSize) || 16;
+  const r = document.createRange();
+  const tops = [];
+  for (const u of us) {
+    r.setStart(u.node, u.start); r.setEnd(u.node, u.end);
+    const rc = [...r.getClientRects()].find((q) => q.width > 0);
+    if (rc) tops.push(rc.top);
+  }
+  tops.sort((a, b) => a - b);
+  const lines = [];
+  for (const t of tops) {
+    if (lines.length && t - lines[lines.length - 1].top < fs * 0.5) lines[lines.length - 1].n++;
+    else lines.push({ top: t, n: 1 });
+  }
+  return lines.map((l) => l.n);
+}
+const orphans = (el) => { const c = lineCounts(el); return c.length > 1 ? c.filter((n) => n === 1).length : 0; };
+function fitHeading(el) {
+  const text = el.textContent || '';
+  const key = `${text}|${innerWidth}x${innerHeight}|${document.body.className}`;
+  if (el.__fitKey === key) return;
+  el.__fitKey = key;
+  el.style.fontSize = '';
+  if (!text.trim() || el.getClientRects().length === 0) return;
+  let bad = orphans(el);
+  if (!bad) return;
+  const base = parseFloat(getComputedStyle(el).fontSize);
+  let best = { s: 1, bad };
+  for (let s = 0.95; s >= 0.7 - 1e-6; s -= 0.05) {
+    el.style.fontSize = `${(base * s).toFixed(2)}px`;
+    bad = orphans(el);
+    if (bad < best.bad) best = { s, bad };
+    if (!bad) break;
+  }
+  el.style.fontSize = best.s === 1 ? '' : `${(base * best.s).toFixed(2)}px`;
+}
+function fitHeadings(force = false) {
+  for (const el of $('copy').querySelectorAll('h1,h2')) {
+    if (force) el.__fitKey = null;
+    try { fitHeading(el); } catch (x) { err('__site', 'heading', x); }
+  }
+}
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => fitHeadings(true));
+}
+
+// ---------------------------------------------------------------- hotspot cards
+// Each visible card stays inside the viewport and off the copy column (and off cards placed
+// before it); it flips to the other side of its anchor when that fits better.
+const CARD_M = 12;
+function visibleRect(el) {
+  if (!el) return null;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.02) return null;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? r : null;
+}
+function copyRect() {
+  let u = null;
+  for (const k of ['kicker', 'heading', 'body', 'aside']) {
+    const el = dom[k];
+    if (!el || !(el.textContent || '').trim() && !el.children.length) continue;
+    const r = visibleRect(el);
+    if (!r) continue;
+    u = u ? { left: Math.min(u.left, r.left), top: Math.min(u.top, r.top), right: Math.max(u.right, r.right),
+              bottom: Math.max(u.bottom, r.bottom) } : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  }
+  if (!u) return null;
+  return { left: u.left - CARD_M, top: u.top - CARD_M, right: u.right + CARD_M, bottom: u.bottom + CARD_M };
+}
+const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+                          Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+function layoutHotspots() {
+  const W = innerWidth, H = innerHeight, m = CARD_M;
+  const copy = copyRect();
+  const placed = [];
+  const clampX = (x, w) => Math.max(m, Math.min(x, W - m - w));
+  const clampY = (y, h) => Math.max(m, Math.min(y, H - m - h));
+  for (const el of $('labels').querySelectorAll('.hs')) {
+    const card = el.querySelector('.hs-card');
+    if (!card) continue;
+    card.style.left = ''; card.style.top = '';
+    card.classList.remove('hs-flip');
+    if (el.style.display === 'none' || Number(el.style.opacity || 1) <= 0.01) continue;
+    const a = el.getBoundingClientRect();
+    const c = card.getBoundingClientRect();
+    const w = c.width, h = c.height;
+    if (!w || !h) continue;
+    const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const gap = Math.max(8, c.left - a.right);
+    const y0 = clampY(c.top, h);
+    const right = clampX(a.right + gap, w), left = clampX(a.left - gap - w, w);
+    const cands = [[right, y0, 0], [left, y0, 1]];
+    if (copy) {
+      cands.push([clampX(copy.right, w), y0, 2], [clampX(copy.left - w, w), y0, 2]);
+      for (const x of [right, left]) cands.push([x, clampY(copy.top - h, h), 3], [x, clampY(copy.bottom, h), 3]);
+    }
+    let best = null;
+    for (const [x, y, rank] of cands) {
+      const r = { left: x, top: y, right: x + w, bottom: y + h };
+      // distance from the anchor to the card (0 when the card touches its anchor's row)
+      const dx = Math.max(0, r.left - ax - gap - a.width, ax - r.right - gap - a.width);
+      const dy = Math.max(0, r.top - ay, ay - r.bottom);
+      let cost = (copy ? overlap(r, copy) * 20 : 0) + dx * h + dy * w + rank;
+      for (const q of placed) cost += overlap(r, q) * 4;
+      // never let the card hide its own dot
+      if (ax > r.left && ax < r.right && ay > r.top && ay < r.bottom) cost += w * h * 2;
+      if (!best || cost < best.cost - 1e-6) best = { x, y, cost, r };
+    }
+    card.style.left = `${(card.offsetLeft + best.x - c.left).toFixed(1)}px`;
+    card.style.top = `${(card.offsetTop + best.y - c.top).toFixed(1)}px`;
+    if (best.x + w / 2 < ax) card.classList.add('hs-flip');
+    placed.push(best.r);
+  }
+}
+
+// ---------------------------------------------------------------- camera state
+let camState = null;
+const _v = new THREE.Vector3();
+function snapCamera() {
+  camera.updateMatrixWorld();
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  let t = camera.userData.target;
+  if (t && t.isVector3) {
+    // a section may aim the camera itself: trust the stored target only if the camera looks at it
+    _v.copy(t).sub(camera.position);
+    const d = _v.length();
+    if (d < 1e-6 || _v.normalize().dot(dir) < 0.9999) t = camera.position.clone().addScaledVector(dir, Math.max(d, 1));
+  } else {
+    t = camera.position.clone().addScaledVector(dir, S * 0.5);
+  }
+  const r3 = (v) => [v.x, v.y, v.z];
+  return { pos: r3(camera.position), target: r3(t), fov: camera.fov, aspect: camera.aspect, near: camera.near,
+           far: camera.far, viewMatrix: [...camera.matrixWorldInverse.elements],
+           projMatrix: [...camera.projectionMatrix.elements] };
 }
 function render(gp, force = false, hint = null) {
   if (!secs.length) { draw(); return; }
@@ -272,6 +439,8 @@ function render(gp, force = false, hint = null) {
   if (i !== cur) { leave(cur); enter(i); cur = i; }
   else if (force) enter(i);
   frame(i, p, gp);
+  fitHeadings();
+  camState = snapCamera();
   draw();
   $('progress').style.width = `${(clamp(gp) * 100).toFixed(3)}%`;
   window.__state = { section: secs[i].sec.id, p, globalP: gp };
@@ -350,6 +519,8 @@ async function boot() {
     return seek((secs[j].start + pp * secs[j].len) / total, { i: j, p: pp });
   };
   window.__info = info;
+  // camera of the last rendered frame, after the section's update ran (for evaluation projection)
+  window.__cameraState = () => (camState ? JSON.parse(JSON.stringify(camState)) : snapCamera());
   addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', onResize);
   const hash = location.hash.slice(1);
