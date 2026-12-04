@@ -22,6 +22,7 @@ export default function Workbench() {
   const [illustrations, setIllustrations] = useState(0)
   const [clips, setClips] = useState(0)
   const [renderer, setRenderer] = useState('html')
+  const [sampleReview, setSampleReview] = useState(false)
   const [musicChoices, setMusicChoices] = useState({ synth: '合成垫乐', none: '无音乐' })
   useEffect(() => { api('/music').then(setMusicChoices).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
@@ -34,7 +35,8 @@ export default function Workbench() {
     try {
       const j = await api('/jobs', {
         method: 'POST',
-        body: JSON.stringify({ topic, seconds, ratio, captions, music, illustrations, clips, renderer }),
+        body: JSON.stringify({ topic, seconds, ratio, captions, music, illustrations, clips, renderer,
+                               sample_review: renderer === 'html' && sampleReview }),
       })
       nav(`/jobs/${j.id}`)
     } catch (e) { setErr(e.message); setBusy(false) }
@@ -95,6 +97,12 @@ export default function Workbench() {
             <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} />
             <span />逐字字幕
           </label>
+          {renderer === 'html' && (
+            <label className="toggle" title="设计样张做好后先停下，你看过样张和设计约定，点「通过」或写意见让它重做，再并行写其余分镜">
+              <input type="checkbox" checked={sampleReview} onChange={(e) => setSampleReview(e.target.checked)} />
+              <span />样张需人工确认
+            </label>
+          )}
           <button className="primary" disabled={busy} onClick={start}>
             {busy ? '提交中…' : '开始制作'} <span aria-hidden>→</span>
           </button>
