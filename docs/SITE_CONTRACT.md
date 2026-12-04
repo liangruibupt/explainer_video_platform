@@ -239,4 +239,6 @@ T1 只用下面三个模型（Liang 2026-12-04 确定）：
 | ZTL-11 突击车 | Chinese ZLT-11 | 42manako | CC Attribution | 189,874 | 48bbc0e9092045c0a990ef7afdab4a49 |
 | 直-10 武装直升机 | Changhe Z-10 | 42manako | CC Attribution | 9,424 | 519df675d6c9482f8caae4b9ed6fa90a |
 
-下载需要 Liang 的 Sketchfab API token。
+Sketchfab API token：`~/.env` 的 `SKETCHFAB_TOKEN`（代码按 设置 → 环境变量 `SKETCHFAB_TOKEN` → `~/.env` 的顺序读取，
+绝不打印、不写日志、不提交）。2026-12-04 已验证 token 对三个模型的 Download API 都有效，GLB 大小：ZTZ-99A 27.1 MB、
+ZTL-11 26.8 MB、直-10 1.6 MB。
