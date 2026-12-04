@@ -62,7 +62,7 @@
 - **人工审核**：运行到 `review.human` 时节点进入 `waiting_review`，其他分支照常跑完，运行状态变成「等待审核」。`POST /api/wf_runs/<id>/review {node_id, decision: approve|reject, note}`。批准后继续；打回则这个节点失败、运行失败，用户改参数后重新运行（上游走缓存）。
 - **单独重跑**：`POST /api/wf_runs/<id>/retry {node_id}` 把这个节点和它下游的节点重置为 pending 再跑，上游的结果保留。
 - **服务重启**：还在 running 的节点标成失败（可以单独重跑），等待审核的运行保持等待。
-- **不在这一版**：候选数（一个节点出多个候选、审核时选一个）。现在要多个版本，就放多个生成节点、用不同 seed（Agent 生成「三张不同风格的头像」时就是这么做的）。
+- **候选数**（阶段 4 加入，`workflows/candidates.py`）：GPU 生成节点（图像、视频、音乐）的 `candidates` 设 2–4 时，按 seed、seed+1… 各生成一个，每个候选单独缓存，节点暂停等人选一个往下走。重跑时如果这组候选全部来自缓存、和上次选的是同一组，就沿用上次的选择，不再暂停。选择记在 `data/wf_cache/_choices/`。用法见 [STUDIO.md](STUDIO.md) 的「工作流」一条。
 
 ## Agent 生成工作流
 
