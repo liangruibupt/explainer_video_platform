@@ -86,8 +86,45 @@ PREVIS_STEPS = [
     ("capture", "渲染成片"),
     ("compose", "FFmpeg 合成"),
 ]
+# renderer="html" with the Canvas sub-agent flow (docs/CANVAS_AGENTS_CONTRACT.md §2): research
+# before the storyboard, captions (words.json -> beats.json) right after narration, a design
+# sample and optional human gate, parallel scene sub-agents, one global review, evaluation.
+CANVAS_STEPS = [
+    ("research", "理解需求 + 联网检索"),
+    ("storyboard", "Opus 5.5 写文稿和分镜"),
+    ("illustrate", "Qwen-Image 生成插图"),
+    ("clips", "MiniMax H3 生成视频镜头"),
+    ("music_ai", "YuE2 生成背景音乐"),
+    ("narrate", "Polly 合成旁白"),
+    ("captions", "Whisper 词级时间"),
+    ("design", "样张与设计约定"),
+    ("sample_review", "人工确认样张"),
+    ("scene_agents", "sub-agent 并行写分镜代码"),
+    ("review", "统一检查"),
+    ("sfx", "放置音效"),
+    ("mix", "混音"),
+    ("capture", "逐帧渲染"),
+    ("compose", "FFmpeg 合成"),
+    ("evaluate", "评估测试"),
+]
+REVIEW_POLL_SECONDS = 2.0  # design/decision.json poll interval (tests patch it)
+MAX_SAMPLE_REVISIONS = 3
 SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
 _lock = threading.Lock()
+
+
+def canvas_enabled() -> bool:
+    """The Canvas sub-agent flow is the default for renderer=html; EVP_CANVAS_AGENTS=0 keeps
+    the single-call llm.scene_html path."""
+    return os.environ.get("EVP_CANVAS_AGENTS", "1").strip() != "0"
+
+
+def steps_for(renderer: str, canvas_agents: bool, sample_review: bool) -> list:
+    if renderer == "previs3d":
+        return PREVIS_STEPS
+    if canvas_agents:
+        return [(k, l) for k, l in CANVAS_STEPS if k != "sample_review" or sample_review]
+    return STEPS
 
 
 def job_dir(job_id: str) -> Path:
@@ -119,9 +156,14 @@ def create_job(job_id: str, topic: str, language: str, seconds: int, ratio: str,
                captions: bool, music: str, voice: str, brief: str = "",
                scene_context: str = "", background_png: bytes = b"",
                illustrations: int = 0, clips: int = 0, renderer: str = "html",
-               scenes: list | None = None, previs_plan: dict | None = None) -> dict:
+               scenes: list | None = None, previs_plan: dict | None = None,
+               sample_review: bool = False) -> dict:
     """scenes: a fixed storyboard (the storyboard step keeps it, no Opus call). previs_plan: a
-    fixed PrevisPlan for a previs3d job (checked by the plan step instead of writing one)."""
+    fixed PrevisPlan for a previs3d job (checked by the plan step instead of writing one).
+    sample_review: stop after the design sample until a person approves it (Canvas flow
+    only; ignored for remotion / previs3d / EVP_CANVAS_AGENTS=0)."""
+    canvas_agents = renderer == "html" and canvas_enabled()
+    sample_review = bool(sample_review and canvas_agents)
     d = job_dir(job_id)
     d.mkdir(parents=True, exist_ok=False)
     if scenes:
@@ -139,8 +181,9 @@ def create_job(job_id: str, topic: str, language: str, seconds: int, ratio: str,
            "illustrations": illustrations, "clips": clips, "renderer": renderer,
            "status": "queued", "created": time.time(), "updated": time.time(),
            "fixed_scenes": bool(scenes), "fixed_plan": bool(previs_plan),
+           "canvas_agents": canvas_agents, "sample_review": sample_review,
            "steps": [{"key": k, "label": l, "status": "pending"}
-                     for k, l in (PREVIS_STEPS if renderer == "previs3d" else STEPS)],
+                     for k, l in steps_for(renderer, canvas_agents, sample_review)],
            "error": None, "video": None, "scenes": []}
     from .feedback import skill_info  # phase 5: skill_version + skill_commit
     job.update(skill_info())
@@ -192,6 +235,259 @@ def _prep_clip(raw: Path, out_mp4: Path, frames_dir: Path, w: int, h: int, n: in
     return len(list(frames_dir.glob("*.jpg")))
 
 
+def _step_of(job: dict, key: str) -> dict:
+    return next(x for x in job["steps"] if x["key"] == key)
+
+
+def recover() -> int:
+    """Called at server start: a job left queued / running / waiting_review by a dead process
+    has lost its pipeline thread, so it becomes failed (same rule as workflow nodes). Returns
+    the number of jobs marked."""
+    n = 0
+    for job in list_jobs():
+        if job.get("status") not in ("queued", "running", "waiting_review"):
+            continue
+        for s in job.get("steps", []):
+            if s.get("status") in ("running", "waiting"):
+                s["status"] = "failed"
+        was = job["status"]
+        job["status"] = "failed"
+        job["error"] = ("服务重启时任务还在等待样张确认，已中断，可以用同一主题重做"
+                        if was == "waiting_review" else "服务重启时任务还在运行，已中断，可以用同一主题重做")
+        job["updated"] = time.time()
+        _save(job)
+        n += 1
+    return n
+
+
+# ---------------------------------------------------------------- Canvas sub-agent flow
+# docs/CANVAS_AGENTS_CONTRACT.md. The parts are imported lazily so the legacy flow never
+# needs them; cv is the run's shared state: ctx (WorkContext), beats, design, groups, codes,
+# workers.
+
+def _canvas_research(job: dict, d: Path, note) -> dict:
+    """research/facts.json + job['research'] (counts only)."""
+    from .canvas import research
+    r = research.research(job["topic"], job.get("brief", ""), job["language"], log=note)
+    (d / "research").mkdir(exist_ok=True)
+    (d / "research" / "facts.json").write_text(json.dumps(r, ensure_ascii=False, indent=1))
+    nq, nf = len(r.get("queries") or []), len(r.get("facts") or [])
+    job["research"] = {"searched": bool(r.get("searched")), "queries": nq, "facts": nf,
+                       "error": r.get("error")}
+    s = _step_of(job, "research")
+    if r.get("searched"):
+        s["note"] = f"检索 {nq} 次，{nf} 条事实"
+    else:
+        try:
+            from .canvas import websearch
+            configured = websearch.configured()
+        except Exception:  # noqa: BLE001 - treated as not configured
+            configured = False
+        s["note"] = ("联网检索失败，使用模型知识" if configured else "未配置联网检索，使用模型知识") \
+            + f"（{nf} 条事实）"
+    return r
+
+
+def _errors(issues: list, sev: str = "error") -> dict:
+    out: dict = {}
+    for i in issues or []:
+        if isinstance(i, dict) and i.get("severity") == sev:
+            out.setdefault(i.get("scene"), []).append(i)
+    return out
+
+
+def _canvas_design(job: dict, cv: dict, note, feedback: list) -> None:
+    """design/* through part C; puts style + kit into the shared WorkContext."""
+    from .canvas import design
+    ds = design.make_design(cv["ctx"], log=note, feedback=list(feedback) or None)
+    cv["ctx"].style, cv["ctx"].kit_js = ds.style, ds.kit_js
+    cv["design"] = ds
+    left = sum(len(v) for v in _errors(ds.issues).values())
+    _step_of(job, "design")["note"] = (
+        f"样张 {ds.sample_id}，{ds.rounds} 轮"
+        + (f"，{left} 个 error 未解决" if left else "")
+        + (f"，按意见重做 {len(feedback)} 次" if feedback else ""))
+
+
+def _wait_decision(p: Path) -> dict:
+    """Poll design/decision.json until it holds a valid decision; an invalid file is dropped."""
+    while True:
+        if p.exists():
+            try:
+                dec = json.loads(p.read_text())
+            except (OSError, ValueError):
+                dec = None  # half-written; read again next tick
+            if isinstance(dec, dict) and dec.get("action") in ("approve", "revise"):
+                return dec
+            if dec is not None:
+                p.unlink(missing_ok=True)
+        time.sleep(REVIEW_POLL_SECONDS)
+
+
+def _sample_review_gate(job: dict, d: Path, cv: dict, note) -> None:
+    """Human gate (contract §2): status waiting / job waiting_review until the API writes
+    design/decision.json. revise re-runs design with the notes (≤ MAX_SAMPLE_REVISIONS)."""
+    s = _step_of(job, "sample_review")
+    p = d / "design" / "decision.json"
+    p.unlink(missing_ok=True)
+    feedback: list = []
+    s["started"] = time.time()
+    while True:
+        s["status"] = "waiting"
+        s["note"] = "等待人工确认样张" + (f"（已重做 {len(feedback)} 次）" if feedback else "")
+        job["status"] = "waiting_review"
+        _save(job)
+        dec = _wait_decision(p)
+        p.unlink(missing_ok=True)
+        text = str(dec.get("note") or "").strip()[:2000]
+        note(f"sample_review: {dec['action']} {text!r}")
+        if dec["action"] == "approve":
+            s["status"], s["ended"] = "done", time.time()
+            s["note"] = "已通过" + (f"（重做 {len(feedback)} 次后）" if feedback else "")
+            job["status"] = "running"
+            _save(job)
+            return
+        if len(feedback) >= MAX_SAMPLE_REVISIONS:
+            job["status"] = "running"
+            raise RuntimeError("样张修改次数已达上限")
+        feedback.append(text or "请整体改进样张")
+        job["sample_feedback"] = list(feedback)
+        job["status"] = "running"
+        s["status"], s["note"] = "running", f"按意见重做样张（第 {len(feedback)} 次）"
+        sd = _step_of(job, "design")
+        sd["status"] = "running"
+        _save(job)
+        _canvas_design(job, cv, note, feedback)
+        sd["status"], sd["ended"] = "done", time.time()
+
+
+def _canvas_scene_agents(job: dict, cv: dict, note) -> None:
+    from .canvas import workers
+    ctx, ds = cv["ctx"], cv["design"]
+    groups = workers.plan_groups(ctx.scenes, ctx.frames, ds.sample_id)
+    codes, ws = workers.run_workers(ctx, groups, ds.sample_code, log=note)
+    codes = dict(codes)
+    if not codes.get(ds.sample_id):
+        codes[ds.sample_id] = ds.sample_code
+    cv.update(groups=groups, codes=codes, workers=list(ws))
+    fb = sum(1 for s in ctx.scenes if not codes.get(s["id"]))
+    _step_of(job, "scene_agents")["note"] = (f"{len(ws)} 个 sub-agent，{len(ctx.scenes)} 段"
+                                             + (f"，{fb} 段兜底" if fb else ""))
+
+
+def _canvas_review(job: dict, cv: dict, note) -> None:
+    """Global review → the owning workers revise their error scenes (in parallel) → one more
+    review → per scene keep the version with fewer errors. Writes review/final.json and the
+    kept scenes_code/<id>.js."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .canvas import review, workers
+    ctx, ds = cv["ctx"], cv["design"]
+    codes, groups, ws = cv["codes"], cv["groups"], cv["workers"]
+    rdir = ctx.d / "review"
+    rv = review.global_review(ctx, codes, groups, log=note)
+    issues = rv.get("issues") or []
+    errs = _errors(issues)
+    final_codes, final_issues, kept = dict(codes), list(issues), {}
+    if errs:
+        rdir.mkdir(exist_ok=True)
+        if (rdir / "global.json").exists():
+            shutil.copyfile(rdir / "global.json", rdir / "global_1.json")
+        owner = {}
+        for w, g in zip(ws, groups):
+            for i in g:
+                owner[ctx.scenes[i]["id"]] = w
+        ids = [s["id"] for s in ctx.scenes]
+        todo: dict = {}
+        for sid, iss in errs.items():
+            if sid not in ids:
+                continue
+            if sid not in owner:  # the sample scene (or a scene no group holds)
+                w = workers.SceneWorker(ctx, len(ws), [ids.index(sid)], ds.sample_code, log=note)
+                ws.append(w)
+                owner[sid] = w
+            todo.setdefault(id(owner[sid]), (owner[sid], []))[1].extend(iss)
+
+        def one(item):
+            w, iss = item
+            try:
+                return w.revise(iss) or {}
+            except Exception as e:  # noqa: BLE001 - one failed revision keeps the old code
+                note(f"revise failed: {e}")
+                return {}
+        cand = dict(codes)
+        with ThreadPoolExecutor(max_workers=max(1, min(4, len(todo)))) as ex:
+            for res in ex.map(one, list(todo.values())):
+                for sid, c in res.items():
+                    if c and sid in cand:
+                        cand[sid] = c
+        changed = [sid for sid in ids if cand.get(sid) != codes.get(sid)]
+        if changed:
+            rv2 = review.global_review(ctx, cand, groups, log=note)
+            iss2 = rv2.get("issues") or []
+            errs2 = _errors(iss2)
+            for sid in changed:
+                e_new, e_old = len(errs2.get(sid, [])), len(errs.get(sid, []))
+                # a tie keeps the reviewed original, except over a title-card fallback
+                better = e_new < e_old or (e_new == e_old and not codes.get(sid))
+                kept[sid] = "revised" if better else "original"
+                if better:
+                    final_codes[sid] = cand[sid]
+            # issues of a scene come from the review that saw its kept code
+            final_issues = [i for i in iss2 if kept.get(i.get("scene")) != "original"] + \
+                [i for i in issues if kept.get(i.get("scene")) == "original"]
+    before = sum(len(v) for v in errs.values())
+    left = sum(len(v) for v in _errors(final_issues).values())
+    warns = sum(len(v) for v in _errors(final_issues, "warn").values())
+    cv["codes"] = final_codes
+    (ctx.d / "scenes_code").mkdir(exist_ok=True)
+    for sid, c in final_codes.items():
+        if c:
+            (ctx.d / "scenes_code" / f"{sid}.js").write_text(c)
+    rdir.mkdir(exist_ok=True)
+    (rdir / "final.json").write_text(json.dumps(
+        {"issues": final_issues, "errors_before": before, "errors_left": left,
+         "fixed": max(0, before - left), "warns": warns, "kept": kept,
+         "summary": rv.get("summary", "")}, ensure_ascii=False, indent=1))
+    if not before:
+        msg = f"无 error，{warns} 个 warn"
+    else:
+        msg = f"{max(0, before - left)} 个 error 已修复，{warns} 个 warn" + \
+            (f"，{left} 个 error 未解决" if left else "")
+    _step_of(job, "review")["note"] = msg
+
+
+def _canvas_index(cv: dict) -> Path:
+    """index.html: the final page of all scenes with the kept codes (page.build_page)."""
+    from .canvas import page
+    ctx = cv["ctx"]
+    html = page.build_page(ctx.scenes, ctx.frames, cv["codes"], ctx.width, ctx.height,
+                           kit_js=ctx.kit_js, style=ctx.style, beats=ctx.beats,
+                           bg_data_url=ctx.bg_data_url, images=ctx.images, clips=ctx.clips)
+    return page.write_page(ctx.d, html, "index.html")
+
+
+def _canvas_evaluate(job: dict, d: Path, cv: dict, note) -> None:
+    """eval/report.* through part E and job['eval']. A failing evaluation does not fail the
+    finished video: the step is marked failed and the job stays done."""
+    s = _step_of(job, "evaluate")
+    s["status"], s["started"] = "running", time.time()
+    _save(job)
+    try:
+        from .canvas import evaluate as ev
+        r = ev.evaluate(job, d, cv.get("ctx"))
+        checks = r.get("checks") or []
+        job["eval"] = {"passed": bool(r.get("passed")),
+                       "failed": [c.get("name") for c in checks if c.get("ok") is False]}
+        s["note"] = f"通过 {sum(1 for c in checks if c.get('ok'))}/{len(checks)} 项"
+        s["status"] = "done"
+    except Exception as e:  # noqa: BLE001
+        note(traceback.format_exc())
+        job["eval"] = {"passed": False, "failed": [], "error": str(e)[:300]}
+        s["status"], s["note"] = "failed", f"评估出错：{str(e)[:80]}"
+    s["ended"] = time.time()
+    _save(job)
+
+
 def _run(job_id: str) -> None:
     job = read_job(job_id)
     d = job_dir(job_id)
@@ -220,19 +516,38 @@ def _run(job_id: str) -> None:
             f.write(msg + "\n")
 
     previs = job.get("renderer") == "previs3d"
+    canvas = bool(job.get("canvas_agents"))
+    facts: dict = {}
 
     try:
+        if canvas and job.get("fixed_scenes"):
+            skip("research")
+            _step_of(job, "research")["note"] = "使用给定分镜，不检索"
+            _save(job)
+        elif canvas:
+            step("research", lambda: facts.update(_canvas_research(job, d, note)))
+
         def do_storyboard():
             if job.get("fixed_scenes"):
                 job["scenes"] = json.loads((d / "scenes.json").read_text())
                 next(x for x in job["steps"] if x["key"] == "storyboard")["note"] = "使用给定分镜"
                 return
             meta = {}
-            scenes = llm.storyboard(job["topic"], job["language"], job["seconds"],
-                                    brief=job.get("brief", ""),
-                                    illustrations=job.get("illustrations", 0),
-                                    clips=job.get("clips", 0),
-                                    music_ai=job["music"] == "ai", meta=meta)
+            if canvas:
+                from .canvas import storyboard as sb
+                scenes = sb.write_storyboard(job["topic"], job["language"], job["seconds"],
+                                             brief=job.get("brief", ""), facts=facts,
+                                             illustrations=job.get("illustrations", 0),
+                                             clips=job.get("clips", 0),
+                                             music_ai=job["music"] == "ai", meta=meta)
+                nb = sum(len(s.get("beats") or []) for s in scenes)
+                _step_of(job, "storyboard")["note"] = f"{len(scenes)} 段，{nb} 个关键词"
+            else:
+                scenes = llm.storyboard(job["topic"], job["language"], job["seconds"],
+                                        brief=job.get("brief", ""),
+                                        illustrations=job.get("illustrations", 0),
+                                        clips=job.get("clips", 0),
+                                        music_ai=job["music"] == "ai", meta=meta)
             (d / "scenes.json").write_text(json.dumps(scenes, ensure_ascii=False, indent=1))
             job["scenes"] = scenes
             if job["music"] == "ai":
@@ -393,10 +708,9 @@ def _run(job_id: str) -> None:
             s["frames"] = n
         _save(job)
 
-        def do_scene_code():
-            def note(msg):
-                with log.open("a") as f:
-                    f.write(msg + "\n")
+        def gather_media():
+            """Wait for the illustration / clip threads and collect their results:
+            (images {id: data URL}, clips {id: frame count}, background data URL, context)."""
             import base64
             imgs = {}
             if ill_thread:
@@ -445,6 +759,10 @@ def _run(job_id: str) -> None:
             if (d / "background.png").exists():
                 bg = "data:image/png;base64," + base64.b64encode((d / "background.png").read_bytes()).decode()
             ctx = (d / "scene_context.txt").read_text() if (d / "scene_context.txt").exists() else ""
+            return imgs, clips, bg, ctx
+
+        def do_scene_code():
+            imgs, clips, bg, ctx = gather_media()
             if job.get("renderer") == "remotion":
                 from . import remotion
                 remotion.write_project(
@@ -458,7 +776,33 @@ def _run(job_id: str) -> None:
             (d / "index.html").write_text(llm.scene_html(job["scenes"], frames, w, h, log=note,
                                                          context=ctx, bg_data_url=bg,
                                                          images=imgs, clips=clips))
-        if previs:
+        cv: dict = {}  # Canvas flow state: ctx, design, codes, groups, workers
+        if canvas:
+            def do_captions_beats():
+                _sh([PY, SCRIPTS / "captions.py", "scenes.json", ".", "--size", f"{w}x{h}"], d, log)
+                from .canvas import storyboard as sb
+                words = json.loads((d / "words.json").read_text())
+                beats = sb.compute_beats(job["scenes"], frames, words)
+                (d / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1))
+                cv["beats"] = beats
+                want = sum(len(s.get("beats") or []) for s in job["scenes"])
+                _step_of(job, "captions")["note"] = f"{len(words)} 个字，关键词对齐 {len(beats)}/{want}"
+            step("captions", do_captions_beats)
+
+            def do_design():
+                from .canvas import workers
+                imgs, clips, bg, ctx_text = gather_media()
+                cv["ctx"] = workers.WorkContext(
+                    d=d, scenes=job["scenes"], frames=frames, width=w, height=h,
+                    beats=cv["beats"], facts=facts, bg_data_url=bg, images=imgs, clips=clips,
+                    context=ctx_text)
+                _canvas_design(job, cv, note, [])
+            step("design", do_design)
+            if job.get("sample_review"):
+                _sample_review_gate(job, d, cv, note)
+            step("scene_agents", lambda: _canvas_scene_agents(job, cv, note))
+            step("review", lambda: _canvas_review(job, cv, note))
+        elif previs:
             skip("scene_code")
         else:
             step("scene_code", do_scene_code)
@@ -485,7 +829,9 @@ def _run(job_id: str) -> None:
             if lines:
                 next(x for x in job["steps"] if x["key"] == "mix")["note"] = lines[-1][4:]
         step("mix", do_mix)
-        if job["captions"] or previs:  # previs3d needs words.json for the word anchors
+        if canvas:
+            pass  # captions already ran right after narration (beats need words.json)
+        elif job["captions"] or previs:  # previs3d needs words.json for the word anchors
             step("captions", lambda: _sh([PY, SCRIPTS / "captions.py", "scenes.json", ".",
                                           "--size", f"{w}x{h}"], d, log))
         else:
@@ -525,8 +871,12 @@ def _run(job_id: str) -> None:
                 rr.render(proj, d / "final.mp4", log)
             step("capture", do_render)
         else:
-            step("capture", lambda: _sh([PY, SCRIPTS / "capture_html.py", "index.html", "silent.mp4",
-                                         "--frames", sum(frames), "--size", f"{w}x{h}"], d, log))
+            def do_capture():
+                if canvas:
+                    _canvas_index(cv)
+                _sh([PY, SCRIPTS / "capture_html.py", "index.html", "silent.mp4",
+                     "--frames", sum(frames), "--size", f"{w}x{h}"], d, log)
+            step("capture", do_capture)
 
         def do_compose():
             # Remotion jobs: final.mp4 already carries voice, sfx and captions (do_render).
@@ -549,10 +899,12 @@ def _run(job_id: str) -> None:
             job["duration"] = round(float(out), 2)
             job["video"] = "final.mp4"
         step("compose", do_compose)
+        if canvas:
+            _canvas_evaluate(job, d, cv, note)
         job["status"] = "done"
     except Exception as e:  # noqa: BLE001 - surface any step failure to the UI
         for s in job["steps"]:
-            if s["status"] == "running":
+            if s["status"] in ("running", "waiting"):
                 s["status"] = "failed"
         job["status"], job["error"] = "failed", f"{e}"
         with log.open("a") as f:
