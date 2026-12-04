@@ -16,7 +16,7 @@
   "trace"
  ],
  "kit_seconds": 267,
- "cost_usd": 1.005,
+ "cost_usd": 1.343,
  "preview_source": "old live design run (topic kit, before the cache); not re-rendered with the cached kit to stay inside the Bedrock budget",
  "preview_run": {
   "id": "neon-timeline",
@@ -37,6 +37,17 @@
    "output_tokens": 35092,
    "calls": 2,
    "cost_usd": 1.005
+  },
+  "previews": {
+   "input_tokens": 19832,
+   "output_tokens": 9547,
+   "calls": 1,
+   "cost_usd": 0.338
   }
- }
+ },
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 89855,
+ "draw_seconds": 101
 }

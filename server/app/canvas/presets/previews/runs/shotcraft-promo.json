@@ -15,7 +15,7 @@
   "bar"
  ],
  "kit_seconds": 179,
- "cost_usd": 0.579,
+ "cost_usd": 0.855,
  "preview_source": "old live design run (topic kit, before the cache); not re-rendered with the cached kit to stay inside the Bedrock budget",
  "preview_run": {
   "id": "shotcraft-promo",
@@ -38,6 +38,17 @@
    "output_tokens": 21801,
    "calls": 1,
    "cost_usd": 0.579
+  },
+  "previews": {
+   "input_tokens": 18770,
+   "output_tokens": 7287,
+   "calls": 1,
+   "cost_usd": 0.276
   }
- }
+ },
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 98319,
+ "draw_seconds": 77
 }

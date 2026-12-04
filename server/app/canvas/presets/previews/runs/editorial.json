@@ -15,7 +15,7 @@
   "bar"
  ],
  "kit_seconds": 176,
- "cost_usd": 0.582,
+ "cost_usd": 0.896,
  "preview_source": "old live design run (topic kit, before the cache); not re-rendered with the cached kit to stay inside the Bedrock budget",
  "preview_run": {
   "id": "editorial",
@@ -36,6 +36,17 @@
    "output_tokens": 21979,
    "calls": 1,
    "cost_usd": 0.582
+  },
+  "previews": {
+   "input_tokens": 18382,
+   "output_tokens": 8892,
+   "calls": 1,
+   "cost_usd": 0.314
   }
- }
+ },
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 105593,
+ "draw_seconds": 87
 }
