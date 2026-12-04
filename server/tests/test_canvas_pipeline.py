@@ -86,6 +86,7 @@ class World:
 
     def __init__(self, monkeypatch, *, searched=True, review_plan=None, eval_ok=7):
         self.calls = []
+        self.efforts = {}
         self.design_feedback = []
         self.design_args = []
         self.design_sleep = 0.0
@@ -110,8 +111,9 @@ class World:
         review = _part(mp, "review")
         evaluate = _part(mp, "evaluate")
 
-        def fake_research(topic, brief, language, log=None, *, max_queries=4):
+        def fake_research(topic, brief, language, log=None, *, max_queries=4, effort=None):
             self.calls.append("research")
+            self.efforts["research"] = effort
             return {"searched": searched, "error": None if searched else "not configured",
                     "queries": ["q1", "q2", "q3", "q4"] if searched else [],
                     "summary": "要点", "audience": "大众", "angle": "从现象讲起",
@@ -123,8 +125,9 @@ class World:
         mp.setattr(websearch, "configured", lambda: False, raising=False)
 
         def fake_storyboard(topic, language, seconds, *, brief="", facts=None, illustrations=0,
-                            clips=0, music_ai=False, meta=None):
+                            clips=0, music_ai=False, meta=None, effort=None):
             self.calls.append("storyboard")
+            self.efforts["storyboard"] = effort
             self.storyboard_facts = facts
             return json.loads(json.dumps(SCENES))
         mp.setattr(storyboard, "write_storyboard", fake_storyboard, raising=False)
@@ -445,6 +448,7 @@ def test_canvas_flow_end_to_end(monkeypatch):
     j = pipeline.read_job(jid)
     d = pipeline.job_dir(jid)
     assert j["status"] == "done", j.get("error")
+    assert w.efforts == {"research": None, "storyboard": None}  # fine: model default effort
     # capture records the page's draw() errors for evaluate's no_fallback
     assert w.capture_args[-2:] == ["--errors-out", "capture_errors.json"]
     assert json.loads((d / "capture_errors.json").read_text())[0]["scene"] == "s4"
@@ -815,6 +819,9 @@ def test_fast_flow_end_to_end(monkeypatch):
     assert w.capture_args[-2:] == ["--errors-out", "capture_errors.json"]
     assert j["eval"]["passed"] is False and notes["evaluate"] == "通过 7/8 项"
     assert all(s["status"] in ("done", "skipped") for s in j["steps"])
+    # EVP_FAST_EFFORT (default low) reaches research and storyboard in fast mode
+    assert w.efforts == {"research": "low", "storyboard": "low"}
+    assert _steps(j)["captions"]["label"].startswith("Polly 词级时间")
 
 
 def test_fast_without_cached_kit_uses_make_kit(monkeypatch):

@@ -305,8 +305,10 @@ class FakeClient:
 
 
 def test_effort_sent_and_fallback(monkeypatch):
+    """llm.ask / ask_images(effort=) send output_config.effort; a model that rejects it is
+    retried once without it and plain from then on (llm._EFFORT_OK)."""
     monkeypatch.setattr(fast, "EFFORT", "low")
-    monkeypatch.setattr(fast, "_EFFORT_OK", {"ok": True})
+    monkeypatch.setattr(llm, "_EFFORT_OK", {"ok": True})
     c = FakeClient()
     monkeypatch.setattr(llm, "_bedrock", lambda: c)
     assert fast._ask("sys", "user") == "function draw(ctx, f, n, W, H, T) {}"
@@ -315,17 +317,38 @@ def test_effort_sent_and_fallback(monkeypatch):
     png = (MEDIA / "design_sample_prefill_f068.jpg").read_bytes()
     fast._ask("sys", "user", [png])
     assert "image" in c.calls[1]["messages"][0]["content"][0]
+    assert c.calls[1]["additionalModelRequestFields"] == {"output_config": {"effort": "low"}}
+    llm.ask("s", "u")  # no effort given: nothing extra sent
+    assert "additionalModelRequestFields" not in c.calls[2]
     # a model without effort control: retried plain, and plain from then on
     r = FakeClient(reject=True)
     monkeypatch.setattr(llm, "_bedrock", lambda: r)
     assert fast._ask("sys", "user").startswith("function draw(")
-    assert "additionalModelRequestFields" not in r.calls[-1] and not fast._EFFORT_OK["ok"]
-    monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: "plain")
-    assert fast._ask("sys", "user") == "plain"
+    assert "additionalModelRequestFields" not in r.calls[-1] and not llm._EFFORT_OK["ok"]
+    n = len(r.calls)
+    llm.ask("s", "u", effort="low")
+    assert len(r.calls) == n + 1  # no second rejected attempt
+
+
+def test_converse_tools_effort(monkeypatch):
+    monkeypatch.setattr(llm, "_EFFORT_OK", {"ok": True})
+    seen = []
+
+    class C:
+        def converse(self, **kw):
+            seen.append(kw)
+            return {"output": {"message": {"role": "assistant", "content": []}},
+                    "stopReason": "end_turn", "usage": {}}
+    monkeypatch.setattr(llm, "_bedrock", lambda: C())
+    llm.converse_tools("s", [{"role": "user", "content": [{"text": "u"}]}], [], cache=False,
+                       effort="low")
+    llm.converse_tools("s", [{"role": "user", "content": [{"text": "u"}]}], [], cache=False)
+    assert seen[0]["additionalModelRequestFields"] == {"output_config": {"effort": "low"}}
+    assert "additionalModelRequestFields" not in seen[1]
 
 
 def test_effort_cutoff_returns_partial(monkeypatch):
     monkeypatch.setattr(fast, "EFFORT", "low")
-    monkeypatch.setattr(fast, "_EFFORT_OK", {"ok": True})
+    monkeypatch.setattr(llm, "_EFFORT_OK", {"ok": True})
     monkeypatch.setattr(llm, "_bedrock", lambda: FakeClient(stop="max_tokens"))
     assert fast._ask("sys", "user") == "function draw(ctx, f, n, W, H, T) {}"

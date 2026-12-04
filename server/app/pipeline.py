@@ -117,7 +117,7 @@ FAST_STEPS = [
     ("clips", "MiniMax H3 生成视频镜头"),
     ("music_ai", "YuE2 生成背景音乐"),
     ("narrate", "Polly 合成旁白"),
-    ("captions", "Whisper 词级时间（同时算关键词帧号）"),
+    ("captions", "Polly 词级时间 → 关键词帧号；Whisper 字幕（后台）"),
     ("scene_code", "Opus 5.5 写绘制代码（按画风）"),
     ("review", "统一检查"),
     ("sfx", "放置音效"),
@@ -317,10 +317,27 @@ def recover() -> int:
 # needs them; cv is the run's shared state: ctx (WorkContext), beats, design, groups, codes,
 # workers.
 
+def fast_effort() -> str | None:
+    """Bedrock output_config.effort of the fast mode's Opus calls (research, storyboard, scene
+    code, review): EVP_FAST_EFFORT, default "low"; "" = the model default. Fine mode keeps the
+    model default everywhere."""
+    from .canvas import fast
+    return fast.EFFORT or None
+
+
+def _effort(job: dict) -> dict:
+    """{"effort": ...} for a fast-mode job's Opus calls, else {} (fine / legacy)."""
+    if job.get("mode") == "fast" and job.get("fast_extras"):
+        e = fast_effort()
+        return {"effort": e} if e else {}
+    return {}
+
+
 def _canvas_research(job: dict, d: Path, note) -> dict:
     """research/facts.json + job['research'] (counts only)."""
     from .canvas import research
-    r = research.research(job["topic"], job.get("brief", ""), job["language"], log=note)
+    r = research.research(job["topic"], job.get("brief", ""), job["language"], log=note,
+                          **_effort(job))
     (d / "research").mkdir(exist_ok=True)
     (d / "research" / "facts.json").write_text(json.dumps(r, ensure_ascii=False, indent=1))
     nq, nf = len(r.get("queries") or []), len(r.get("facts") or [])
@@ -769,7 +786,8 @@ def _run(job_id: str) -> None:
                                              brief=job.get("brief", ""), facts=facts,
                                              illustrations=job.get("illustrations", 0),
                                              clips=job.get("clips", 0),
-                                             music_ai=job["music"] == "ai", meta=meta)
+                                             music_ai=job["music"] == "ai", meta=meta,
+                                             **_effort(job))
                 nb = sum(len(s.get("beats") or []) for s in scenes)
                 _step_of(job, "storyboard")["note"] = f"{len(scenes)} 段，{nb} 个关键词"
             else:

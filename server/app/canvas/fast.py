@@ -32,7 +32,6 @@ FIX_BUDGET = 45.0           # seconds for the rewrite phase of review_and_fix
 # output_config.effort "low" skips that: ~19 s instead of ~55 s per scene (measured).
 # EVP_FAST_EFFORT="" sends plain llm.ask / llm.ask_images calls (the model's default effort).
 EFFORT = os.environ.get("EVP_FAST_EFFORT", "low").strip()
-_EFFORT_OK = {"ok": True}   # flips to False once Bedrock rejects output_config
 
 RULES_TAIL = """
 - No reference scene exists: every scene is written separately, so the kit helpers, the
@@ -210,47 +209,16 @@ def _extract(text: str) -> str:
     return src[: src.rfind("}") + 1]
 
 
-def _stream(system: str, user: str, images: list | None, max_tokens: int, effort: str) -> str:
-    """llm.ask / llm.ask_images with output_config.effort (Bedrock additionalModelRequestFields).
-    Raises llm.CutOff (with .text) when the reply hits max_tokens, like llm.ask."""
-    from botocore.exceptions import ClientError
-    llm = _llm()
-    content = [{"image": {"format": "jpeg", "source": {"bytes": llm.small_jpeg(b, 960)}}}
-               for b in images or []]
-    content.append({"text": user})
-    kw = dict(modelId=llm.MODEL_ID, system=[{"text": system}],
-              messages=[{"role": "user", "content": content}],
-              inferenceConfig={"maxTokens": max_tokens})
-    try:
-        r = llm._bedrock().converse_stream(
-            **kw, additionalModelRequestFields={"output_config": {"effort": effort}})
-    except ClientError as e:
-        if "output_config" not in str(e) and "effort" not in str(e):
-            raise
-        _EFFORT_OK["ok"] = False  # this model has no effort control: plain calls from now on
-        r = llm._bedrock().converse_stream(**kw)
-    parts, stop = [], None
-    for ev in r["stream"]:
-        if "contentBlockDelta" in ev:
-            parts.append(ev["contentBlockDelta"]["delta"].get("text", ""))
-        elif "messageStop" in ev:
-            stop = ev["messageStop"].get("stopReason")
-    text = "".join(parts)
-    if stop == "max_tokens":
-        raise llm.CutOff(f"model output was cut off at {max_tokens} tokens", text)
-    return text
-
-
 def _ask(system: str, user: str, images: list | None = None) -> str:
-    """One Opus call (effort EFFORT when set); a reply cut off at max_tokens still yields what
+    """One Opus call (llm.ask / ask_images with effort EFFORT when set; llm falls back to the
+    model default once if Bedrock rejects it); a reply cut off at max_tokens still yields what
     was written (the check then reports the broken source)."""
     llm = _llm()
+    eff = llm.effort_kw(EFFORT)
     try:
-        if EFFORT and _EFFORT_OK["ok"]:
-            return _stream(system, user, images, CODE_TOKENS, EFFORT)
         if images:
-            return llm.ask_images(system, user, images, max_tokens=CODE_TOKENS)
-        return llm.ask(system, user, max_tokens=CODE_TOKENS)
+            return llm.ask_images(system, user, images, max_tokens=CODE_TOKENS, **eff)
+        return llm.ask(system, user, max_tokens=CODE_TOKENS, **eff)
     except ValueError as e:
         if "cut off" not in str(e):
             raise
@@ -407,7 +375,7 @@ def review_and_fix(ctx: "WorkContext", codes: dict, log=None, max_parallel: int 
     groups = [[i] for i in range(len(ids))]
     codes = dict(codes)
     t_start = time.time()
-    rv = review.global_review(ctx, codes, groups, log=log)
+    rv = review.global_review(ctx, codes, groups, log=log, **_llm().effort_kw(EFFORT))
     t_review = time.time() - t_start
     issues = rv.get("issues") or []
     errs = {k: v for k, v in _errors(issues).items() if k in ids}
