@@ -1,0 +1,37 @@
+{
+  "job": "20261204-160826-284128",
+  "code": "feat/site-motion e69ffc1",
+  "compare_to": "20261204-131545-e7adb0",
+  "steps": {
+    "research": {"s": 27.0, "usd": 0.1135, "orig_s": 26.8, "orig_usd": 0.1186},
+    "plan": {"s": 76.1, "usd": 0.2434, "orig_s": 73.4, "orig_usd": 0.3127},
+    "assets": {"s": 2.8, "usd": 0.0109, "orig_s": 95.4, "orig_usd": 0.2462, "note": "assets pre-imported and pre-split; only length check"},
+    "design": {"s": 205.9, "usd": 0.7202, "orig_s": 304.3, "orig_usd": 0.9094},
+    "sections": {"s": 155.0, "usd": 2.0555, "orig_s": 240.2, "orig_usd": 2.1097},
+    "review": {"s": 164.7, "usd": 0.3462, "orig_s": 238.6, "orig_usd": 0.9558},
+    "package": {"s": 0.0, "usd": 0.0},
+    "evaluate": {"s": 51.0, "usd": 0.0, "orig_s": 37.9}
+  },
+  "total": {"s": 682.6, "usd": 3.4897, "orig_s": 1022, "orig_usd": 4.65},
+  "review_errors": {"before": 2, "after": 8, "fixed": 0, "warns": 4, "orig_before": 3, "orig_after": 2},
+  "eval": {"passed": false, "deployable": false, "failed": ["js_errors"], "checks": "11/13",
+           "js_errors": "z10/compare teardown: this.unAmb is not a function (site.js bindAmbient returns {remove()} handle, kit API says returns unregister function)",
+           "orig": {"passed": true, "soft_failed": ["hotspots"]}},
+  "plan_motion": {
+    "hero": {"asset": "chinese-ztz-99a-42manako", "kind": "idle"},
+    "tank-parts": {"asset": "chinese-ztz-99a-42manako", "kind": "aim", "yaw": -25, "pitch": 3},
+    "ztl11": {"asset": "chinese-zlt-11-42manako", "kind": "drive", "path": "(-8,0,-2)->(-8,0,10)"},
+    "z10": {"asset": "changhe-z-10-42manako", "kind": "fly", "path": "(13,0.5,-4)->(12,7,-6), yaw 0->-10"},
+    "compare": {"asset": "changhe-z-10-42manako", "kind": "fly", "path": "(12,7,-6)->(13,4,-4)"},
+    "outro": {"asset": "chinese-ztz-99a-42manako", "kind": "aim", "yaw": 15, "pitch": 2}
+  },
+  "helpers_used": {
+    "hero": {"drive": 1},
+    "tank-parts": {"drive": 1, "aim": 1, "groundAt": 1},
+    "ztl11": {"drive": 1, "spinPart": 1, "groundAt": 2},
+    "z10": {"fly": 1, "rotorDisc": 4, "ambient": 1, "groundAt": 1},
+    "compare": {"drive": 2, "fly": 1, "spinPart": 1, "rotorDisc": 4, "ambient": 1, "groundAt": 2},
+    "outro": {"drive": 1, "aim": 1, "groundAt": 1}
+  },
+  "sheet": {"file": "motion_t1.jpg", "ps": [0.1, 0.4, 0.7, 0.95], "still": "1600x900", "bytes": 412171}
+}
