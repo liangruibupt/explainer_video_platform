@@ -72,7 +72,8 @@ def record_dist(dist: Path, out: Path, *, seconds: float = 30, fps: int = 30, wi
                         r.fulfill(status=200, body=f.read_bytes(), headers={"Content-Type": ctype(f)})
                 pg.route(f"{ORIGIN}/**", route)
                 pg.route(lambda u: not u.startswith(ORIGIN), lambda r: r.abort())  # no network
-                pg.goto(f"{ORIGIN}/index.html")
+                # capture mode: no live ambient loop; ambient time follows the seek progress
+                pg.goto(f"{ORIGIN}/index.html?capture=1")
                 try:
                     pg.wait_for_function('typeof window.__seek === "function"', timeout=LOAD_TIMEOUT_MS)
                 except Exception as e:  # noqa: BLE001
