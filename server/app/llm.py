@@ -79,6 +79,47 @@ def ask_images(system: str, user: str, images: list, max_tokens: int = 2000,
     return "".join(parts)
 
 
+_CACHE_OK = {"ok": True}  # flips to False once Bedrock rejects cachePoint for this model
+
+
+def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 12000,
+                   cache: bool = True) -> dict:
+    """One non-streaming Bedrock converse turn with tools (the scene sub-agent loop).
+    messages: Bedrock converse messages (the caller keeps and extends the list; it is not
+    modified here). tools: toolSpec dicts ({"name", "description", "inputSchema": {"json":
+    schema}}), optionally wrapped as {"toolSpec": ...}. cache: put a cachePoint after the
+    system prompt and on the last user message (dropped for good if the model refuses it).
+    Returns {"message": assistant message, "stopReason": str, "usage": dict}; raises
+    ValueError when the reply was cut off at max_tokens, like ask()."""
+    from botocore.exceptions import ClientError
+    specs = [t if "toolSpec" in t else {"toolSpec": t} for t in tools]
+
+    def call(use_cache):
+        sys_blocks = [{"text": system}]
+        msgs = messages
+        if use_cache:
+            sys_blocks.append({"cachePoint": {"type": "default"}})
+            if msgs and msgs[-1]["role"] == "user":
+                msgs = msgs[:-1] + [{"role": "user", "content": list(msgs[-1]["content"])
+                                     + [{"cachePoint": {"type": "default"}}]}]
+        return _bedrock().converse(modelId=MODEL_ID, system=sys_blocks, messages=msgs,
+                                   toolConfig={"tools": specs},
+                                   inferenceConfig={"maxTokens": max_tokens})
+
+    use = cache and _CACHE_OK["ok"]
+    try:
+        r = call(use)
+    except ClientError as e:
+        if not (use and "cach" in str(e).lower()):
+            raise
+        _CACHE_OK["ok"] = False
+        r = call(False)
+    stop = r.get("stopReason")
+    if stop == "max_tokens":
+        raise ValueError(f"model output was cut off at {max_tokens} tokens")
+    return {"message": r["output"]["message"], "stopReason": stop, "usage": r.get("usage") or {}}
+
+
 STORYBOARD_SYSTEM = """You write storyboards for short narrated explainer videos: principle
 explanations and slide-style walkthroughs, never drama or live-action scenes.
 Return ONLY a JSON array, no prose, no code fence. Each item:
