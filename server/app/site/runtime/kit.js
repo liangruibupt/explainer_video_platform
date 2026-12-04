@@ -551,6 +551,7 @@ export function makeKit(ctx) {
     const size = o.size ?? S * 6, res = Math.min(o.res ?? 160, 320), hgt = o.height ?? S * 0.25;
     const sc = o.scale ?? 4 / size, flat = o.flat ?? S * 0.6, seed = o.seed ?? 1;
     const nz = noise2(seed);
+    const sink = o.sink ?? Math.max(0.03, S * 0.004);
     const geo = new THREE.PlaneGeometry(size, size, res, res);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -564,14 +565,17 @@ export function makeKit(ctx) {
       const m = ease('smoothstep', (r - flat) / Math.max(flat, 1e-3));
       const n = nz(x * sc + 17.3, z * sc - 4.1);
       const y = (n - 0.35) * hgt * m * (o.ridged ? 2 * Math.abs(n - 0.5) + 0.5 : 1);
-      pos.setY(i, Math.max(y, o.floor ?? -hgt));
+      // sunk a little: the flat centre must never be coplanar with the mood's ground plane
+      // (z-fighting shows as blocky patches)
+      pos.setY(i, Math.max(y, o.floor ?? -hgt) - sink);
       tmp.copy(c1).lerp(c2, clamp(n * m * 1.4));
       cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.roughness ?? 0.95,
-                                                 metalness: 0, flatShading: !!o.faceted, wireframe: !!o.wire });
+                                                 metalness: 0, flatShading: !!o.faceted, wireframe: !!o.wire,
+                                                 polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'terrain';
     mesh.receiveShadow = true;
@@ -622,10 +626,14 @@ export function makeKit(ctx) {
   }
   function particles(o = {}) {
     const n = Math.min(o.count ?? 1500, 20000);
-    const area = o.area || [S * 3, S * 1.2, S * 3];
+    const a0 = Array.isArray(o.area) ? o.area : [S * 3, S * 1.2, S * 3];
+    const area = [0, 1, 2].map((i) => (Number(a0[i]) > 0 ? Number(a0[i]) : [S * 3, S * 1.2, S * 3][i]));
     const r = rand(o.seed ?? 7);
     const base = new Float32Array(n * 3), vel = new Float32Array(n * 3), pos = new Float32Array(n * 3);
-    const dr = o.drift || [0.02, 0.06, 0.01];
+    // drift: [x, y, z] (fractions of S per unit t) or one number (mostly upward)
+    const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    const dr0 = Array.isArray(o.drift) ? o.drift : (o.drift != null ? [num(o.drift, 0.06) * 0.3, num(o.drift, 0.06), num(o.drift, 0.06) * 0.15] : [0.02, 0.06, 0.01]);
+    const dr = [num(dr0[0], 0.02), num(dr0[1], 0.06), num(dr0[2], 0.01)];
     for (let i = 0; i < n; i++) {
       base[i * 3] = (r() - 0.5) * area[0];
       base[i * 3 + 1] = r() * area[1] + (o.y0 ?? 0);

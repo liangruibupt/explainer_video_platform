@@ -405,3 +405,14 @@ def test_sources_have_no_test_case_content():
         if f.is_file():
             hit = banned.search(f.read_text())
             assert not hit, f"{f.name}: {hit.group(0)}"
+
+
+def test_console_errors_count_and_budget_guard():
+    """Found in acceptance: a three.js console error (NaN bounding sphere) failed evaluate's
+    js_errors check although the worker never saw it; a 526k-triangle section was accepted."""
+    per, errs = W.split_infos([{"info": {"triangles": 1}, "errors": [],
+                                "console": ["warning: [site] x", "error: THREE.BufferGeometry NaN"]}])
+    assert errs == ["error: THREE.BufferGeometry NaN"]
+    assert W.over_budget({"triangles": 526_243, "calls": 12})[0].startswith("526243 triangles")
+    assert W.over_budget({"triangles": 1000, "calls": 301})[0].startswith("301 draw calls")
+    assert W.over_budget({"triangles": 400_000, "calls": 300}) == []

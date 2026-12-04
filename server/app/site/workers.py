@@ -79,9 +79,28 @@ def split_infos(infos) -> tuple[list[dict], list[str]]:
             per.append(info)
         for e in x.get("errors") or []:
             add(e)
+        # console errors (e.g. three.js "Computed radius is NaN") count too: evaluate's
+        # js_errors check fails on them, so the section author must see them
+        for e in x.get("console") or []:
+            if isinstance(e, str) and e.startswith("error:"):
+                add(e)
         if x.get("error"):
             add(x["error"])
     return per, errs
+
+
+MAX_TRIS, MAX_CALLS = 400_000, 300   # per frame (docs/SITE_CONTRACT.md §8)
+
+
+def over_budget(perf: dict) -> list[str]:
+    """Problems when one frame of a section is over the §8 budget (the whole page shares it)."""
+    out = []
+    if int(perf.get("triangles") or 0) > MAX_TRIS:
+        out.append(f"{perf['triangles']} triangles in one frame, budget {MAX_TRIS}: lower segment "
+                   "counts, instance repeated meshes, drop hidden detail")
+    if int(perf.get("calls") or 0) > MAX_CALLS:
+        out.append(f"{perf['calls']} draw calls in one frame, budget {MAX_CALLS}: merge or instance meshes")
+    return out
 
 
 def perf_of(per: list[dict]) -> dict:
@@ -260,7 +279,8 @@ WebGL renders stills of your sections at given scroll progress values.
   at the camera (inside a model? subject off screen?), hotspots (on the right part? on
   screen?), text over models, empty frames, readability and whether something moves.
 - submit {section_id, code?}: final answer for a section. Accepted only when the code passes
-  the check and renders without errors. Omit code to submit exactly the code of your last
+  the check, renders without page or console errors and stays within 400k triangles and 300
+  draw calls per frame (models included). Omit code to submit exactly the code of your last
   render_stills call for that section (saves output).
 One reply holds at most about 25000 tokens: send the full code of at most TWO sections per
 turn (each module under about 200 lines). A reply that runs past the limit is lost entirely.
@@ -397,6 +417,7 @@ class SectionWorker(CW.SceneWorker):
     def __init__(self, ctx: SiteContext, k: int, ids: list[str], sample_src: str, log=None):
         super().__init__(ctx, k, [ctx.index(s) for s in ids], sample_src, log=log)
         self.perf: dict = {}
+        self.perf_by_code: dict = {}     # code -> worst renderer.info of its render
 
     # ---- prompt
     def _sample_id(self) -> str:
@@ -496,6 +517,7 @@ class SectionWorker(CW.SceneWorker):
             return [{"text": "page did not render: " + errs}], "error"
         self.last_render[sid] = code
         self.perf[sid] = perf_of(per)
+        self.perf_by_code[code] = self.perf[sid]
         if not errs:
             self.clean.add(code)
             self._keep(sid, 2, code)
@@ -520,6 +542,9 @@ class SectionWorker(CW.SceneWorker):
             else:
                 self.clean.add(code)
                 self.perf[sid] = perf_of(per)
+                self.perf_by_code[code] = self.perf[sid]
+        if not probs:
+            probs = over_budget(self.perf_by_code.get(code) or {})
         if probs:
             self.problems[sid] = probs
             self.note(f"submit {sid}: rejected ({len(probs)})")

@@ -54,7 +54,7 @@ KIT_API = [
     {"name": "rand(seed)", "does": "deterministic PRNG function; .range(lo, hi), .pick(arr)"},
     {"name": "terrain(opts)", "does": "procedural heightfield {size, res, height, scale, flat, seed, color, color2, faceted, wire}; flat centre"},
     {"name": "grid(opts)", "does": "fading line grid {size, step, color, opacity, y}"},
-    {"name": "particles(opts)", "does": "drifting points {count, area:[x,y,z], size, color, seed, drift, additive}; handle.set(t)"},
+    {"name": "particles(opts)", "does": "drifting points {count, area:[x,y,z], size, color, seed, drift ([x,y,z] or one number), additive}; handle.set(t)"},
     {"name": "skyline(opts)", "does": "ring of instanced blocks with lit windows {count, radius, depth, height:[lo,hi], gap, seed, color, window_color, lit}"},
     {"name": "make({kind, ...opts})", "does": "any procedural element by kind"},
     {"name": "clamp(x, a, b) / lerp(a, b, t) / S", "does": "helpers; S = plan.scene.scale_m"},

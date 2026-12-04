@@ -318,3 +318,19 @@ def test_kit_implements_plan_eases_and_light_presets():
     assert set(P.EASES) <= set(ex["eases"])
     assert set(D.LIGHT_PRESETS) == set(ex["presets"])
     assert set(P.RUNTIME_PROCEDURAL) == set(ex["kinds"])
+
+
+def test_kit_particles_accept_a_number_drift_and_terrain_is_sunk():
+    """Acceptance found NaN positions from particles({drift: 0.35}) and z-fighting between the
+    site terrain's flat centre and the ground plane; both fixed in kit.js."""
+    import subprocess
+    from pathlib import Path
+    kit = Path(D.__file__).parent / "runtime" / "kit.js"
+    js = f"""
+import('{kit.as_uri()}').then((m) => {{
+  const src = require('fs').readFileSync('{kit}', 'utf8');
+  console.log(JSON.stringify({{num: src.includes('Array.isArray(o.drift)'), sink: src.includes('- sink'),
+                              offset: src.includes('polygonOffset: true')}}));
+}});"""
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60, check=True)
+    assert json.loads(out.stdout) == {"num": True, "sink": True, "offset": True}
