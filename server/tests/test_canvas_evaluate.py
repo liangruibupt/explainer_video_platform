@@ -152,6 +152,16 @@ def test_fallback_captions_and_review_left(tmp_path):
     assert c["value"] == 1 and "b：渲染时 draw() 报错" in c["detail"]
 
 
+def test_no_fallback_skipped_without_scenes_code(tmp_path):
+    """The plain old flow (fast mode, EVP_FAST_EXTRAS=0) writes only index.html: no_fallback
+    is skipped, not failed (blind eval 2026-12-04)."""
+    c = ev.check_no_fallback({"capture_errors": [{"scene": "a", "error": "boom"}]}, tmp_path,
+                             SCENES)
+    assert c["ok"] is None and "scenes_code" in c["detail"]
+    (tmp_path / "scenes_code").mkdir()
+    assert ev.check_no_fallback({}, tmp_path, SCENES)["ok"] is False  # dir present, files missing
+
+
 def test_uses_ctx_when_given(tmp_path):
     class Ctx:  # stand-in for workers.WorkContext (only the fields evaluate reads)
         scenes = SCENES

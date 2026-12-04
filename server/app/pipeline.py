@@ -107,23 +107,62 @@ CANVAS_STEPS = [
     ("compose", "FFmpeg 合成"),
     ("evaluate", "评估测试"),
 ]
+# renderer="html", mode="fast" (docs/CANVAS_MODES_CONTRACT.md §1): the single-call flow plus
+# web research, keyword frames (beats.json), one global review with automatic fixes, and the
+# evaluation. The scene code is written per scene by canvas/fast.py against the preset's kit.
+FAST_STEPS = [
+    ("research", "理解需求 + 联网检索"),
+    ("storyboard", "Opus 5.5 写文稿和分镜"),
+    ("illustrate", "Qwen-Image 生成插图"),
+    ("clips", "MiniMax H3 生成视频镜头"),
+    ("music_ai", "YuE2 生成背景音乐"),
+    ("narrate", "Polly 合成旁白"),
+    ("captions", "Whisper 词级时间（同时算关键词帧号）"),
+    ("scene_code", "Opus 5.5 写绘制代码（按画风）"),
+    ("review", "统一检查"),
+    ("sfx", "放置音效"),
+    ("mix", "混音"),
+    ("capture", "逐帧渲染"),
+    ("compose", "FFmpeg 合成"),
+    ("evaluate", "评估测试"),
+]
+MODES = ("fast", "fine")
 REVIEW_POLL_SECONDS = 2.0  # design/decision.json poll interval (tests patch it)
 MAX_SAMPLE_REVISIONS = 3
 SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
 _lock = threading.Lock()
 
 
+def default_mode() -> str:
+    """Canvas mode when a job does not name one: EVP_CANVAS_MODE (fast | fine, default fast);
+    the old switch EVP_CANVAS_AGENTS=0 means fast."""
+    if os.environ.get("EVP_CANVAS_AGENTS", "1").strip() == "0":
+        return "fast"
+    m = os.environ.get("EVP_CANVAS_MODE", "fast").strip().lower()
+    return m if m in MODES else "fast"
+
+
 def canvas_enabled() -> bool:
-    """The Canvas sub-agent flow is the default for renderer=html; EVP_CANVAS_AGENTS=0 keeps
-    the single-call llm.scene_html path."""
-    return os.environ.get("EVP_CANVAS_AGENTS", "1").strip() != "0"
+    """True when html jobs default to the fine (sub-agent) flow."""
+    return default_mode() == "fine"
 
 
-def steps_for(renderer: str, canvas_agents: bool, sample_review: bool) -> list:
+def fast_extras() -> bool:
+    """Fast mode adds research, keyword frames and one review; EVP_FAST_EXTRAS=0 runs the plain
+    old flow (for comparisons)."""
+    return os.environ.get("EVP_FAST_EXTRAS", "1").strip() != "0"
+
+
+def steps_for(renderer: str, mode: str | None, sample_review: bool,
+              extras: bool = True) -> list:
+    """Step list of a job: previs3d, the fine Canvas flow, the fast flow (with or without the
+    extras), or the old list for remotion."""
     if renderer == "previs3d":
         return PREVIS_STEPS
-    if canvas_agents:
+    if renderer == "html" and mode == "fine":
         return [(k, l) for k, l in CANVAS_STEPS if k != "sample_review" or sample_review]
+    if renderer == "html" and mode == "fast":
+        return FAST_STEPS if extras else STEPS + [("evaluate", "评估测试")]
     return STEPS
 
 
@@ -157,12 +196,23 @@ def create_job(job_id: str, topic: str, language: str, seconds: int, ratio: str,
                scene_context: str = "", background_png: bytes = b"",
                illustrations: int = 0, clips: int = 0, renderer: str = "html",
                scenes: list | None = None, previs_plan: dict | None = None,
-               sample_review: bool = False) -> dict:
+               sample_review: bool = False, mode: str | None = None,
+               style_preset: str = "auto") -> dict:
     """scenes: a fixed storyboard (the storyboard step keeps it, no Opus call). previs_plan: a
     fixed PrevisPlan for a previs3d job (checked by the plan step instead of writing one).
-    sample_review: stop after the design sample until a person approves it (Canvas flow
-    only; ignored for remotion / previs3d / EVP_CANVAS_AGENTS=0)."""
-    canvas_agents = renderer == "html" and canvas_enabled()
+    mode: "fast" | "fine" for renderer=html (None -> default_mode()); other renderers ignore
+    it. style_preset: "auto" or a preset id (canvas/presets); unknown ids raise ValueError.
+    sample_review: stop after the design sample until a person approves it (fine mode only)."""
+    if mode is not None and mode not in MODES:
+        raise ValueError(f"unknown mode: {mode}")
+    style_preset = style_preset or "auto"
+    if style_preset != "auto":
+        from .canvas import presets
+        if style_preset not in presets.ids():
+            raise ValueError(f"unknown style preset: {style_preset}")
+    mode = (mode or default_mode()) if renderer == "html" else None
+    canvas_agents = mode == "fine"
+    extras = mode == "fast" and fast_extras()
     sample_review = bool(sample_review and canvas_agents)
     d = job_dir(job_id)
     d.mkdir(parents=True, exist_ok=False)
@@ -182,8 +232,10 @@ def create_job(job_id: str, topic: str, language: str, seconds: int, ratio: str,
            "status": "queued", "created": time.time(), "updated": time.time(),
            "fixed_scenes": bool(scenes), "fixed_plan": bool(previs_plan),
            "canvas_agents": canvas_agents, "sample_review": sample_review,
+           "mode": mode, "fast_extras": extras,
+           "style_preset": style_preset if renderer == "html" else None, "preset_id": None,
            "steps": [{"key": k, "label": l, "status": "pending"}
-                     for k, l in steps_for(renderer, canvas_agents, sample_review)],
+                     for k, l in steps_for(renderer, mode, sample_review, extras)],
            "error": None, "video": None, "scenes": []}
     from .feedback import skill_info  # phase 5: skill_version + skill_commit
     job.update(skill_info())
@@ -296,10 +348,32 @@ def _errors(issues: list, sev: str = "error") -> dict:
     return out
 
 
+def _resolve_preset(job: dict, cv: dict, note) -> str | None:
+    """job['preset_id'] from job['style_preset'] ("auto" -> presets.pick over topic and
+    storyboard); cv gets 'preset' (the preset dict) and 'cached' ((style, kit_js) from
+    presets/<id>/ or None when that preset has no cached kit yet)."""
+    from .canvas import presets
+    pid = presets.resolve(job.get("style_preset") or "auto", job["topic"], job.get("scenes"))
+    job["preset_id"] = pid
+    cv["preset"] = presets.get_preset(pid) if pid else None
+    cv["cached"] = None
+    if pid and presets.has_kit(pid):
+        try:
+            cv["cached"] = presets.load_kit(pid)
+        except KeyError:
+            cv["cached"] = None
+    note(f"style preset: {job.get('style_preset')} -> {pid} "
+         f"({'cached kit' if cv['cached'] else 'no cached kit'})")
+    return pid
+
+
 def _canvas_design(job: dict, cv: dict, note, feedback: list) -> None:
-    """design/* through part C; puts style + kit into the shared WorkContext."""
+    """design/* through part C; puts style + kit into the shared WorkContext. The preset's
+    cached kit is used on the first design; a human revision redoes the kit from the preset."""
     from .canvas import design
-    ds = design.make_design(cv["ctx"], log=note, feedback=list(feedback) or None)
+    cached = None if feedback else cv.get("cached")
+    ds = design.make_design(cv["ctx"], log=note, feedback=list(feedback) or None,
+                            preset=cv.get("preset"), cached=cached)
     cv["ctx"].style, cv["ctx"].kit_js = ds.style, ds.kit_js
     cv["design"] = ds
     left = sum(len(v) for v in _errors(ds.issues).values())
@@ -448,12 +522,61 @@ def _canvas_review(job: dict, cv: dict, note) -> None:
         {"issues": final_issues, "errors_before": before, "errors_left": left,
          "fixed": max(0, before - left), "warns": warns, "kept": kept,
          "summary": rv.get("summary", "")}, ensure_ascii=False, indent=1))
+    _step_of(job, "review")["note"] = _review_msg(before, left, warns)
+
+
+def _review_msg(before: int, left: int, warns: int) -> str:
     if not before:
-        msg = f"无 error，{warns} 个 warn"
+        return f"无 error，{warns} 个 warn"
+    return f"{max(0, before - left)} 个 error 已修复，{warns} 个 warn" + \
+        (f"，{left} 个 error 未解决" if left else "")
+
+
+def _write_codes(d: Path, codes: dict) -> None:
+    (d / "scenes_code").mkdir(exist_ok=True)
+    for sid, c in codes.items():
+        if c:
+            (d / "scenes_code" / f"{sid}.js").write_text(c)
+
+
+def _fast_kit(cv: dict, note) -> None:
+    """ctx.style / ctx.kit_js for fast mode: the preset's cached kit, else design.make_kit
+    (a preset without presets/<id>/ should not happen once the kits are built)."""
+    ctx = cv["ctx"]
+    if cv.get("cached"):
+        style, kit = cv["cached"]
     else:
-        msg = f"{max(0, before - left)} 个 error 已修复，{warns} 个 warn" + \
-            (f"，{left} 个 error 未解决" if left else "")
-    _step_of(job, "review")["note"] = msg
+        from .canvas import design
+        note("fast: no cached kit, running design.make_kit")
+        style, kit = design.make_kit(ctx, cv.get("preset"), log=note)
+    ctx.style, ctx.kit_js = dict(style), kit
+
+
+def _fast_scene_code(job: dict, cv: dict, note) -> None:
+    """scenes_code/<id>.js through canvas/fast.write_codes (one Opus call per scene)."""
+    from .canvas import fast
+    _fast_kit(cv, note)
+    ctx = cv["ctx"]
+    codes = dict(fast.write_codes(ctx, log=note) or {})
+    cv["codes"] = codes
+    _write_codes(ctx.d, codes)
+    fb = sum(1 for s in ctx.scenes if not codes.get(s["id"]))
+    _step_of(job, "scene_code")["note"] = (f"{len(ctx.scenes)} 段，画风 {job.get('preset_id')}"
+                                           + (f"，{fb} 段兜底" if fb else ""))
+
+
+def _fast_review(job: dict, cv: dict, note) -> None:
+    """One global review and one rewrite per scene with errors (canvas/fast.review_and_fix;
+    it writes review/final.json)."""
+    from .canvas import fast
+    ctx = cv["ctx"]
+    codes, summary = fast.review_and_fix(ctx, cv["codes"], log=note)
+    cv["codes"] = dict(codes)
+    _write_codes(ctx.d, cv["codes"])
+    summary = summary or {}
+    before = int(summary.get("errors_before") or 0)
+    left = int(summary.get("errors_left") or 0)
+    _step_of(job, "review")["note"] = _review_msg(before, left, int(summary.get("warns") or 0))
 
 
 def _canvas_index(cv: dict) -> Path:
@@ -478,6 +601,95 @@ def _canvas_capture_note(job: dict, d: Path) -> None:
         bad = sorted({str(e.get("scene")) for e in errs})
         n = sum(int(e.get("count") or 1) for e in errs)
         _step_of(job, "capture")["note"] = f"{n} 帧 draw() 报错（{', '.join(bad)}），这些帧用了标题卡"
+
+
+MIN_CHUNK_FRAMES = 90  # below ~3 s per chunk a Chromium start costs more than it saves
+
+
+def capture_chunks(total: int, n: int | None = None) -> list[tuple[int, int]]:
+    """[start, end) frame ranges for parallel capture: n = min(4, cpu count), fewer when the
+    page is short; contiguous, covering 0 .. total."""
+    n = n or min(4, os.cpu_count() or 1)
+    n = max(1, min(n, total // MIN_CHUNK_FRAMES or 1))
+    step = -(-total // n)
+    return [(a, min(total, a + step)) for a in range(0, total, step)]
+
+
+def _video_frames(path: Path) -> int:
+    """Video frame count (ffprobe packet count; tests patch it)."""
+    r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_packets",
+                        "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=600)
+    return int((r.stdout or "0").strip().split(",")[0] or 0)
+
+
+def _merge_errors(parts: list) -> list:
+    """capture_errors.json rows of all chunks merged per (scene, error): first frame, summed
+    count (the same shape a single capture writes)."""
+    seen: dict = {}
+    for rows in parts:
+        for e in rows or []:
+            if not isinstance(e, dict):
+                continue
+            key = (str(e.get("scene")), str(e.get("error")))
+            if key in seen:
+                seen[key]["count"] = int(seen[key].get("count") or 1) + int(e.get("count") or 1)
+            else:
+                seen[key] = dict(e, count=int(e.get("count") or 1))
+    return list(seen.values())
+
+
+def capture_parallel(d: Path, page: str, out: str, frames_total: int, w: int, h: int,
+                     log: Path, errors_out: str | None = None, n: int | None = None) -> int:
+    """silent.mp4 from page in parallel chunks: one capture_html.py (own headless Chromium) per
+    [start, end) range, then the ffmpeg concat demuxer (-c copy; every chunk has the same
+    libx264 settings). The frame count must equal frames_total. errors_out: the chunks' draw()
+    errors merged into one file. Returns the number of chunks; one chunk = the old command."""
+    from concurrent.futures import ThreadPoolExecutor
+    chunks = capture_chunks(frames_total, n)
+    base = [PY, SCRIPTS / "capture_html.py", page]
+    common = ["--frames", frames_total, "--size", f"{w}x{h}"]
+    if len(chunks) == 1:
+        _sh([*base, out, *common, *(["--errors-out", errors_out] if errors_out else [])], d, log)
+        return 1
+    cdir = d / "capture_chunks"
+    shutil.rmtree(cdir, ignore_errors=True)
+    cdir.mkdir()
+
+    def one(k_rng):
+        k, (a, b) = k_rng
+        args = [*base, cdir / f"c{k}.mp4", *common, "--start", a, "--end", b]
+        if errors_out:
+            args += ["--errors-out", cdir / f"c{k}_errors.json"]
+        _sh(args, d, cdir / f"c{k}.log")
+    try:
+        with ThreadPoolExecutor(max_workers=len(chunks)) as ex:
+            list(ex.map(one, enumerate(chunks)))
+    finally:
+        with log.open("a") as f:
+            for k in range(len(chunks)):
+                p = cdir / f"c{k}.log"
+                if p.exists():
+                    f.write(f"--- capture chunk {k} {chunks[k]}\n" + p.read_text(errors="replace"))
+    lst = cdir / "list.txt"
+    lst.write_text("".join(f"file 'c{k}.mp4'\n" for k in range(len(chunks))))
+    _sh([FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
+         "-movflags", "+faststart", d / out], d, log)
+    got = _video_frames(d / out)
+    if got != frames_total:
+        raise RuntimeError(f"分段渲染拼接后 {got} 帧，应为 {frames_total} 帧")
+    if errors_out:
+        parts = []
+        for k in range(len(chunks)):
+            try:
+                parts.append(json.loads((cdir / f"c{k}_errors.json").read_text()))
+            except (OSError, ValueError):
+                parts.append([])
+        (d / errors_out).write_text(json.dumps(_merge_errors(parts), ensure_ascii=False, indent=1))
+    shutil.rmtree(cdir, ignore_errors=True)
+    with log.open("a") as f:
+        f.write(f"capture: {len(chunks)} chunks {chunks}, {got} frames\n")
+    return len(chunks)
 
 
 def _canvas_evaluate(job: dict, d: Path, cv: dict, note) -> None:
@@ -530,8 +742,12 @@ def _run(job_id: str) -> None:
             f.write(msg + "\n")
 
     previs = job.get("renderer") == "previs3d"
-    canvas = bool(job.get("canvas_agents"))
+    html = job.get("renderer", "html") == "html"
+    fine = bool(job.get("canvas_agents"))
+    fast = html and job.get("mode") == "fast" and bool(job.get("fast_extras"))
+    canvas = fine or fast  # research, beats, page core, review, capture errors
     facts: dict = {}
+    cv: dict = {}  # Canvas flow state: ctx, preset, cached, design, codes, groups, workers
 
     try:
         if canvas and job.get("fixed_scenes"):
@@ -568,6 +784,9 @@ def _run(job_id: str) -> None:
                 job["music_style"] = meta.get("music_style") or (
                     "calm cinematic underscore, soft piano and strings, slow, " + llm.MUSIC_TAIL)
         step("storyboard", do_storyboard)
+        if canvas:
+            _resolve_preset(job, cv, note)
+            _save(job)
 
         # previs3d: plan (Opus) and asset building run in the background next to narration.
         previs_thread, previs_err, previs_out = None, [], {}
@@ -715,65 +934,168 @@ def _run(job_id: str) -> None:
         else:
             skip("illustrate")
 
-        step("narrate", lambda: _sh([PY, SCRIPTS / "narrate.py", "scenes.json", ".",
-                                     "--tts", "polly", "--voice", job["voice"]], d, log))
+        import base64
+        media: dict = {}
+        img_lock, clip_lock = threading.Lock(), threading.Lock()
+
+        def gather_images():
+            """Wait for the illustration thread (once): (images {id: data URL}, background
+            data URL, scene context text). Safe to call from the design thread."""
+            with img_lock:
+                if "imgs" in media:
+                    return media["imgs"], media["bg"], media["ctx"]
+                imgs = {}
+                if ill_thread:
+                    ill_thread.join()
+                    s_ill["status"], s_ill["ended"] = "done", time.time()
+                    s_ill.pop("note", None)
+                    for err in ill_err:
+                        note(f"illustration skipped: {err}")
+                    for s in wanted:
+                        p = d / "img" / f"{s['id']}.png"
+                        if p.exists():
+                            imgs[s["id"]] = "data:image/png;base64," + base64.b64encode(
+                                p.read_bytes()).decode()
+                        else:
+                            s.pop("illustration", None)
+                    if wanted and not imgs:
+                        s_ill["note"] = "插图生成失败，已跳过（见日志）"
+                    elif len(imgs) < len(wanted):
+                        s_ill["note"] = f"{len(imgs)}/{len(wanted)} 张成功"
+                    _save(job)
+                bg = ""
+                if (d / "background.png").exists():
+                    bg = "data:image/png;base64," + base64.b64encode(
+                        (d / "background.png").read_bytes()).decode()
+                ctx = (d / "scene_context.txt").read_text() \
+                    if (d / "scene_context.txt").exists() else ""
+                media.update(imgs=imgs, bg=bg, ctx=ctx)
+                return imgs, bg, ctx
+
+        def gather_clips():
+            """Wait for the clip thread (once) and cut each clip to its scene's real frame
+            count (needs durations.json): {id: frame count}."""
+            with clip_lock:
+                if "clips" in media:
+                    return media["clips"]
+                clips = {}
+                if clip_thread:
+                    clip_thread.join()
+                    for err in clip_err:
+                        note(f"clip skipped: {err}")
+                    for s in clip_wanted:
+                        raw = d / f"clip_{s['id']}_raw.mp4"
+                        n = s.get("frames") or 150
+                        try:
+                            if not raw.exists():
+                                raise RuntimeError("no clip")
+                            clips[s["id"]] = _prep_clip(raw, d / f"clip_{s['id']}.mp4",
+                                                        d / f"clip_{s['id']}", w, h, n, log)
+                        except Exception as e:  # noqa: BLE001 - drop this scene's clip only
+                            if raw.exists():
+                                note(f"clip prep failed for {s['id']}: {e}")
+                            s.pop("clip", None)
+                    s_clip["status"], s_clip["ended"] = "done", time.time()
+                    s_clip.pop("note", None)
+                    if not clips:
+                        s_clip["note"] = "视频镜头生成失败，已跳过（见日志）"
+                    elif len(clips) < len(clip_wanted):
+                        s_clip["note"] = f"{len(clips)}/{len(clip_wanted)} 段成功"
+                    _save(job)
+                media["clips"] = clips
+                return clips
+
+        def gather_media():
+            """(images, clips, background data URL, context) once illustrations and clips are
+            in."""
+            imgs, bg, ctx = gather_images()
+            return imgs, gather_clips(), bg, ctx
+
+        def make_ctx(frames_, beats_, imgs, clips, bg, ctx_text):
+            from .canvas import workers
+            return workers.WorkContext(
+                d=d, scenes=job["scenes"], frames=list(frames_), width=w, height=h,
+                beats=beats_, facts=facts, bg_data_url=bg, images=imgs, clips=clips,
+                context=ctx_text)
+
+        def background(key, fn, errs):
+            """Run one step in a thread (status, started/ended as step() does); an exception
+            marks the step failed and is kept in errs for the joiner to raise."""
+            s = _step_of(job, key)
+            s["status"], s["started"] = "running", time.time()
+            _save(job)
+
+            def run():
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001 - raised again by the joiner
+                    s["status"] = "failed"
+                    errs.append(e)
+                    with log.open("a") as f:
+                        f.write(f"{key} failed:\n" + traceback.format_exc())
+                    _save(job)
+                    return
+                s["status"], s["ended"] = "done", time.time()
+                _save(job)
+            t = threading.Thread(target=run, daemon=True)
+            t.start()
+            return t
+
+        # Fine mode: the design sample starts now, with estimated frames, next to narration
+        # (contract §3/§5); the real frames and beats are put into ctx when it is joined.
+        design_thread, design_err = None, []
+        if fine:
+            def do_design_early():
+                from .canvas import design
+                est = [int(x) for x in design.estimate_frames(job["scenes"])]
+                est_beats = design.estimate_beats(job["scenes"], est)
+                cv["frames_estimate"] = est
+                imgs, bg, ctx_text = gather_images()
+                cv["ctx"] = make_ctx(est, est_beats, imgs, {}, bg, ctx_text)
+                _canvas_design(job, cv, note, [])
+            design_thread = background("design", do_design_early, design_err)
+
+        # Keyword frames come from Polly word speech marks (canvas/timing.py), fetched in
+        # parallel with the narration, so beats.json does not wait for Whisper.
+        marks_out: dict = {}
+        marks_thread = None
+        if canvas:
+            def do_marks():
+                try:
+                    from .canvas import timing
+                    marks_out["marks"] = timing.scene_marks(job["scenes"], job["voice"])
+                except Exception as e:  # noqa: BLE001 - falls back to Whisper for the beats
+                    marks_out["error"] = e
+                    note("speech marks failed, beats wait for Whisper:\n" + traceback.format_exc())
+            marks_thread = threading.Thread(target=do_marks, daemon=True)
+            marks_thread.start()
+
+        def do_narrate():
+            _sh([PY, SCRIPTS / "narrate.py", "scenes.json", ".", "--tts", "polly",
+                 "--voice", job["voice"]], d, log)
+            if not marks_thread:
+                return
+            marks_thread.join()
+            if "marks" not in marks_out:
+                return
+            from .canvas import storyboard as sb, timing
+            fr = json.loads((d / "durations.json").read_text())
+            words = timing.words_from_marks(job["scenes"], marks_out["marks"], fr)
+            (d / "words_marks.json").write_text(json.dumps(words, ensure_ascii=False))
+            beats = sb.compute_beats(job["scenes"], fr, words)
+            (d / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1))
+            cv["beats"] = beats
+            want = sum(len(s.get("beats") or []) for s in job["scenes"])
+            _step_of(job, "narrate")["note"] = f"Polly 词时间：关键词对齐 {len(beats)}/{want}"
+        step("narrate", do_narrate)
         frames = json.loads((d / "durations.json").read_text())
         for s, n in zip(job["scenes"], frames):
             s["frames"] = n
         _save(job)
-
-        def gather_media():
-            """Wait for the illustration / clip threads and collect their results:
-            (images {id: data URL}, clips {id: frame count}, background data URL, context)."""
-            import base64
-            imgs = {}
-            if ill_thread:
-                ill_thread.join()
-                s_ill["status"], s_ill["ended"] = "done", time.time()
-                s_ill.pop("note", None)
-                for err in ill_err:
-                    note(f"illustration skipped: {err}")
-                for s in wanted:
-                    p = d / "img" / f"{s['id']}.png"
-                    if p.exists():
-                        imgs[s["id"]] = "data:image/png;base64," + base64.b64encode(
-                            p.read_bytes()).decode()
-                    else:
-                        s.pop("illustration", None)
-                if wanted and not imgs:
-                    s_ill["note"] = "插图生成失败，已跳过（见日志）"
-                elif len(imgs) < len(wanted):
-                    s_ill["note"] = f"{len(imgs)}/{len(wanted)} 张成功"
-                _save(job)
-            bg = ""
-            clips = {}
-            if clip_thread:
-                clip_thread.join()
-                for err in clip_err:
-                    note(f"clip skipped: {err}")
-                for s in clip_wanted:
-                    raw = d / f"clip_{s['id']}_raw.mp4"
-                    n = s.get("frames") or 150
-                    try:
-                        if not raw.exists():
-                            raise RuntimeError("no clip")
-                        clips[s["id"]] = _prep_clip(raw, d / f"clip_{s['id']}.mp4",
-                                                    d / f"clip_{s['id']}", w, h, n, log)
-                    except Exception as e:  # noqa: BLE001 - drop this scene's clip only
-                        if raw.exists():
-                            note(f"clip prep failed for {s['id']}: {e}")
-                        s.pop("clip", None)
-                s_clip["status"], s_clip["ended"] = "done", time.time()
-                s_clip.pop("note", None)
-                if not clips:
-                    s_clip["note"] = "视频镜头生成失败，已跳过（见日志）"
-                elif len(clips) < len(clip_wanted):
-                    s_clip["note"] = f"{len(clips)}/{len(clip_wanted)} 段成功"
-                _save(job)
-            if (d / "background.png").exists():
-                bg = "data:image/png;base64," + base64.b64encode((d / "background.png").read_bytes()).decode()
-            ctx = (d / "scene_context.txt").read_text() if (d / "scene_context.txt").exists() else ""
-            return imgs, clips, bg, ctx
+        if fine and cv.get("frames_estimate"):
+            est = cv["frames_estimate"]
+            note(f"estimate_frames: estimated {est} ({sum(est)}), real {frames} ({sum(frames)}), "
+                 f"error {sum(est) - sum(frames):+d} frames")
 
         def do_scene_code():
             imgs, clips, bg, ctx = gather_media()
@@ -790,32 +1112,48 @@ def _run(job_id: str) -> None:
             (d / "index.html").write_text(llm.scene_html(job["scenes"], frames, w, h, log=note,
                                                          context=ctx, bg_data_url=bg,
                                                          images=imgs, clips=clips))
-        cv: dict = {}  # Canvas flow state: ctx, design, codes, groups, workers
+        captions_thread, captions_err = None, []
         if canvas:
-            def do_captions_beats():
+            def do_captions():
                 _sh([PY, SCRIPTS / "captions.py", "scenes.json", ".", "--size", f"{w}x{h}"], d, log)
-                from .canvas import storyboard as sb
                 words = json.loads((d / "words.json").read_text())
-                beats = sb.compute_beats(job["scenes"], frames, words)
-                (d / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1))
-                cv["beats"] = beats
-                want = sum(len(s.get("beats") or []) for s in job["scenes"])
-                _step_of(job, "captions")["note"] = f"{len(words)} 个字，关键词对齐 {len(beats)}/{want}"
-            step("captions", do_captions_beats)
+                msg = f"{len(words)} 个字"
+                if "beats" not in cv:  # no speech marks: the beats come from Whisper
+                    from .canvas import storyboard as sb
+                    beats = sb.compute_beats(job["scenes"], frames, words)
+                    (d / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1))
+                    cv["beats"] = beats
+                    want = sum(len(s.get("beats") or []) for s in job["scenes"])
+                    msg += f"，关键词对齐 {len(beats)}/{want}"
+                _step_of(job, "captions")["note"] = msg
+            if "beats" not in cv:
+                step("captions", do_captions)  # on the critical path only without speech marks
+            elif job["captions"]:
+                # Whisper captions next to scene code / review / capture; joined before compose
+                captions_thread = background("captions", do_captions, captions_err)
+            else:
+                skip("captions")
+                _step_of(job, "captions")["note"] = "不加字幕；关键词时间来自 Polly"
 
-            def do_design():
-                from .canvas import workers
-                imgs, clips, bg, ctx_text = gather_media()
-                cv["ctx"] = workers.WorkContext(
-                    d=d, scenes=job["scenes"], frames=frames, width=w, height=h,
-                    beats=cv["beats"], facts=facts, bg_data_url=bg, images=imgs, clips=clips,
-                    context=ctx_text)
-                _canvas_design(job, cv, note, [])
-            step("design", do_design)
+        if fine:
+            design_thread.join()
+            if design_err:
+                raise design_err[0]
+            imgs, clips, bg, ctx_text = gather_media()
+            ctx = cv["ctx"]
+            ctx.frames, ctx.beats = list(frames), cv["beats"]
+            ctx.images, ctx.clips, ctx.bg_data_url = imgs, clips, bg
             if job.get("sample_review"):
                 _sample_review_gate(job, d, cv, note)
             step("scene_agents", lambda: _canvas_scene_agents(job, cv, note))
             step("review", lambda: _canvas_review(job, cv, note))
+        elif fast:
+            def do_fast_code():
+                imgs, clips, bg, ctx_text = gather_media()
+                cv["ctx"] = make_ctx(frames, cv["beats"], imgs, clips, bg, ctx_text)
+                _fast_scene_code(job, cv, note)
+            step("scene_code", do_fast_code)
+            step("review", lambda: _fast_review(job, cv, note))
         elif previs:
             skip("scene_code")
         else:
@@ -844,7 +1182,7 @@ def _run(job_id: str) -> None:
                 next(x for x in job["steps"] if x["key"] == "mix")["note"] = lines[-1][4:]
         step("mix", do_mix)
         if canvas:
-            pass  # captions already ran right after narration (beats need words.json)
+            pass  # captions run right after narration (in the background with speech marks)
         elif job["captions"] or previs:  # previs3d needs words.json for the word anchors
             step("captions", lambda: _sh([PY, SCRIPTS / "captions.py", "scenes.json", ".",
                                           "--size", f"{w}x{h}"], d, log))
@@ -886,16 +1224,24 @@ def _run(job_id: str) -> None:
             step("capture", do_render)
         else:
             def do_capture():
-                extra = []
+                errors_out = None
                 if canvas:
                     _canvas_index(cv)
                     (d / "capture_errors.json").unlink(missing_ok=True)
-                    extra = ["--errors-out", "capture_errors.json"]
-                _sh([PY, SCRIPTS / "capture_html.py", "index.html", "silent.mp4",
-                     "--frames", sum(frames), "--size", f"{w}x{h}", *extra], d, log)
+                    errors_out = "capture_errors.json"
+                # parallel chunks, one headless Chromium each, concatenated losslessly
+                n = capture_parallel(d, "index.html", "silent.mp4", sum(frames), w, h, log,
+                                     errors_out=errors_out)
                 if canvas:
                     _canvas_capture_note(job, d)
+                if n > 1:
+                    s_cap = _step_of(job, "capture")
+                    s_cap["note"] = f"{n} 路并行" + (f"；{s_cap['note']}" if s_cap.get("note") else "")
             step("capture", do_capture)
+        if captions_thread:
+            captions_thread.join()  # compose burns in captions.ass
+            if captions_err:
+                raise captions_err[0]
 
         def do_compose():
             # Remotion jobs: final.mp4 already carries voice, sfx and captions (do_render).
@@ -918,7 +1264,7 @@ def _run(job_id: str) -> None:
             job["duration"] = round(float(out), 2)
             job["video"] = "final.mp4"
         step("compose", do_compose)
-        if canvas:
+        if html and job.get("mode"):  # both modes (also fast without the extras)
             _canvas_evaluate(job, d, cv, note)
         job["status"] = "done"
     except Exception as e:  # noqa: BLE001 - surface any step failure to the UI
