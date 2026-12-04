@@ -242,7 +242,7 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | 5 | 差评驱动的 skill 自动改进（以 PR 形式提交，人工批准） | 已完成：不满意按钮、快照与质检、Opus 分析、聚类、起草 PR、改前改后对比（实测见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节） |
 | 6 | 3D 白模预演：参数化 / 图生 3D 资产、按旁白卡点的镜头、逐镜头检查和渲染 | 已完成，见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、图生 3D 实测见 [docs/MESH.md](docs/MESH.md) |
 | 7 | Canvas sub-agent 流程：联网检索、按词级时间设计分镜、样张与设计约定（可人工确认）、并行自查 sub-agent、统一检查、自动评估 | 已完成（[PR #57](https://github.com/liangruibupt/explainer_video_platform/pull/57)，见 [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）。5 个题目的新旧流程盲评已完成（[结果](docs/CANVAS_AGENTS.md#为什么分成两种盲评2026-12-04)）；据此分成快速 / 精细两种模式、12 个画风预置（来自 awesome-opus5-5-videos 和 video-shotcraft，[docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md)）、精细模式设计步骤提速，见 feat/canvas-modes 的 PR |
-| 8 | Cinematic 3D 网站：任意主题 + 可选 CC / 自有模型 → 滚动叙事的静态网站；模型导入与许可证、规划、运行时与场景 kit、并行写节、统一检查、评估、录屏、S3 + CloudFront 部署（人工） | 已完成（PR 待合并），见 [docs/SITE.md](docs/SITE.md) |
+| 8 | Cinematic 3D 网站：任意主题 + 可选 CC / 自有模型 → 滚动叙事的静态网站；模型导入与许可证、规划、运行时与场景 kit、并行写节、统一检查、评估、录屏、S3 + CloudFront 部署（人工） | 已完成（[PR #59](https://github.com/liangruibupt/explainer_video_platform/pull/59)），见 [docs/SITE.md](docs/SITE.md) |
 
 ## 目录
 
