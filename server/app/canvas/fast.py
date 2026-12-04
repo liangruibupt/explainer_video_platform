@@ -47,6 +47,9 @@ RULES_TAIL = """
   T.k.font('label') (>= 0.032H); the scene title uses T.k.font('title') (>= 0.055H).
   'small' only for decorative tags such as hash digits or tick marks. Fewer, larger elements
   beat many small ones: at most 6 main elements on screen.
+- Never an empty frame: the title and the skeleton of the main diagram (outlines, axes,
+  placeholders) are on screen by frame 20 of the scene; beats then reveal, fill, highlight or
+  move parts of it. Something visibly changes at least every 2 seconds.
 - Only state facts given in the scene brief or common knowledge; no invented numbers."""
 
 SYSTEM_TAIL = """
