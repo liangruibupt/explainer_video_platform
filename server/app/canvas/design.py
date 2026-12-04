@@ -14,9 +14,19 @@ Any error -> one rewrite with the problems (2 rounds at most); the round with fe
 kept. Human notes from sample_review (`feedback`) go into the prompt with top priority, next to
 the previous version they were written about.
 
-make_design(ctx, log, feedback) writes design/style.json, design/kit.js, design/sample.json,
-design/sample_<frame>.png, design/sample_sheet.jpg and scenes_code/<sample_id>.js, and sets
-ctx.style / ctx.kit_js to the kept round.
+A round with no error ends the design (no second round for warnings).
+
+make_design(ctx, log, feedback, preset, cached) writes design/style.json, design/kit.js,
+design/sample.json, design/sample_<frame>.png, design/sample_sheet.jpg and
+scenes_code/<sample_id>.js, and sets ctx.style / ctx.kit_js to the kept round. With
+cached=(style, kit_js) from the preset cache (docs/CANVAS_MODES_CONTRACT.md §3) round 1 skips
+STEP 1 and only writes the sample draw(); the kit is rewritten only when the checks blame it.
+make_kit(ctx, preset) runs STEP 1 alone (style.json + kit.js, checked) for the preset cache.
+A preset's kit_extras are merged into kit.js by code (merge_extras), not copied by the model.
+
+estimate_frames / estimate_beats give scene frames and beat frames from the narration text
+before Polly runs (fine mode designs in parallel with narration); estimate_error compares them
+with durations.json.
 """
 from __future__ import annotations
 
@@ -922,6 +932,7 @@ def make_kit(ctx: "WorkContext", preset: dict | None, log=None) -> tuple[dict, s
     its id. No sample draw(). Writes nothing but scratch probe pages/stills under ctx.d.
     Returns (style, kit_js); raises ValueError when no attempt produced a usable kit."""
     log = log or (lambda m: None)
+    Path(ctx.d).mkdir(parents=True, exist_ok=True)
     rnd = _make_kit(ctx, preset, log)
     if rnd["kit_issues"]:
         raise ValueError("kit failed: " + "; ".join(x["detail"] for x in rnd["kit_issues"])[:800])
