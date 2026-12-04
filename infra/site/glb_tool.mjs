@@ -241,12 +241,12 @@ async function simplifyTo(doc, budget) {
   let error = 0.002;
   let passes = 0;
   // simplify() works per primitive; small parts stop early on error, so tighten and retry
-  while (tris > budget * 1.1 && passes < 9) {
+  while (tris > budget * 1.1 && passes < 6) {
     await doc.transform(fn.simplify({ simplifier: MeshoptSimplifier, ratio, error, lockBorder: false }));
     passes++;
     tris = sceneTris(doc);
     ratio = Math.max(0.01, (ratio * budget) / Math.max(tris, 1));
-    error = Math.min(1.0, error * 3);   // late passes accept a coarser shape to reach the budget
+    error = Math.min(0.2, error * 3);
   }
   if (tris > budget) {
     // Topology-preserving simplification stalls on UV / normal seams (a textured model cut into
@@ -272,8 +272,8 @@ function sloppyTo(doc, ratio) {
       const vc = pos.getCount(), p = new Float32Array(vc * 3), el = [0, 0, 0];
       for (let i = 0; i < vc; i++) { pos.getElement(i, el); p[i * 3] = el[0]; p[i * 3 + 1] = el[1]; p[i * 3 + 2] = el[2]; }
       // Permissive: may collapse across attribute seams (keeps the shape; textures stretch a
-      // little at the seams); Prune drops small disconnected bits.
-      const [out, ] = MeshoptSimplifier.simplify(indices, p, 3, target, 0.05, ["Permissive", "Prune"]);
+      // little at the seams). No Prune: it dropped small separate pieces such as a gun mantlet.
+      const [out, ] = MeshoptSimplifier.simplify(indices, p, 3, target, 0.05, ["Permissive"]);
       if (out.length >= 3) idx.setArray(vc > 65535 ? out : new Uint16Array(out));
     }
   }
