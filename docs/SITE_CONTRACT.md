@@ -5,12 +5,20 @@ Branch `feat/site-generator`（从 master 3d6877f 开）。本文件先定各部
 
 ## 1. 目标和范围
 
-一句话主题 + 若干 3D 模型 → 一个滚动叙事的电影感 3D 静态网站：每一节一个镜头和一段文案，滚动时相机在模型之间运动，
-部件有标注，参数表带出处。第一版只做一种网站：**装备 / 产品展示页**，4–8 节。验收样例：中国 2000 年之后的主战陆军装备，
-只用三个免费 CC 模型（Liang 2026-12-04 确定）：ZTZ-99A 主战坦克、ZTL-11 突击车、直-10 武装直升机（§11）。
-先把 ZTZ-99A 的几节做完整，再加 ZTL-11 和直-10。
+**通用能力**：任意主题 + 任意来源的 3D 模型（可以没有模型，用程序生成的场景）→ 一个滚动叙事的电影感 3D 静态网站。
+每一节一个镜头和一段文案，滚动时相机在场景和模型之间运动，可以有部件标注、参数表、对比、时间线，事实带出处。
+代码里不出现任何具体主题、行业或模型的写死内容；主题相关的一切都来自 plan、theme、预置和资产。
 
-不在第一版：自由形态的网站、多页面、用户登录、在线编辑器。
+网站类型（`site_type`，plan 和 design 的提示词按类型给不同的节型建议，运行时不区分）：
+- `showcase`：产品 / 装备 / 车辆 / 设备展示（一个或几个主角模型，部件标注、参数、对比）
+- `story`：科普 / 历史 / 原理叙事（场景随章节变化，模型是道具，文字为主线）
+- `place`：建筑 / 空间 / 地点漫游（相机穿行一个大场景）
+- `brand`：品牌 / 作品集首页（抽象几何、粒子、程序化场景，可以没有模型）
+- `auto`：由 plan 按主题选
+
+第一版的边界：单页、4–10 节、纯静态；不做多页面、用户登录、在线编辑器、后端交互。
+
+验收用例（只是测试，不是能力范围）见 §11：用户会给出任意主题和模型，能力必须对它们同样适用。
 
 交付物：`data/sites/<id>/dist/`（纯静态文件，`index.html` + `assets/`，不需要构建步骤就能打开），工作室里在
 `/sites/<id>/` 预览；可选一键部署到 S3 + CloudFront（人工点按钮，见 §9）；可选录一段滚动 MP4（给讲解视频用）。
@@ -45,26 +53,26 @@ Opus 调用一律经 `app.llm`（`ask` / `ask_images` / `converse_tools`）。�
 
 ### 3.2 资产记录 `data/sites/_assets/<asset_id>/asset.json`
 ```json
-{"id": "ztz99a-42manako", "name": "ZTZ-99A", "source": "sketchfab", "uid": "4599114a...", "author": "42manako",
- "author_url": "https://sketchfab.com/42manako", "url": "https://sketchfab.com/3d-models/...-4599114a...",
+{"id": "<slug>-<author>", "name": "...", "source": "sketchfab|library|upload|mesh", "uid": "...", "author": "...",
+ "author_url": "...", "url": "...",
  "license": "CC Attribution", "license_url": "https://creativecommons.org/licenses/by/4.0/",
- "deploy_ok": true, "attribution": "ZTZ-99A by 42manako, CC BY 4.0, modified (decimated, compressed)",
- "real_length_m": 11.0, "up": "y", "forward": "+z",
- "raw": {"file": "raw.glb", "bytes": 0, "triangles": 245912},
+ "deploy_ok": true, "attribution": "<name> by <author>, CC BY 4.0, modified (decimated, compressed)",
+ "real_size_m": {"axis": "length|height|width|diameter", "value": 0.0}, "up": "y", "forward": "+z",
+ "raw": {"file": "raw.glb", "bytes": 0, "triangles": 0},
  "web": {"file": "web.glb", "bytes": 0, "triangles": 0, "textures": "ktx2|webp", "draco": false, "meshopt": true},
- "bbox_m": [[-1.7, 0, -5.5], [1.7, 2.4, 5.5]],
- "parts": [{"name": "turret", "node": "Turret_01", "center_m": [0, 2.0, 0.5]}],
+ "bbox_m": [[0, 0, 0], [0, 0, 0]],
+ "parts": [{"name": "<node-derived name>", "node": "<gltf node name>", "center_m": [0, 0, 0], "bbox_m": [[0,0,0],[0,0,0]]}],
  "thumb": "thumb.jpg", "turntable": "turntable.mp4"}
 ```
 - `raw.glb` 和 `web.glb` 都**不提交到 git**（`data/` 已在 gitignore）。仓库里只提交小的测试夹具（自己生成的简单 GLB）。
-- 尺寸：按 `real_length_m`（来自 research 的事实，或用户填写）等比缩放；`up` / `forward` 归一化后底面落在 y=0。
+- 尺寸：按 `real_size_m`（来自 research 的事实，或用户填写；没有时保持原尺寸并在报告里提示）等比缩放；`up` / `forward` 归一化后底面落在 y=0。
 - 减面压缩：`web.glb` 的三角形预算默认 15 万（主角）/ 3 万（配角），meshopt 压缩，贴图最长边 2048、转 WebP（KTX2 有现成
   编码器时用 KTX2）。工具用 `@gltf-transform/*` + meshoptimizer（`infra/previs` 已有 core/extensions；需要新增包时写进
   `infra/site/packages.txt` 和 `infra/site/setup.sh`，钉版本）。
 - `parts`：从节点名和包围盒自动提取前 30 个有名字的节点（名字、中心点、包围盒），给 plan 用来放标注。
 
 ```python
-def import_sketchfab(uid: str, token: str, real_length_m: float | None = None, log=None) -> dict
+def import_sketchfab(uid_or_url: str, token: str, real_size_m: dict | None = None, log=None) -> dict
 def import_glb(path: Path, meta: dict, log=None) -> dict          # 素材库 / 上传
 def optimize(asset_id: str, budget_tris: int, log=None) -> dict    # 生成 web.glb，更新 asset.json
 def load_asset(asset_id: str) -> dict
@@ -80,19 +88,22 @@ def validate_plan(plan: dict, assets: list[dict]) -> list[str]   # 问题列表�
 ```
 `SitePlan`（`data/sites/<id>/plan.json`）：
 ```json
-{"title": "...", "subtitle": "...", "language": "zh",
+{"title": "...", "subtitle": "...", "language": "zh", "site_type": "showcase|story|place|brand",
+ "scene": {"world": "studio|outdoor|interior|abstract|space", "scale_m": 20, "procedural": [{"kind": "terrain|grid|particles|skyline|..."}]},
  "sections": [
-  {"id": "hero", "kind": "hero|showcase|parts|specs|compare|timeline|outro",
+  {"id": "intro", "kind": "hero|feature|parts|specs|compare|timeline|chapter|gallery|quote|outro",
    "heading": "...", "body": "≤120 字", "facts": ["f1"],
-   "assets": ["ztz99a-42manako"],
+   "assets": ["<asset_id>"],
    "camera": {"keys": [{"p": 0.0, "pos": [8, 2.2, 9], "target": [0, 1.2, 0], "fov": 35},
                        {"p": 1.0, "pos": [-6, 1.6, 7], "target": [0, 1.4, 0], "fov": 30}],
               "ease": "easeInOutCubic"},
-   "hotspots": [{"part": "turret", "label": "炮塔", "text": "≤40 字", "at": 0.4}],
-   "specs": [{"k": "全重", "v": "约 54 吨", "fact": "f3"}],
-   "mood": "dusk|studio|desert|night|snow"}]}
+   "hotspots": [{"asset": "<asset_id>", "part": "<part name from asset.json>", "label": "...", "text": "≤40 字", "at": 0.4}],
+   "specs": [{"k": "...", "v": "...", "fact": "f3"}],
+   "mood": "<one of the theme's moods>"}]}
 ```
-- 坐标单位是米，原点是主角底面中心；`p` 是本节的滚动进度 0..1。
+- `kind` 是建议的节型，section 模块可以自由实现；新的 kind 只需要在 plan 提示词和 `validate_plan` 的枚举里加一项。
+- `assets` 可以为空（这一节只用程序化场景）；`scene.procedural` 是运行时 kit 提供的程序化元素。
+- 坐标单位是米，原点是场景中心（有主角模型时是主角底面中心）；`p` 是本节的滚动进度 0..1。
 - 数字必须来自 facts（带 fact id）或标「约」；没有出处的数字不写（和 Canvas 的分镜规则一致）。
 - `validate_plan`：节数、kind 枚举、相机不进入模型包围盒（加 0.3 m 余量）、target 在场景内、hotspot 的 part 存在、
   fact id 存在、文案长度。
@@ -144,13 +155,18 @@ def build_page(site_dir: Path, plan: dict, theme: dict, sections: dict[str, str]
 ## 6. 样张与设计约定（part D，`server/app/site/design.py`）
 ```python
 def make_design(sd: "SiteContext", log=None, feedback=None, preset: dict | None = None) -> dict
-    # 写 theme.json + 样板节 sections/<id>.js；样板选 kind=showcase 的第一节。截图 5 个 p 值 + 一次视觉检查，≤2 轮，
+    # 写 theme.json + 样板节 sections/<id>.js；样板选信息最多的非 hero / outro 节。截图 5 个 p 值 + 一次视觉检查，≤2 轮，
     # 第一轮没有 error 就结束。feedback = 人工意见，优先级最高。
 ```
 `theme.json`：`{palette: {bg, ink, dim, accent, accent2}, font: {head, body}, type: {h1, h2, body, label}（rem）,
-mood_default, post: {bloom, dof, grain, vignette}, layout: "left|right|center"（文案栏位置）, hotspot_style, notes}`。
-风格预置：`server/app/site/presets/<id>.json`（第一版 3 个：`dark-showroom` 暗场展厅、`desert-field` 沙漠实战、
-`blueprint` 军事蓝图），格式同 theme.json 加 `name/summary`。
+moods: {<name>: {light, env, fog, ground, sky}}, mood_default, post: {bloom, dof, grain, vignette},
+layout: "left|right|center"（文案栏位置）, hotspot_style, notes}`。`moods` 由主题决定，运行时 kit 的
+`lightRig / envMap / fog / ground` 按 mood 的参数生成，不写死任何场景名。
+风格预置：`server/app/site/presets/<id>.json`，格式同 theme.json 加 `name/summary/best_for`，和主题无关、可以组合到任何
+主题上。第一版至少 6 个，覆盖不同的网站类型：`dark-showroom` 暗场展厅、`studio-white` 白色影棚、`golden-hour` 户外黄昏、
+`blueprint` 工程蓝图、`night-neon` 夜景霓虹、`minimal-editorial` 极简杂志。可以参考 Canvas 画风预置（同样的
+来源：awesome-opus5-5-videos 里的 Three.js 条目和 video-shotcraft 的美学规则），只写我们自己提炼的描述并注明来源。
+用户在界面上选预置或「自动」，和 Canvas 一样。
 
 ## 7. 并行写节 + 统一检查（part D，`server/app/site/workers.py`、`review.py`）
 
@@ -199,16 +215,23 @@ def global_review(sd, sources, groups, log=None) -> dict               # review/
 | D 设计 + sub-agent + 检查 | `server/app/site/design.py`、`workers.py`、`review.py`、`presets/*` | `server/tests/test_site_design.py`、`test_site_workers.py` |
 | E 评估 | `server/app/site/evaluate.py`、`credits` 生成函数（放在 evaluate.py） | `server/tests/test_site_evaluate.py` |
 | F 接线 + 界面 + 部署 + 录屏 | `server/app/site/pipeline.py`、`api.py`、`deploy.py`、`record.py`、`__init__.py`、`web/src/pages/SitesPage.jsx`、`SitePage.jsx` | `server/tests/test_site_pipeline.py`、`test_site_api.py`、`test_site_deploy.py` |
-| 集成 | `main.py`（加 "site"）、`main.jsx`、`Layout.jsx`、文档（`docs/SITE.md`、README、STUDIO、DESIGN 路线图）、跨部分修复 | 全套测试 + 真实生成 99A 网站 |
+| 集成 | `main.py`（加 "site"）、`main.jsx`、`Layout.jsx`、文档（`docs/SITE.md`、README、STUDIO、DESIGN 路线图）、跨部分修复 | 全套测试 + §11 的三个验收用例 |
 
 规则：只改自己的文件；需要别的部分的东西按本文件的签名写，测试里 monkeypatch。C 先交付的 `page.py` 是 D、E、F 都要用的，
 在 C 完成前，D、E、F 用一个最小的假实现（同签名）。不改 `app/canvas/*`、`app/assets/*`、`app/mesh*`；需要它们改的写进报告。
 
-## 11. 验收样例的模型（2026-12-04 在 Sketchfab 查到的可下载 CC 模型）
+## 11. 验收用例（测试，不是能力范围）
 
-| 装备 | 模型 | 作者 | 许可证 | 面数 | uid |
-|---|---|---|---|---|---|
-第一版只用下面三个（Liang 确定）：
+能力是通用的；下面的用例只用来证明它在不同类型上都能用。**代码、提示词、预置里不能出现这些用例的专门内容**
+（测试夹具和 `examples/` 除外），集成步骤要 grep 检查。
+
+| 用例 | 网站类型 | 模型 | 证明什么 |
+|---|---|---|---|
+| T1 中国 2000 年之后的主战陆军装备 | showcase | 下表三个 Sketchfab CC 模型 | Sketchfab 导入、许可证与署名、大模型减面、部件标注、多模型对比 |
+| T2 一个非装备主题的 story 网站（集成步骤选，例如「光合作用」） | story | 无模型或图生 3D 道具 | 没有主角模型时只靠程序化场景也能成片 |
+| T3 一个 brand / 作品集首页（例如「一家咖啡烘焙工作室」） | brand | 无 | 抽象 / 粒子场景、风格预置 |
+
+T1 只用下面三个模型（Liang 2026-12-04 确定）：
 
 | 装备 | 模型 | 作者 | 许可证 | 面数 | uid |
 |---|---|---|---|---|---|
@@ -216,5 +239,4 @@ def global_review(sd, sources, groups, log=None) -> dict               # review/
 | ZTL-11 突击车 | Chinese ZLT-11 | 42manako | CC Attribution | 189,874 | 48bbc0e9092045c0a990ef7afdab4a49 |
 | 直-10 武装直升机 | Changhe Z-10 | 42manako | CC Attribution | 9,424 | 519df675d6c9482f8caae4b9ed6fa90a |
 
-不用的：ZTZ-99A2、ZTQ-15（lhc526 和 Armored Warfare 两个版本）、只有 `Free Standard` 的 ZBD-04A / ZBL-08 / 直-20 等。
 下载需要 Liang 的 Sketchfab API token。
