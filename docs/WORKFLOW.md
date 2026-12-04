@@ -30,7 +30,7 @@
 | `image.qwen` | gpu:image | prompt（可选）→ image | `image.generate()`，参数 ratio、mode、seed、steps |
 | `video.h3` | gpu:video | prompt、first_frame（都可选）→ video | `video.generate()`；连了首帧图是 fl2va，否则 t2va；4–15 秒 |
 | `music.yue2` | gpu:music | style、lyrics（都可选）→ audio | `music.generate()`；`instrumental` 开关换成纯音乐歌词和风格结尾 |
-| `explainer.video` | cpu | topic → video, job | 把现有讲解视频任务作为子任务跑（`data/jobs/<id>`），参数同 `POST /api/jobs`（含插图、镜头、音乐）。用到 GPU 时走子任务自己的调用。`sample_review`（默认关）：Canvas 流程停在样张，节点显示「等待样张确认（在任务页确认）」，在任务页通过或带意见重做后继续，等待时间算进节点的 3 小时上限（见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)） |
+| `explainer.video` | cpu | topic → video, job | 把现有讲解视频任务作为子任务跑（`data/jobs/<id>`），参数同 `POST /api/jobs`（含插图、镜头、音乐）。用到 GPU 时走子任务自己的调用。`mode`（`fast` 默认 | `fine`，只对 Canvas 有效）和 `style_preset`（`auto` 默认或画风预置 id，见 [CANVAS_PRESETS.md](CANVAS_PRESETS.md)）选 Canvas 的模式和画风。`sample_review`（默认关，只在 `fine` 时有效）：精细模式停在样张，节点显示「等待样张确认（在任务页确认）」，在任务页通过或带意见重做后继续，等待时间算进节点的 3 小时上限（见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)） |
 | `audio.mix` | cpu | video, audio → video | ffmpeg，做法同 `mix_bgm.py`。`mode`：`replace` 音乐替换原音轨（响度归一到 −14 LUFS），`bed` 垫在原音轨下（−24 LUFS × 音量系数，sidechain 在人声处压低）。`fit`：`loop_video` 画面正放倒放循环到音乐长度（`max_seconds` 封顶，默认 90），`cut_audio` 音乐裁到画面长度。结尾淡出 |
 | `review.human` | — | input → output | 暂停运行等审核，批准后原样往下传 |
 | `qc.auto` | cpu | media → output, report | 查时长、短边分辨率、响度（ebur128）、可选「不能有人声」（faster-whisper 转写为空，同 `check_audio.py`）。不合格时节点失败并写明原因 |

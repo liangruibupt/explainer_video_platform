@@ -13,7 +13,14 @@ Canvas 渲染器（`renderer=html`）的设计步骤（`server/app/canvas/design
 
 ## 1. 预置一览
 
-“预览”列的图是固定 4 段分镜（「LLM 推理的 Prefill 和 Decode」）里 prefill 段的 4 张静帧（第 68、143、200、262 帧）。“缓存 kit + 样张” = 用第 7 节的缓存 kit（`presets/<id>/kit.js`）加设计步骤 STEP 2 只写的样张 draw()（`presets/<id>/sample.js`）渲染，和精细模式实际用的 kit 一致；“沿用旧 live” = 2026-12-04 早些时候真实设计步骤的预览（当时的 kit 是按该题目现写的，没有缓存），为守预算没有用缓存 kit 重画。费用按 $5 / $25 每百万输入 / 输出 token 估算（Opus 级 Bedrock 价格的假设值）。
+“预览”列的图是固定 4 段分镜（「LLM 推理的 Prefill 和 Decode」）里 prefill 段的 4 张静帧（第 68、143、200、262 帧）。12 张都是“缓存 kit + 样张”：用第 7 节的缓存 kit（`presets/<id>/kit.js`）加设计步骤 STEP 2 只写的样张 draw()（`presets/<id>/sample.js`）渲染，和两种模式实际用的 kit 一致（editorial、neon-timeline、shotcraft-promo 三张在集成时用 `build_kits --stage previews` 重画，$0.93）。费用按 $5 / $25 每百万输入 / 输出 token 估算（Opus 级 Bedrock 价格的假设值）。
+
+## 0. 用户怎么选
+
+- 工作台：渲染方式选 Canvas 后，「画风」是一排带预览缩略图的卡片，第一张是「自动」，其余是下表 12 个预置；快速、精细两种模式都能选。
+- API：`POST /api/jobs` 的 `style_preset`：`"auto"`（默认）或下表的 id，未知 id 返回 422。`GET /api/presets` 返回列表（id、名称、一句话说明、适合题材、预览图地址），`GET /api/presets/{id}/preview` 返回预览 jpg。
+- 工作流：explainer.video 节点的 `style_preset` 参数（见 [WORKFLOW.md](WORKFLOW.md)）。
+- 「自动」在分镜写好后按主题和分镜文字的关键词给每个预置的 `best_for` 打分（`presets.pick`），都不命中时用 `dark-keynote`。实际用的 id 记在 `job.json` 的 `preset_id`，作品页显示。验收里「区块链是怎么防篡改的」自动选到 `math-dark`（命中“函数”“哈希”一类词），「瑞利散射」见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md#两种模式)。
 
 | 预览 | id / 名称 | 适合 | 来源（作者 · 条目 · 许可） | 借鉴了什么 | 预览来源与费用 |
 |---|---|---|---|---|---|
@@ -24,11 +31,11 @@ Canvas 渲染器（`renderer=html`）的设计步骤（`server/app/canvas/design
 | ![chalkboard](../server/app/canvas/presets/previews/chalkboard.jpg) | `chalkboard` 黑板粉笔 | 课堂式原理、数学、科学 | [@superalesha](https://x.com/superalesha/status/2103052154931970412) · awesome-opus5-5-videos · MIT / 归作者 | 其短片里“黑纸粉笔”一段的质感 | 缓存 kit + 样张，$0.97（$0.66 + $0.31） |
 | ![whiteboard](../server/app/canvas/presets/previews/whiteboard.jpg) | `whiteboard` 白板马克笔 | 流程、商业概念 | [@tak3sh8](https://x.com/tak3sh8/status/2103667481139441895)；用色约束参照 [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069) · awesome-opus5-5-videos · MIT / 归作者 | 手绘白板讲解；“白底黑马克笔、红色只强调关键点” | 缓存 kit + 样张，$0.89（$0.58 + $0.31） |
 | ![flat-infographic](../server/app/canvas/presets/previews/flat-infographic.jpg) | `flat-infographic` 明快扁平信息图 | 科普、数据、少儿 | [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069)；旁证 [@HenrygSing](https://x.com/HenrygSing/status/2106208175792050247) · awesome-opus5-5-videos · MIT / 归作者 | “Kurzgesagt 式信息图、大数字”与“扁平 MG、纯色几何无描边” | 缓存 kit + 样张，$0.96（$0.69 + $0.27） |
-| ![editorial](../server/app/canvas/presets/previews/editorial.jpg) | `editorial` 杂志社论 | 观点、商业、文化评论 | [@Gdgtify](https://x.com/Gdgtify/status/2103458245213929495) · awesome-opus5-5-videos · MIT / 归作者 | 原作三色（#102820 / #F4E9D5 / #F2B544）与“高反差衬线 + 粗体承重词 + 等宽小字” | 缓存 kit $0.58；预览沿用旧 live 设计步骤（$1.10，旧 kit） |
-| ![neon-timeline](../server/app/canvas/presets/previews/neon-timeline.jpg) | `neon-timeline` 霓虹年表 | 科技史、发展历程 | [@rpa_dake](https://x.com/rpa_dake/status/2104466394859593915) · awesome-opus5-5-videos · MIT / 归作者 | 霓虹年号砸入 + 线描逐年补画；“气势来自砸下的间隔” | 缓存 kit $1.01（探针报错重写 1 次）；预览沿用旧 live（$0.84，旧 kit） |
+| ![editorial](../server/app/canvas/presets/previews/editorial.jpg) | `editorial` 杂志社论 | 观点、商业、文化评论 | [@Gdgtify](https://x.com/Gdgtify/status/2103458245213929495) · awesome-opus5-5-videos · MIT / 归作者 | 原作三色（#102820 / #F4E9D5 / #F2B544）与“高反差衬线 + 粗体承重词 + 等宽小字” | 缓存 kit + 样张，$0.89（kit $0.58 + 集成时重画样张 $0.31） |
+| ![neon-timeline](../server/app/canvas/presets/previews/neon-timeline.jpg) | `neon-timeline` 霓虹年表 | 科技史、发展历程 | [@rpa_dake](https://x.com/rpa_dake/status/2104466394859593915) · awesome-opus5-5-videos · MIT / 归作者 | 霓虹年号砸入 + 线描逐年补画；“气势来自砸下的间隔” | 缓存 kit + 样张，$1.35（kit $1.01，探针报错重写 1 次 + 集成时重画样张 $0.34） |
 | ![pixel-16bit](../server/app/canvas/presets/previews/pixel-16bit.jpg) | `pixel-16bit` 16 位像素 | 游戏化讲解、科技史、轻松题材 | [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069)；同类 [@xodud_rkd](https://x.com/xodud_rkd/status/2106732228181160324)、[@PluginPlay__](https://x.com/PluginPlay__/status/2103910844677472343) · awesome-opus5-5-videos · MIT / 归作者 | “16 位像素典故、硬切”；像素版历史题材 | live kit 两次都在 32000 token 处截断（$1.67，未用）；kit 基础部分和样张为手写（`_hand/`），$0 |
 | ![math-dark](../server/app/canvas/presets/previews/math-dark.jpg) | `math-dark` 深色数学动画 | 数学、物理、算法 | [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069)；同类 [@_eleanorina](https://x.com/_eleanorina/status/2107841006909653042) · awesome-opus5-5-videos · MIT / 归作者 | “3Blue1Brown 式：深色底、图形真实变换、公式逐项出现后定格” | 缓存 kit + 样张，$1.19（$0.53 + 样张 2 次 $0.66：第一次像普通暗色发布会，加画风提示重跑） |
-| ![shotcraft-promo](../server/app/canvas/presets/previews/shotcraft-promo.jpg) | `shotcraft-promo` 电影感产品宣传 | 产品功能、开场 / 收尾 | [@Vincentwei1021](https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md) · video-shotcraft · Apache-2.0；卡点排版参照 [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069) | Midnight 色板、审美准则 R1/R4/Q4/Q11、trailer-grammar / beat-cut 镜头卡的硬切与白闪 | 缓存 kit $0.58；预览沿用旧 live（$0.91，旧 kit） |
+| ![shotcraft-promo](../server/app/canvas/presets/previews/shotcraft-promo.jpg) | `shotcraft-promo` 电影感产品宣传 | 产品功能、开场 / 收尾 | [@Vincentwei1021](https://github.com/Vincentwei1021/video-shotcraft/blob/main/references/aesthetic-rules.md) · video-shotcraft · Apache-2.0；卡点排版参照 [@NFT_Chen](https://x.com/NFT_Chen/status/2107653056771068069) | Midnight 色板、审美准则 R1/R4/Q4/Q11、trailer-grammar / beat-cut 镜头卡的硬切与白闪 | 缓存 kit + 样张，$0.86（kit $0.58 + 集成时重画样张 $0.28） |
 
 许可说明：awesome-opus5-5-videos 列表本身是 MIT，每条提示词归原作者。每个预置里存的是**我们自己的提炼描述**（配色、字体、动效、版式、纹理、要 / 不要），不含整段第三方提示词，引用不超过一个短语。仓库里不放、不外链任何第三方视频或图片；预览图都是我们自己渲染的。video-shotcraft 是 Apache-2.0，借用的是色值和规则思路，没有复制代码。
 
@@ -120,8 +127,8 @@ presets.load_kit(pid)             # (style, kit_js)；没有缓存 -> KeyError
 
 每个预置预先生成一份和题目无关的 `style.json` + `kit.js`，放在 `presets/<id>/`，两种模式按 `preset_id` 直接 `presets.load_kit(pid)`，设计步骤不再现写 kit。
 
-- `style.json`：已经过 `design.normalize_style`，带 `"preset": id`。`theme`、`type` 和 `transition` / `motion` 的数值字段固定为预置的值（模型改了也会被改回）。`kit_api` 列出 kit 返回的全部函数，含 `REQUIRED_API` 和预置的 `kit_extras` 辅助函数（标 `[画风预置]`）。`motifs` 只放签名是 `(ctx, x, y, size, opts)` 的母题；`kit_extras` 的函数签名各不相同，只列在 `kit_api` 里。
-- `kit.js`：`function makeKit(T) { function __baseKit(T) {…} function __presetKit(T) {…} return Object.assign({}, __baseKit(T), __presetKit(T)); }`。`__baseKit` 是设计步骤 STEP 1 写的 kit，`__presetKit` 是 `presets.kit_extras_js(preset)` 原样放进去的，名字冲突时以预置为准。每份 kit 都通过 `page.check_js(kind="kit")`、运行时函数名检查和 `design.probe_kit`。
+- `style.json`：已经过 `design.normalize_style`，带 `"preset": id`。`theme`、`type` 和 `transition` / `motion` 的数值字段固定为预置的值（模型改了也会被改回）。`kit_api` 列出 kit 返回的全部函数，含 `REQUIRED_API` 和预置的 `kit_extras` 辅助函数（说明以「画风预置 <id>：」开头）。`motifs` 只放签名是 `(ctx, x, y, size, opts)` 的母题；`kit_extras` 的函数签名各不相同，只列在 `kit_api` 里。
+- `kit.js`：`function __modelKit(T) {…}`（设计步骤 STEP 1 写的 kit）+ `function __presetKit(T) {…}`（预置的 `kit_extras` 原样放进去）+ `function makeKit(T) { return Object.assign({}, __modelKit(T), __presetKit(T)); }`，名字冲突时以预置为准。合并只有一套代码：`design.merge_extras`（幂等，先拆开旧格式再合并，所以辅助函数只出现一次）；`presets.load_kit` 每次都经过 `design.finish_style` + `design.merge_extras`，提交的文件就是它们的输出（`test_cached_kit_files_are_the_final_form_merged_once` 对 12 个预置逐一检查）。只依赖参数的整屏背景函数（`design.STATIC_BG`：paperFiber、grain、chalkDust、bgGrid、vignette、scanlines…）包了一层 `__memoBg`：同样的参数第一次画进 OffscreenCanvas，之后每帧 drawImage（像素和直接画一致，有测试）。每份 kit 都通过 `page.check_js(kind="kit")`、运行时函数名检查（`Object.keys(T.k)`）和 `design.probe_kit`。
 - `sample.js`：预览用的样张 draw()（prefill 段），设计步骤 STEP 2 对着冻结的缓存 kit 写的。
 
 生成（`server/app/canvas/presets/build_kits.py`；只有设置 `RUN_LIVE=1` 才调 Bedrock，费用超过 `--budget`（默认 $12）后就不再发新的调用）：
@@ -133,6 +140,6 @@ python -m app.canvas.presets.build_kits [id…] --stage check [--render]   # 不
 python -m app.canvas.presets.build_kits pixel-16bit --stage hand          # 不花钱：用 _hand/ 的手写基础 kit
 ```
 
-kit 阶段的做法：调用 `design._ask` + `design.design_user(stage="kit")`，跑在一个和题目无关的 6 段版式目录分镜上（标题、三部分图示、四步、对比、大数字、小结），提示词里加了两条：一是“这份 kit 会缓存下来，任何题目都用它，所以母题要通用”；二是“预置的辅助函数由代码拼进 kit，不要自己实现”（`design_note` 去掉了“实现这些函数”那段）。kit 大小上限从 320 行 / 15000 字符收到 240 行 / 12000 字符。探针报错时带着问题重写 1 次。`design.make_kit` 存在时（part Q），`build_kits` 改用它，`merge_kit` 和 `fix_style` 都是幂等的，可以照常再跑一遍。
+kit 阶段的做法：调用 `design.make_kit`（集成后 build_kits 不再有自己的合并 / 规整代码），跑在一个和题目无关的 6 段版式目录分镜上（标题、三部分图示、四步、对比、大数字、小结），提示词里加了两条：一是“这份 kit 会缓存下来，任何题目都用它，所以母题要通用”；二是“预置的辅助函数由代码拼进 kit，不要自己实现”（`design_note` 去掉了“实现这些函数”那段）。kit 大小上限从 320 行 / 15000 字符收到 240 行 / 12000 字符。探针报错时带着问题重写 1 次。`python -m app.canvas.presets.build_kits --stage migrate` 不花钱，把缓存文件重写成 `load_kit` 的形式（合并格式改了之后用）。
 
 本次生成（2026-12-04）：12 个预置共 $11.85（按 $5 / $25 每百万 token 估算）。11 个是模型写的 kit，neon-timeline 第一次探针报错，重写 1 次后通过。pixel-16bit 两次都在 32000 输出 token 处截断（看得见的文本只有约 14k–20k 字符，其余是看不见的推理 token），所以它的基础 kit 和样张是手写的（`_hand/`），检查和其他预置一样。kit 调用的输出 token 大多在 22k–30k，样张调用在 6k–10k。

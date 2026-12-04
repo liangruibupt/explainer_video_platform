@@ -33,11 +33,32 @@
 
 某一段的绘制代码生成失败时，那一段换成标题卡，其余照常出片，并在日志里记一条。
 
-上表是旧的 Canvas 流程（每段单独一次 Opus 调用写 `draw()`），设环境变量 `EVP_CANVAS_AGENTS=0` 时还用它；remotion、previs3d 渲染方式不受影响。
+上表是最早的 Canvas 流程（每段单独一次 Opus 调用写 `draw()`）。现在 Canvas 有两种模式，都在它之上（见下面两节和 [CANVAS_AGENTS.md](CANVAS_AGENTS.md#两种模式)）；只有设 `EVP_FAST_EXTRAS=0` 时快速模式才退回这张表的纯旧流程（用于对比）。remotion、previs3d 渲染方式不受影响。
 
-### Canvas 渲染（`renderer: "html"`，默认）：sub-agent 流程
+### Canvas 两种模式和画风
 
-设计、实测和新旧对比见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)，接口约定见 [CANVAS_AGENTS_CONTRACT.md](CANVAS_AGENTS_CONTRACT.md)。作品页按这些名字显示步骤：
+工作台渲染方式选 Canvas 时出现「快速 / 精细」切换和画风卡片（12 个预置加「自动」，带预览图，见 [CANVAS_PRESETS.md](CANVAS_PRESETS.md)）。对应 `POST /api/jobs` 的 `mode`（`fast` | `fine`，默认 `fast`）和 `style_preset`（`auto` 或预置 id，未知 id 返回 422）；`GET /api/presets` 列出预置，`GET /api/presets/{id}/preview` 返回预览图。作品页显示模式和实际用的画风（`job.json` 的 `mode`、`style_preset`、`preset_id`）。
+
+- `EVP_CANVAS_MODE`：请求没写 `mode` 时的默认值（默认 `fast`）。旧开关 `EVP_CANVAS_AGENTS=0` 现在只等于 `EVP_CANVAS_MODE=fast`，不再是旧流程。
+- `EVP_FAST_EXTRAS=0`：快速模式去掉检索、关键词帧号和统一检查，即纯旧流程（不用画风）。
+- `EVP_FAST_EFFORT`：快速模式各次 Opus 调用的 `output_config.effort`，默认 `low`；设成空串用模型默认。Bedrock 拒绝这个字段时自动去掉重试一次，之后不再发。
+
+#### 快速模式（`mode: "fast"`，默认）
+
+| 步骤 | 做法 |
+|---|---|
+| 理解需求 + 联网检索 | 同精细模式（effort low） |
+| Opus 5.5 写文稿和分镜 | 同精细模式（effort low） |
+| Polly 合成旁白 | 同上表；同时向 Polly 要词级时间（speech marks） |
+| Polly 词级时间 → 关键词帧号；Whisper 字幕（后台） | 关键词帧号来自 Polly 的词级时间（不到 1 秒），写 `beats.json`；Whisper 只为字幕在后台跑，合成前等它结束。speech marks 失败时退回 Whisper |
+| Opus 5.5 写绘制代码（按画风） | 每段一次 Opus 调用，全部段落同时发：提示词里有画风预置的 `style.json`、缓存 `kit.js` 的函数清单和源码、这一段的关键词帧号、引用的事实、前后段标题（`canvas/fast.py`） |
+| 统一检查 | 一次 Opus 看全片总览图；有 error 的段各一次 Opus 带着问题重写，通过静态检查且渲染无 `draw()` 错误才替换，不再复查 |
+| 逐帧渲染 | 4 路并行截图（`capture_html.py --start/--end`），无损拼接 |
+| 其余 | 同精细模式，最后也跑评估 |
+
+#### 精细模式（`mode: "fine"`）：sub-agent 流程
+
+设计、实测和新旧对比见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)，接口约定见 [CANVAS_AGENTS_CONTRACT.md](CANVAS_AGENTS_CONTRACT.md) 和 [CANVAS_MODES_CONTRACT.md](CANVAS_MODES_CONTRACT.md)。和下表的区别：样张步骤用画风预置缓存的 `style.json` + `kit.js`，只写样张 `draw()`；它在分镜写好后就用估计的帧数开始，和配音、字幕并行；第一轮没有 error 就不跑第二轮；关键词帧号也来自 Polly。作品页按这些名字显示步骤：
 
 | 步骤 | 做法 |
 |---|---|
@@ -55,7 +76,7 @@
 | FFmpeg 合成 | 同上表 |
 | 评估测试 | 自动检查，写 `eval/report.json` 和 `eval/report.md`：音画时长差、总帧数、有无回退标题卡（必须项）；旁白响度、句间垫乐响度、长时间静止、关键词处有没有动作、字幕覆盖率（建议项）；统一检查剩余 error（参考）。评估出错只标这一步失败，成片照常可用 |
 
-工作台的「样张需人工确认」复选框只在渲染方式为 Canvas 时出现，对应 `POST /api/jobs` 的 `sample_review`（默认 `false`）。服务重启时，状态还是排队、运行中或等待确认的任务会标成失败（以前会一直显示运行中）。
+工作台的「样张需人工确认」复选框只在渲染方式为 Canvas 且选了精细模式时出现，对应 `POST /api/jobs` 的 `sample_review`（默认 `false`）。服务重启时，状态还是排队、运行中或等待确认的任务会标成失败（以前会一直显示运行中）。
 
 ### 渲染方式「3D 白模预演」（`renderer: "previs3d"`）
 
