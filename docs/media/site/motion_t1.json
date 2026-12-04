@@ -1,37 +1,104 @@
 {
-  "job": "20261204-160826-284128",
-  "code": "feat/site-motion e69ffc1",
-  "compare_to": "20261204-131545-e7adb0",
-  "steps": {
-    "research": {"s": 27.0, "usd": 0.1135, "orig_s": 26.8, "orig_usd": 0.1186},
-    "plan": {"s": 76.1, "usd": 0.2434, "orig_s": 73.4, "orig_usd": 0.3127},
-    "assets": {"s": 2.8, "usd": 0.0109, "orig_s": 95.4, "orig_usd": 0.2462, "note": "assets pre-imported and pre-split; only length check"},
-    "design": {"s": 205.9, "usd": 0.7202, "orig_s": 304.3, "orig_usd": 0.9094},
-    "sections": {"s": 155.0, "usd": 2.0555, "orig_s": 240.2, "orig_usd": 2.1097},
-    "review": {"s": 164.7, "usd": 0.3462, "orig_s": 238.6, "orig_usd": 0.9558},
-    "package": {"s": 0.0, "usd": 0.0},
-    "evaluate": {"s": 51.0, "usd": 0.0, "orig_s": 37.9}
+ "job": "20261204-160826-284128",
+ "round": "fix: re-package on 680d7e8 + kit terrain fix 0d5e90a, one review/revise round",
+ "grey_sky": {
+  "cause": "runtime kit.js: default terrain/ground/skyline colours lifted from palette.bg with THREE.Color.offsetHSL, which works in linear space; on bg #07080a the world terrain became mid/light grey (peaks ~0.5 sRGB) and the steel mood's strong overhead key lit it",
+  "fix": "lift in sRGB lightness + terrain rim fades into fog colour (else bg)",
+  "test": "test_terrain_dark_palette_and_rim_fade, test_world_terrain_stays_dark_behind_models (top band mean 85 -> 48)"
+ },
+ "repackage_eval_before_review": {
+  "passed": true,
+  "js_errors": 0
+ },
+ "review": {
+  "errors_first_review": 1,
+  "errors_left": 1,
+  "warns": 5,
+  "kept": {
+   "compare": "revised"
   },
-  "total": {"s": 682.6, "usd": 3.4897, "orig_s": 1022, "orig_usd": 4.65},
-  "review_errors": {"before": 2, "after": 8, "fixed": 0, "warns": 4, "orig_before": 3, "orig_after": 2},
-  "eval": {"passed": false, "deployable": false, "failed": ["js_errors"], "checks": "11/13",
-           "js_errors": "z10/compare teardown: this.unAmb is not a function (site.js bindAmbient returns {remove()} handle, kit API says returns unregister function)",
-           "orig": {"passed": true, "soft_failed": ["hotspots"]}},
-  "plan_motion": {
-    "hero": {"asset": "chinese-ztz-99a-42manako", "kind": "idle"},
-    "tank-parts": {"asset": "chinese-ztz-99a-42manako", "kind": "aim", "yaw": -25, "pitch": 3},
-    "ztl11": {"asset": "chinese-zlt-11-42manako", "kind": "drive", "path": "(-8,0,-2)->(-8,0,10)"},
-    "z10": {"asset": "changhe-z-10-42manako", "kind": "fly", "path": "(13,0.5,-4)->(12,7,-6), yaw 0->-10"},
-    "compare": {"asset": "changhe-z-10-42manako", "kind": "fly", "path": "(12,7,-6)->(13,4,-4)"},
-    "outro": {"asset": "chinese-ztz-99a-42manako", "kind": "aim", "yaw": 15, "pitch": 2}
-  },
-  "helpers_used": {
-    "hero": {"drive": 1},
-    "tank-parts": {"drive": 1, "aim": 1, "groundAt": 1},
-    "ztl11": {"drive": 1, "spinPart": 1, "groundAt": 2},
-    "z10": {"fly": 1, "rotorDisc": 4, "ambient": 1, "groundAt": 1},
-    "compare": {"drive": 2, "fly": 1, "spinPart": 1, "rotorDisc": 4, "ambient": 1, "groundAt": 2},
-    "outro": {"drive": 1, "aim": 1, "groundAt": 1}
-  },
-  "sheet": {"file": "motion_t1.jpg", "ps": [0.1, 0.4, 0.7, 0.95], "still": "1600x900", "bytes": 412171}
+  "previous_round": {
+   "errors_before": 2,
+   "errors_left": 8
+  }
+ },
+ "review_usage": {
+  "inputTokens": 19410,
+  "outputTokens": 12110,
+  "cacheReadInputTokens": 20351,
+  "cacheWriteInputTokens": 29615,
+  "calls": 4,
+  "usd": 0.5951
+ },
+ "eval": {
+  "passed": true,
+  "deployable": true,
+  "failed": [],
+  "soft_failed": [],
+  "checks": {
+   "js_errors": {
+    "ok": true,
+    "value": 0
+   },
+   "stills": {
+    "ok": true,
+    "value": 300.4
+   },
+   "dist_size": {
+    "ok": true,
+    "value": "10.6 MB"
+   },
+   "initial_size": {
+    "ok": true,
+    "value": "9.7 MB"
+   },
+   "triangles": {
+    "ok": true,
+    "value": 385174
+   },
+   "draw_calls": {
+    "ok": true,
+    "value": 208
+   },
+   "deploy_ok": {
+    "ok": true,
+    "value": 3
+   },
+   "camera_clip": {
+    "ok": true,
+    "value": 0
+   },
+   "hotspots": {
+    "ok": true,
+    "value": 0
+   },
+   "hotspots_shown": {
+    "ok": true,
+    "value": 0
+   },
+   "text_length": {
+    "ok": true,
+    "value": 0
+   },
+   "fact_sources": {
+    "ok": true,
+    "value": 0
+   },
+   "vision_hotspot_copy": {
+    "ok": null,
+    "value": null
+   }
+  }
+ },
+ "sheet": {
+  "rows": 6,
+  "ps": [
+   0.1,
+   0.4,
+   0.7,
+   0.95
+  ],
+  "render": "1600x900",
+  "size": "1920x1752"
+ }
 }
