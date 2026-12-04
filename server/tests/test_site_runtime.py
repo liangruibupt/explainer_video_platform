@@ -598,3 +598,81 @@ def test_layout_heading_hotspots_camera(tmp_path):
     finally:
         b.close()
         pw.stop()
+
+
+SECTION_TYPO = r"""
+// typography probe: a hard-edged panel background (what section modules used to set) and one card
+let spot;
+export default {
+  setup(ctx) {
+    ctx.dom.panel.style.background = 'linear-gradient(90deg, rgba(7,8,10,0.9) 0%, rgba(7,8,10,0.9) 100%)';
+    spot = ctx.kit.hotspot([0, 0, 0], 'Card title', 'card text line');
+  },
+  update(ctx, p) {
+    const k = ctx.kit, S = k.S;
+    k.camPath([{ p: 0, pos: [S * 0.9, S * 0.3, S * 0.9], target: [0, S * 0.05, 0], fov: 40 },
+               { p: 1, pos: [S * 0.9, S * 0.3, S * 0.9], target: [0, S * 0.05, 0], fov: 40 }], p);
+    ctx.camera.updateMatrixWorld();
+    spot.set(new ctx.THREE.Vector3(0.4, 0, 0.5).unproject(ctx.camera)).show(1);
+    for (const el of ['kicker', 'heading', 'body']) k.textIn(el, 1, 0);
+    k.specTable('aside', ctx.section.specs, 1, 0, 0.1);
+  },
+};
+"""
+
+_TYPO_JS = """() => {
+  const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+  const copy = document.getElementById('copy');
+  const cs = getComputedStyle(copy), bs = getComputedStyle(copy, '::before');
+  const card = document.querySelector('.hs-card');
+  const cc = getComputedStyle(card);
+  const rect = copy.getBoundingClientRect();
+  return {
+    body: px(document.getElementById('body')), kicker: px(document.getElementById('kicker')),
+    th: px(document.querySelector('table.specs th')), td: px(document.querySelector('table.specs td')),
+    cardTitle: px(card.querySelector('b')), cardText: px(card.querySelector('span')),
+    copyBg: cs.backgroundImage, copyBgColor: cs.backgroundColor,
+    before: { content: bs.content, image: bs.backgroundImage, left: parseFloat(bs.left), right: parseFloat(bs.right) },
+    copyLeft: rect.left,
+    cardBg: cc.backgroundColor, cardBlur: cc.backdropFilter || cc.webkitBackdropFilter,
+  };
+}"""
+
+
+def _alpha(css: str) -> float:
+    """Alpha of a computed colour: rgba(...), rgb(...) or color(srgb r g b / a)."""
+    m = re.search(r"/\s*([\d.]+)\s*\)", css) or re.search(r"rgba\([^)]*,\s*([\d.]+)\s*\)", css)
+    return float(m.group(1)) if m else 1.0
+
+
+@needs_browser
+@pytest.mark.parametrize("w,h", [(1600, 900), (1920, 1080)])
+def test_typography_floors_soft_panel_and_card_backdrop(tmp_path, w, h):
+    """Readability floors hold even for a theme below them (THEME has body 1.0, label 0.8 rem); the
+    copy-panel backdrop is the runtime's soft gradient (a section's hard-edged panel background is
+    dropped) and fades over >= 160 px past the column; hotspot cards have a solid blurred backdrop."""
+    meta = make_rover(tmp_path / "_assets")
+    plan = json.loads(json.dumps(PLAN))
+    anatomy = next(s for s in plan["sections"] if s.get("specs"))
+    plan["sections"] = [dict(anatomy, id="typo", hotspots=[], camera={})]
+    page.build_page(tmp_path, plan, THEME, {"typo": SECTION_TYPO}, [meta])
+    pw, b, pg = _open(tmp_path, w, h)
+    try:
+        pg.evaluate("() => window.__seekSection('typo', 0.5)")
+        assert pg.evaluate("window.__errors") == []
+        r = pg.evaluate(_TYPO_JS)
+        assert r["body"] >= 17 and r["th"] >= 15 and r["td"] >= 15, r
+        assert r["cardTitle"] >= 15 and r["cardText"] >= 13 and r["kicker"] >= 12, r
+        # the section's hard-edged background on ctx.dom.panel does not show
+        assert r["copyBg"] == "none" and _alpha(r["copyBgColor"]) == 0, r
+        bf = r["before"]
+        assert bf["content"] not in ("none", "normal") and "gradient" in bf["image"], bf
+        assert -bf["right"] >= 160, bf                     # fade zone past the column
+        assert bf["image"].rstrip(")").rstrip().endswith(("transparent", "0)", "0) 100%", "transparent 100%")), bf
+        assert abs(r["copyLeft"] + bf["left"]) <= 1, r     # starts at the page edge: no left edge
+        assert _alpha(r["cardBg"]) >= 0.82 and "blur" in (r["cardBlur"] or ""), r
+        if w == 1920:
+            assert r["body"] > 17.5, r                     # the root grows with the viewport
+    finally:
+        b.close()
+        pw.stop()

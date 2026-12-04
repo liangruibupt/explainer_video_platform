@@ -42,8 +42,11 @@ SKIP_KINDS = ("hero", "outro")
 PALETTE_KEYS = ("bg", "ink", "dim", "accent", "accent2")
 MOOD_KEYS = ("light", "env", "fog", "ground", "sky")
 LAYOUTS = ("left", "right", "center")
-TYPE_CLAMP = {"h1": (2.0, 7.0, 4.2), "h2": (1.3, 4.0, 2.4), "body": (0.9, 1.4, 1.05),
-              "label": (0.7, 1.1, 0.85)}             # rem: (min, max, default)
+# rem at a 16 px root: (min, max, default). The minimums are the readability floors of a
+# cinematic page (body 17 px; label drives spec rows and hotspot card titles, 15 px); the runtime
+# CSS enforces the same floors in px (values rounded up to the 3 decimals _num keeps).
+TYPE_CLAMP = {"h1": (2.0, 7.0, 4.2), "h2": (1.3, 4.0, 2.4), "body": (1.063, 1.4, 1.1),
+              "label": (0.938, 1.1, 0.95)}
 POST_CLAMP = {"bloom": (0.0, 1.5, 0.3), "grain": (0.0, 0.3, 0.03), "vignette": (0.0, 1.0, 0.3)}
 ISSUE_KINDS = ("code", "perf", "camera_clip", "model_offscreen", "hotspot_misplaced",
                "text_over_model", "clipped", "overlap", "unreadable", "empty", "static",
@@ -416,7 +419,7 @@ Write:
 ## theme.json format
 {"palette": {"bg": "#rrggbb", "ink": "#rrggbb", "dim": "#rrggbb", "accent": "#rrggbb", "accent2": "#rrggbb"},
  "font": {"head": "css font family list with a CJK font", "body": "..."},
- "type": {"h1": 4.2, "h2": 2.4, "body": 1.05, "label": 0.85},          // rem
+ "type": {"h1": 4.2, "h2": 2.4, "body": 1.1, "label": 0.95},           // rem; floors body 1.063, label 0.938
  "moods": {"<name>": {
     "light": "studio|soft|dramatic|low-sun|night|flat|top"   // a preset, or:
              {"key": {"color": "#rrggbb", "intensity": 2.5, "dir": [x, y, z]},
