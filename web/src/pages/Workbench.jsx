@@ -13,8 +13,8 @@ const QUICK = [
 ]
 
 const MODES = [
-  { id: 'fast', label: '快速', hint: '约 3–5 分钟、约 $1：每段一次 Opus 写绘制代码，按画风统一检查一次' },
-  { id: 'fine', label: '精细', hint: '约 10 分钟、约 $3：先做样张和设计约定（可人工确认），sub-agent 并行写分镜' },
+  { id: 'fast', label: '快速', hint: '约 2–3 分钟、约 $1：每段一次 Opus 写绘制代码，按画风统一检查一次' },
+  { id: 'fine', label: '精细', hint: '约 11 分钟、约 $3.6：先做样张和设计约定（可人工确认），sub-agent 并行写分镜' },
 ]
 const presetName = (presets, id) => (id === 'auto' ? '自动（按主题挑）'
   : (presets.find((p) => p.id === id) || {}).name || id)

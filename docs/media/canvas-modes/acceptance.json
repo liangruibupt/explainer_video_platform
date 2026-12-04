@@ -1,0 +1,699 @@
+{
+ "fast1_v1": {
+  "name": "fast1",
+  "job": "20261204-111629-808ff9",
+  "status": "done",
+  "error": null,
+  "mode": "fast",
+  "style_preset": "auto",
+  "preset_id": "math-dark",
+  "total_s": 117.5,
+  "steps": {
+   "research": {
+    "s": 14.8,
+    "start": 0.0,
+    "end": 14.8,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 14.1,
+    "start": 14.8,
+    "end": 28.9,
+    "note": "6 段，14 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.6,
+    "start": 28.9,
+    "end": 30.5,
+    "note": "Polly 词时间：关键词对齐 14/14"
+   },
+   "captions": {
+    "s": 25.5,
+    "start": 30.5,
+    "end": 56.0,
+    "note": "206 个字"
+   },
+   "scene_code": {
+    "s": 17.5,
+    "start": 30.5,
+    "end": 48.0,
+    "note": "6 段，画风 math-dark"
+   },
+   "review": {
+    "s": 11.8,
+    "start": 48.0,
+    "end": 59.8,
+    "note": "无 error，5 个 warn"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 59.8,
+    "end": 59.8,
+    "note": null
+   },
+   "mix": {
+    "s": 0.8,
+    "start": 59.8,
+    "end": 60.7,
+    "note": "53.26s  sfx yes  overall -24.0 dB  first 2.5s -25.8 dB"
+   },
+   "capture": {
+    "s": 42.6,
+    "start": 60.7,
+    "end": 103.3,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 9.3,
+    "start": 103.3,
+    "end": 112.6,
+    "note": null
+   },
+   "evaluate": {
+    "s": 4.9,
+    "start": 112.6,
+    "end": 117.5,
+    "note": "通过 7/9 项"
+   }
+  },
+  "cost_usd": 0.882,
+  "bedrock_calls": 10,
+  "review": {
+   "errors_before": 0,
+   "errors_left": 0,
+   "fixed": 0,
+   "warns": 5,
+   "kept": {},
+   "seconds": {
+    "review": 11.8,
+    "rewrite": 0.0,
+    "total": 11.8
+   },
+   "summary": "各场景首尾均从深色背景淡入淡出，转场衔接正常，内容与分镜一致；主要问题是部分小字偏小、开场布局偏空，属于小幅打磨。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames",
+    "beat_motion"
+   ]
+  },
+  "duration": 53.26,
+  "video_s": 53.256
+ },
+ "fast1": {
+  "name": "fast1",
+  "job": "20261204-112041-8da47c",
+  "status": "done",
+  "error": null,
+  "mode": "fast",
+  "style_preset": "auto",
+  "preset_id": "math-dark",
+  "total_s": 146.7,
+  "steps": {
+   "research": {
+    "s": 15.4,
+    "start": 0.0,
+    "end": 15.4,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 24.4,
+    "start": 15.4,
+    "end": 39.8,
+    "note": "6 段，15 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.5,
+    "start": 39.8,
+    "end": 41.3,
+    "note": "Polly 词时间：关键词对齐 15/15"
+   },
+   "captions": {
+    "s": 24.8,
+    "start": 41.3,
+    "end": 66.1,
+    "note": "179 个字"
+   },
+   "scene_code": {
+    "s": 18.3,
+    "start": 41.3,
+    "end": 59.6,
+    "note": "6 段，画风 math-dark"
+   },
+   "review": {
+    "s": 34.1,
+    "start": 59.6,
+    "end": 93.7,
+    "note": "2 个 error 已修复，4 个 warn"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 93.7,
+    "end": 93.8,
+    "note": null
+   },
+   "mix": {
+    "s": 0.8,
+    "start": 93.8,
+    "end": 94.5,
+    "note": "49.01s  sfx yes  overall -23.6 dB  first 2.5s -25.8 dB"
+   },
+   "capture": {
+    "s": 39.0,
+    "start": 94.5,
+    "end": 133.5,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 8.7,
+    "start": 133.5,
+    "end": 142.2,
+    "note": null
+   },
+   "evaluate": {
+    "s": 4.5,
+    "start": 142.2,
+    "end": 146.7,
+    "note": "通过 7/9 项"
+   }
+  },
+  "cost_usd": 1.202,
+  "bedrock_calls": 12,
+  "review": {
+   "errors_before": 2,
+   "errors_left": 0,
+   "fixed": 2,
+   "warns": 4,
+   "kept": {
+    "proof_of_work": "revised",
+    "merkle_root": "revised"
+   },
+   "seconds": {
+    "review": 15.5,
+    "rewrite": 18.6,
+    "total": 34.1
+   },
+   "summary": "各场之间的转场都从深色背景淡入淡出，整体风格统一。主要问题是 merkle_root 的底部节点侵入字幕区，以及 proof_of_work 天平处元素重叠、密度过高；其余多为小字偏小。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames",
+    "beat_motion"
+   ]
+  },
+  "duration": 49.01,
+  "video_s": 49.008
+ },
+ "fast2": {
+  "name": "fast2",
+  "job": "20261204-112439-bdc0ec",
+  "status": "done",
+  "error": null,
+  "mode": "fast",
+  "style_preset": "whiteboard",
+  "preset_id": "whiteboard",
+  "total_s": 129.1,
+  "steps": {
+   "research": {
+    "s": 16.4,
+    "start": 0.0,
+    "end": 16.4,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 13.6,
+    "start": 16.4,
+    "end": 30.0,
+    "note": "6 段，14 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.8,
+    "start": 30.0,
+    "end": 31.8,
+    "note": "Polly 词时间：关键词对齐 14/14"
+   },
+   "captions": {
+    "s": 25.7,
+    "start": 31.8,
+    "end": 57.5,
+    "note": "252 个字"
+   },
+   "scene_code": {
+    "s": 15.7,
+    "start": 31.8,
+    "end": 47.6,
+    "note": "6 段，画风 whiteboard"
+   },
+   "review": {
+    "s": 13.8,
+    "start": 47.6,
+    "end": 61.3,
+    "note": "无 error，6 个 warn"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 61.3,
+    "end": 61.5,
+    "note": null
+   },
+   "mix": {
+    "s": 1.0,
+    "start": 61.5,
+    "end": 62.4,
+    "note": "63.81s  sfx yes  overall -23.7 dB  first 2.5s -25.3 dB"
+   },
+   "capture": {
+    "s": 51.4,
+    "start": 62.4,
+    "end": 113.8,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 9.8,
+    "start": 113.8,
+    "end": 123.6,
+    "note": null
+   },
+   "evaluate": {
+    "s": 5.6,
+    "start": 123.6,
+    "end": 129.1,
+    "note": "通过 7/9 项"
+   }
+  },
+  "cost_usd": 0.882,
+  "bedrock_calls": 10,
+  "review": {
+   "errors_before": 0,
+   "errors_left": 0,
+   "fixed": 0,
+   "warns": 6,
+   "kept": {},
+   "seconds": {
+    "review": 13.8,
+    "rewrite": 0.0,
+    "total": 13.8
+   },
+   "summary": "各段过渡都干净地淡出、从白板开始，整体风格统一。主要问题是 states 用了绿色且红圈压线，why_three 的数字 3 贴边，另有多处小字偏小。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames",
+    "beat_motion"
+   ]
+  },
+  "duration": 63.8,
+  "video_s": 63.8
+ },
+ "fast3_v1": {
+  "name": "fast3",
+  "job": "20261204-112743-10be6c",
+  "status": "done",
+  "error": null,
+  "mode": "fast",
+  "style_preset": "paper-ink",
+  "preset_id": "paper-ink",
+  "total_s": 200.4,
+  "steps": {
+   "research": {
+    "s": 14.8,
+    "start": 0.0,
+    "end": 14.8,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 12.9,
+    "start": 14.8,
+    "end": 27.6,
+    "note": "6 段，17 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.5,
+    "start": 27.6,
+    "end": 29.1,
+    "note": "Polly 词时间：关键词对齐 17/17"
+   },
+   "captions": {
+    "s": 26.8,
+    "start": 29.1,
+    "end": 55.9,
+    "note": "148 个字"
+   },
+   "scene_code": {
+    "s": 17.3,
+    "start": 29.1,
+    "end": 46.4,
+    "note": "6 段，画风 paper-ink"
+   },
+   "review": {
+    "s": 43.1,
+    "start": 46.4,
+    "end": 89.5,
+    "note": "4 个 error 已修复，1 个 warn"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 89.5,
+    "end": 89.6,
+    "note": null
+   },
+   "mix": {
+    "s": 0.7,
+    "start": 89.6,
+    "end": 90.3,
+    "note": "44.21s  sfx yes  overall -23.7 dB  first 2.5s -25.8 dB"
+   },
+   "capture": {
+    "s": 91.3,
+    "start": 90.3,
+    "end": 181.6,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 13.8,
+    "start": 181.6,
+    "end": 195.4,
+    "note": null
+   },
+   "evaluate": {
+    "s": 5.0,
+    "start": 195.4,
+    "end": 200.4,
+    "note": "通过 8/9 项"
+   }
+  },
+  "cost_usd": 1.602,
+  "bedrock_calls": 14,
+  "review": {
+   "errors_before": 4,
+   "errors_left": 0,
+   "fixed": 4,
+   "warns": 1,
+   "kept": {
+    "party_conflict": "revised",
+    "recap": "revised",
+    "wutai_case": "revised",
+    "near_death": "revised"
+   },
+   "seconds": {
+    "review": 20.1,
+    "rewrite": 23.0,
+    "total": 43.1
+   },
+   "summary": "转场都按淡出到空白宣纸处理，风格总体统一；主要问题是 party_conflict、wutai_case、near_death 中的印章、标签与文字重叠，以及 recap 卡片内小字过密难读。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames"
+   ]
+  },
+  "duration": 44.2,
+  "video_s": 44.2
+ },
+ "fast3": {
+  "name": "fast3",
+  "job": "20261204-113839-06008c",
+  "status": "done",
+  "error": null,
+  "mode": "fast",
+  "style_preset": "paper-ink",
+  "preset_id": "paper-ink",
+  "total_s": 128.3,
+  "steps": {
+   "research": {
+    "s": 14.5,
+    "start": 0.0,
+    "end": 14.5,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 11.7,
+    "start": 14.5,
+    "end": 26.2,
+    "note": "5 段，14 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.3,
+    "start": 26.2,
+    "end": 27.5,
+    "note": "Polly 词时间：关键词对齐 14/14"
+   },
+   "captions": {
+    "s": 18.9,
+    "start": 27.5,
+    "end": 46.4,
+    "note": "131 个字"
+   },
+   "scene_code": {
+    "s": 18.7,
+    "start": 27.5,
+    "end": 46.2,
+    "note": "5 段，画风 paper-ink"
+   },
+   "review": {
+    "s": 35.4,
+    "start": 46.2,
+    "end": 81.6,
+    "note": "1 个 error 已修复，5 个 warn"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 81.6,
+    "end": 81.6,
+    "note": null
+   },
+   "mix": {
+    "s": 0.6,
+    "start": 81.6,
+    "end": 82.3,
+    "note": "39.45s  sfx yes  overall -23.5 dB  first 2.5s -25.0 dB"
+   },
+   "capture": {
+    "s": 29.7,
+    "start": 82.3,
+    "end": 111.9,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 11.9,
+    "start": 111.9,
+    "end": 123.9,
+    "note": null
+   },
+   "evaluate": {
+    "s": 4.4,
+    "start": 123.9,
+    "end": 128.3,
+    "note": "通过 8/9 项"
+   }
+  },
+  "cost_usd": 1.022,
+  "bedrock_calls": 10,
+  "review": {
+   "errors_before": 1,
+   "errors_left": 0,
+   "fixed": 1,
+   "warns": 5,
+   "kept": {
+    "crow_terrace_case": "revised"
+   },
+   "seconds": {
+    "review": 15.6,
+    "rewrite": 19.8,
+    "total": 35.4
+   },
+   "summary": "各段配色、字体和转场整体统一，四处衔接都能淡出到空白宣纸，没有发现跳变；主要问题是局部重叠，尤其乌台诗案诗稿的红圈压住正文，其余属于细节打磨。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames"
+   ]
+  },
+  "duration": 39.45,
+  "video_s": 39.452
+ },
+ "fine1": {
+  "name": "fine1",
+  "job": "20261204-114114-fbe13a",
+  "status": "done",
+  "error": null,
+  "mode": "fine",
+  "style_preset": "auto",
+  "preset_id": "chalkboard",
+  "total_s": 645.9,
+  "steps": {
+   "research": {
+    "s": 22.3,
+    "start": 0.0,
+    "end": 22.3,
+    "note": "检索 4 次，12 条事实"
+   },
+   "storyboard": {
+    "s": 25.0,
+    "start": 22.3,
+    "end": 47.4,
+    "note": "6 段，21 个关键词"
+   },
+   "illustrate": {
+    "status": "skipped",
+    "note": null
+   },
+   "clips": {
+    "status": "skipped",
+    "note": null
+   },
+   "music_ai": {
+    "status": "skipped",
+    "note": null
+   },
+   "narrate": {
+    "s": 1.7,
+    "start": 47.4,
+    "end": 49.0,
+    "note": "Polly 词时间：关键词对齐 21/21"
+   },
+   "captions": {
+    "s": 23.6,
+    "start": 49.0,
+    "end": 72.7,
+    "note": "194 个字"
+   },
+   "design": {
+    "s": 215.8,
+    "start": 47.4,
+    "end": 263.2,
+    "note": "样张 sunset_clouds，2 轮"
+   },
+   "scene_agents": {
+    "s": 220.4,
+    "start": 263.2,
+    "end": 483.6,
+    "note": "2 个 sub-agent，6 段"
+   },
+   "review": {
+    "s": 96.2,
+    "start": 483.6,
+    "end": 579.8,
+    "note": "1 个 error 已修复，2 个 warn，1 个 error 未解决"
+   },
+   "sfx": {
+    "s": 0.1,
+    "start": 579.8,
+    "end": 579.9,
+    "note": null
+   },
+   "mix": {
+    "s": 0.9,
+    "start": 579.9,
+    "end": 580.8,
+    "note": "54.58s  sfx yes  overall -23.9 dB  first 2.5s -24.0 dB"
+   },
+   "capture": {
+    "s": 42.4,
+    "start": 580.8,
+    "end": 623.2,
+    "note": "4 路并行"
+   },
+   "compose": {
+    "s": 16.2,
+    "start": 623.2,
+    "end": 639.4,
+    "note": null
+   },
+   "evaluate": {
+    "s": 6.5,
+    "start": 639.4,
+    "end": 645.9,
+    "note": "通过 7/9 项"
+   }
+  },
+  "cost_usd": 3.636,
+  "bedrock_calls": 22,
+  "review": {
+   "errors_before": 2,
+   "errors_left": 1,
+   "fixed": 1,
+   "warns": 2,
+   "kept": {
+    "molecules_scatter": "revised",
+    "sunset_clouds": "revised"
+   },
+   "seconds": null,
+   "summary": "整体黑板粉笔风格统一，图示与旁白基本对应。主要问题是 molecules_scatter 和 sunset_clouds 结尾没有整屏淡出，造成两处交界跳变；why_not_violet 的合并面板与残留元素交叠，需要再打磨。"
+  },
+  "eval": {
+   "passed": true,
+   "failed": [
+    "static_frames",
+    "review_errors_left"
+   ]
+  },
+  "duration": 54.57,
+  "video_s": 54.566667
+ }
+}

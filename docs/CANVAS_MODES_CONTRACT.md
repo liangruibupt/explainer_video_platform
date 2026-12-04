@@ -34,7 +34,7 @@ Liang 的打分新旧持平（2:2:1，整体 4.6 vs 4.4），AI 评判 5/5 偏�
 | storyboard | Opus 5.5 写文稿和分镜 |
 | illustrate / clips / music_ai | 不变 |
 | narrate | Polly 合成旁白 |
-| captions | Whisper 词级时间（同时算关键词帧号） |
+| captions | Polly 词级时间 → 关键词帧号；Whisper 字幕（后台）（集成时改名：关键词帧号来自 Polly speech marks） |
 | scene_code | Opus 5.5 写绘制代码（按画风） |
 | review | 统一检查 |
 | sfx / mix / capture / compose | 不变 |
