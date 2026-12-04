@@ -353,3 +353,32 @@ table.tasks { width: 100%; border-collapse: collapse; background: var(--card); b
 .vo-foot { display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 12px; border-top: 1px solid var(--line); }
 .vo-foot .mc-warn { margin: 0; }
 .primary.vo-go { margin-left: 0; padding: 8px 14px; font-size: 14px; }
+
+/* Canvas sub-agent flow: sample review, sources, groups, review issues, eval report */
+.steps li.waiting { color: var(--accent); font-weight: 600; }
+.steps li.waiting i { background: var(--accent); }
+.cv-review { border-color: var(--accent); margin-bottom: 14px; }
+.cv-panel { margin-top: 14px; }
+.cv-stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 10px 0; }
+.cv-stills img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.cv-stills img.tall { aspect-ratio: 9 / 16; }
+.cv-swatches { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+.cv-sw { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
+.cv-sw i { width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--line2); display: inline-block; }
+.cv-sw code, .cv-motifs code, .cv-table code { font: 11px var(--mono); color: var(--ink3); }
+.cv-motifs { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.cv-feedback { font-size: 13px; color: var(--ink2); padding-left: 18px; }
+.cv-note { width: 100%; min-height: 72px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 10px;
+  padding: 8px 10px; font: inherit; background: #fff; resize: vertical; margin-top: 8px; }
+.btn.cv-approve { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:disabled { opacity: .5; cursor: default; }
+.cv-sources { padding-left: 20px; margin: 6px 0; font-size: 13px; }
+.cv-sources a { color: var(--accent); text-decoration: none; }
+.cv-sources a:hover { text-decoration: underline; }
+.cv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cv-table th { text-align: left; font-weight: 500; color: var(--ink3); padding: 4px 8px; }
+.cv-table td { border-top: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
+.cv-table tr.bad td { color: var(--bad); }
+.cv-issues { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.cv-issues li { padding: 6px 0; border-top: 1px solid var(--line); }
+.cv-issues .pill { margin-right: 6px; }

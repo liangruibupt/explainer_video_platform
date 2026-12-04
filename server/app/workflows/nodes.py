@@ -300,9 +300,13 @@ def _music_yue2(inputs, p, ctx):
               "renderer": {"type": "string", "default": "html",
                            "enum": ["html", "remotion", "previs3d"],
                            "label": "html=Canvas 绘制；remotion=动效卡，可在动效编辑器里改；"
-                                    "previs3d=3D 白模预演"}},
+                                    "previs3d=3D 白模预演"},
+              "sample_review": {"type": "boolean", "default": False,
+                                "label": "样张需人工确认（仅 html；在子任务页面确认）"}},
       doc="把现有的讲解视频任务作为子任务运行（data/jobs/<id>），返回成片 MP4。"
-          "插图、视频镜头、AI 音乐会用到对应 GPU。")
+          "插图、视频镜头、AI 音乐会用到对应 GPU。sample_review 打开时，子任务在样张处"
+          "停下等人在任务页（/jobs/<id>）点通过或带意见重做；工作流本身没有这一步的审核，"
+          "节点只显示「等待样张确认」，等待时间计入 3 小时上限。")
 def _explainer(inputs, p, ctx):
     if p["music"] not in pipeline.music_choices():
         raise ValueError(f"unknown or not downloaded music: {p['music']}")
@@ -310,7 +314,8 @@ def _explainer(inputs, p, ctx):
     pipeline.create_job(job_id, inputs["topic"].strip(), p["language"], p["seconds"],
                         p["ratio"], p["captions"], p["music"], p["voice"],
                         brief=p["brief"], illustrations=p["illustrations"], clips=p["clips"],
-                        renderer=p.get("renderer", "html"))
+                        renderer=p.get("renderer", "html"),
+                        sample_review=bool(p.get("sample_review", False)))
     ctx.meta["job_id"] = job_id
     t0 = time.time()
     while True:
@@ -322,6 +327,8 @@ def _explainer(inputs, p, ctx):
         if time.time() - t0 > 3 * 3600:
             raise TimeoutError(f"explainer job {job_id} took over 3 hours")
         cur = next((s["label"] for s in job.get("steps", []) if s["status"] == "running"), "")
+        if job.get("status") == "waiting_review":
+            cur = "等待样张确认（在任务页确认）"
         ctx.note(f"子任务 {job_id}：{cur}" if cur else f"子任务 {job_id}")
         time.sleep(5)
     out = ctx.dir / "video.mp4"

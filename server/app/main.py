@@ -1,6 +1,7 @@
 """HTTP API for the basic explainer-video studio (single user, local)."""
 import base64
 import binascii
+import json
 import re
 import time
 import uuid
@@ -17,7 +18,11 @@ from . import image, images, media, pipeline
 app = FastAPI(title="explainer_video_platform")
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
 FILES = {"final.mp4", "poster.jpg", "scenes.json", "index.html", "captions.ass",
-         "pipeline.log", "words.json", "durations.json"}
+         "pipeline.log", "words.json", "durations.json", "beats.json"}
+# Canvas sub-agent flow files (docs/CANVAS_AGENTS_CONTRACT.md §2): <dir>/<file>, read-only.
+CANVAS_DIRS = ("research", "design", "stills", "review", "eval", "scenes_code", "agents")
+CANVAS_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                ".json": "application/json", ".js": "text/plain", ".md": "text/markdown"}
 
 
 class SceneIn(BaseModel):
@@ -45,6 +50,8 @@ class JobIn(BaseModel):
     # fixed PrevisPlan for a previs3d job (still statically validated by the plan step).
     scenes: Optional[list[SceneIn]] = Field(default=None, min_length=1, max_length=30)
     previs_plan: Optional[dict] = None
+    # Canvas flow (renderer=html): wait for a person to approve the design sample.
+    sample_review: bool = False
 
 
 @app.get("/api/health")
@@ -85,7 +92,7 @@ def create(body: JobIn):
                                brief=body.brief.strip(), scene_context=body.scene_context.strip(),
                                background_png=bg, illustrations=body.illustrations,
                                clips=body.clips, renderer=body.renderer, scenes=scenes,
-                               previs_plan=body.previs_plan)
+                               previs_plan=body.previs_plan, sample_review=body.sample_review)
 
 
 class ImageIn(BaseModel):
@@ -226,6 +233,7 @@ def _recover_workflows() -> None:
     # Only the serving process may mark 'running' nodes as interrupted: a script or test
     # that imports app.main against the same data dir must not fail a live run.
     wf_engine.recover()
+    pipeline.recover()  # explainer jobs whose pipeline thread died with the old process
 
 
 class WorkflowIn(BaseModel):
@@ -407,10 +415,65 @@ def delete(job_id: str):
     job = pipeline.read_job(_id(job_id))
     if not job:
         raise HTTPException(404, "no such job")
-    if job.get("status") in ("queued", "running"):
+    if job.get("status") in ("queued", "running", "waiting_review"):
         raise HTTPException(409, "job is still running")
     pipeline.delete_job(job_id)
     return {"deleted": job_id}
+
+
+class SampleReviewIn(BaseModel):
+    action: str = Field(pattern=r"^(approve|revise)$")
+    note: str = Field(default="", max_length=2000)
+
+
+@app.post("/api/jobs/{job_id}/sample-review")
+def sample_review(job_id: str, body: SampleReviewIn):
+    """Writes design/decision.json for the pipeline thread waiting at the sample_review step."""
+    job = pipeline.read_job(_id(job_id))
+    if not job:
+        raise HTTPException(404, "no such job")
+    if job.get("status") != "waiting_review":
+        raise HTTPException(409, "job is not waiting for a sample review")
+    d = pipeline.job_dir(job_id) / "design"
+    d.mkdir(exist_ok=True)
+    tmp = d / "decision.json.tmp"
+    tmp.write_text(json.dumps({"action": body.action, "note": body.note.strip(),
+                               "at": time.time()}, ensure_ascii=False))
+    tmp.replace(d / "decision.json")
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{job_id}/canvas")
+def canvas_index(job_id: str):
+    """{dir: [file names]} of the Canvas flow folders that exist (stills/ is scratch and left
+    out); the job page uses it to find design/sample_*.png and agents/g*.json."""
+    d = pipeline.job_dir(_id(job_id))
+    if not (d / "job.json").exists():
+        raise HTTPException(404, "no such job")
+    out = {}
+    for sub in CANVAS_DIRS:
+        if sub != "stills" and (d / sub).is_dir():
+            out[sub] = sorted(p.name for p in (d / sub).iterdir()
+                              if p.is_file() and p.suffix.lower() in CANVAS_TYPES)[:200]
+    return out
+
+
+@app.get("/api/jobs/{job_id}/canvas/{sub}/{name}")
+def canvas_file(job_id: str, sub: str, name: str):
+    """Read-only Canvas flow files: <sub> one of CANVAS_DIRS, <name> a plain file name."""
+    if sub not in CANVAS_DIRS or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name) \
+            or ".." in name:
+        raise HTTPException(404, "no such file")
+    ext = Path(name).suffix.lower()
+    if ext not in CANVAS_TYPES:
+        raise HTTPException(404, "no such file")
+    base = (pipeline.job_dir(_id(job_id)) / sub).resolve()
+    p = (base / name).resolve()
+    if p.parent != base or not p.is_file():
+        raise HTTPException(404, "not ready")
+    if ext in (".png", ".jpg", ".jpeg"):
+        return FileResponse(p, media_type=CANVAS_TYPES[ext])
+    return PlainTextResponse(p.read_text(errors="replace"), media_type=CANVAS_TYPES[ext])
 
 
 @app.get("/api/jobs/{job_id}/files/{name}")

@@ -33,6 +33,30 @@
 
 某一段的绘制代码生成失败时，那一段换成标题卡，其余照常出片，并在日志里记一条。
 
+上表是旧的 Canvas 流程（每段单独一次 Opus 调用写 `draw()`），设环境变量 `EVP_CANVAS_AGENTS=0` 时还用它；remotion、previs3d 渲染方式不受影响。
+
+### Canvas 渲染（`renderer: "html"`，默认）：sub-agent 流程
+
+设计、实测和新旧对比见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)，接口约定见 [CANVAS_AGENTS_CONTRACT.md](CANVAS_AGENTS_CONTRACT.md)。作品页按这些名字显示步骤：
+
+| 步骤 | 做法 |
+|---|---|
+| 理解需求 + 联网检索 | Opus 写 3–4 个检索词，AgentCore Web Search 并行检索，再一次 Opus 只留下检索结果里写明的事实（最多 12 条，带来源），写 `research/facts.json`。没配置检索或检索失败时用模型知识，步骤备注写明 |
+| Opus 5.5 写文稿和分镜 | 用这些事实写旁白和画面，每段 1–4 个关键词 beat（旁白里的原词 + 画面上那时出现什么）、`layout_hint`、引用的事实 id |
+| 插图 / 视频镜头 / AI 音乐 | 同上表 |
+| Polly 合成旁白 | 同上表，帧数由真实语音长度决定 |
+| Whisper 词级时间 | 总是运行（字幕关掉也跑）：`words.json` 之后把每个关键词换算成段内帧号，写 `beats.json`，备注是「N 个字，关键词对齐 x/y」 |
+| 样张与设计约定 | 选信息最多的一段做样张。第一次 Opus 写 `design/style.json`（配色、字号、字幕安全区、转场规则、母题）和共用画法库 `design/kit.js`；第二次在定好的 kit 上写样张的 `draw()`。渲染 5 张 + 每个关键词后一张静帧，Opus 看图找问题，有 error 再改一轮（kit 没问题时只重写 `draw()`），留 error 少的一轮 |
+| 人工确认样张（勾选「样张需人工确认」时） | 任务停在这里（状态「等待确认」），作品页显示样张静帧、配色、母题和说明，可以「通过」或写意见「带意见重做」；最多重做 3 次 |
+| sub-agent 并行写分镜代码 | 其余段落按帧数分成每组 2–3 段的相邻分组，每组一个 sub-agent（Bedrock 工具调用循环，最多 14 轮，最多 4 组同时跑）：写代码 → `check_code` 静态检查 → `render_stills` 截图自己看 → 改 → `submit`。记录在 `agents/g<k>.json` |
+| 统一检查 | 每段 p=0.5、0.95 和各组交界前后的帧拼成总览图，一次 Opus 看图；有 error 的段交回原 sub-agent 接着同一段对话改（样张段新建一个 sub-agent），再检查一次，每段留 error 少的版本，写 `review/final.json` |
+| 放置音效、混音 | 同上表 |
+| 逐帧渲染 | 所有段落装进一个 `index.html`（`page.build_page`），`capture_html.py --errors-out capture_errors.json` 逐帧截图，并记下渲染时 `draw()` 抛错的帧 |
+| FFmpeg 合成 | 同上表 |
+| 评估测试 | 自动检查，写 `eval/report.json` 和 `eval/report.md`：音画时长差、总帧数、有无回退标题卡（必须项）；旁白响度、句间垫乐响度、长时间静止、关键词处有没有动作、字幕覆盖率（建议项）；统一检查剩余 error（参考）。评估出错只标这一步失败，成片照常可用 |
+
+工作台的「样张需人工确认」复选框只在渲染方式为 Canvas 时出现，对应 `POST /api/jobs` 的 `sample_review`（默认 `false`）。服务重启时，状态还是排队、运行中或等待确认的任务会标成失败（以前会一直显示运行中）。
+
 ### 渲染方式「3D 白模预演」（`renderer: "previs3d"`）
 
 接口约定见 [PREVIS_CONTRACT.md](PREVIS_CONTRACT.md)。步骤（作品页按这些名字显示）：
@@ -121,6 +145,9 @@ LLM 每次输出不同，`EVP_FEEDBACK_REPEATS`（1–4，默认 1）设每边�
 | `background_png_b64` | 一张与画面同尺寸的 PNG（base64），画在每一帧的最底层，例如历史地图 |
 | `illustrations` | 0–4，最多用几张 AI 插图（默认 0，不调 GPU） |
 | `clips` | 0–2，最多用几段 AI 视频镜头（默认 0，不调 GPU） |
+| `sample_review` | Canvas 流程停在样张等人确认（默认 `false`） |
+
+Canvas sub-agent 流程的接口：`POST /api/jobs/{id}/sample-review`（`{"action": "approve" | "revise", "note": "…"}`，`note` 最多 2000 字；任务不在「等待确认」时返回 409），`GET /api/jobs/{id}/canvas`（列出 `research/`、`design/`、`agents/`、`stills/`、`review/`、`eval/`、`scenes_code/` 里的文件），`GET /api/jobs/{id}/canvas/<目录>/<文件>`（只读，png/jpg 按图片返回，json/js/md 按文本返回）。等待确认的任务不能删除（409）。联网检索的网关地址按顺序取：环境变量 `EVP_WEBSEARCH_URL`、设置 `websearch.websearch_url`、`data/websearch.json`（`infra/websearch/setup_gateway.py` 写入）。
 
 3D 白模预演和 3D 资产的接口（[PREVIS_CONTRACT.md](PREVIS_CONTRACT.md) 第 11 节）：`POST /api/assets/model/build`（`{spec}`，校验失败 422 带 `issues`）、`POST /api/assets/model/upload`（multipart GLB + `target_axis`、`target_metres`）、`POST /api/assets/model/plan`（`{description}` → 参数化规格，不入库）、`POST /api/assets/model/image3d`（后台任务）、`GET /api/assets?kind=model`、`GET /api/assets/{id}/turntable`；`GET /api/mesh/status`、`GET /api/mesh/tasks[/{id}]`；`GET /api/jobs/{id}/previs`（规划和每个镜头的报告、静帧、俯视图、片段、状态）、`POST /api/jobs/{id}/previs/{段id}/render`（只重渲这一个镜头）、`PUT /api/jobs/{id}/previs/{段id}`（`{shot}` 换一个镜头，返回新的检查报告）。工作流节点：`asset.build`、`asset.image3d`、`agent.previs_plan`、`previs.render`，端口类型 `model`（素材 id）；模板 `wf_previs_explainer`「3D 白模预演讲解视频」。页面：素材库「3D 模型」标签（转台缩略图、查看器、新建 3D 资产）、作品页「镜头」标签、工作台渲染方式「3D 白模预演」。
 
@@ -164,6 +191,7 @@ LLM 每次输出不同，`EVP_FEEDBACK_REPEATS`（1–4，默认 1）设每边�
 |---|---|---|
 | [LLM 推理的 Prefill 与 Decode](../examples/llm-prefill-decode/) | 竖屏 | 100.5 秒 |
 | [苏轼一生停留的 8 个地方](../examples/sushi-8-places/) | 横屏，北宋地图背景 | 135.6 秒 |
+| [LLM 推理的 Prefill 和 Decode（Canvas sub-agent 流程）](../examples/canvas-agents-prefill-decode/) | 横屏，样张经人工确认 | 58.6 秒 |
 
 ## 运行
 

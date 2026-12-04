@@ -1,0 +1,37 @@
+{
+ "group": [
+  "bottleneck_metrics",
+  "recap"
+ ],
+ "turns": 2,
+ "rounds": 1,
+ "status": "done",
+ "error": null,
+ "tool_calls": 4,
+ "cutoffs": 0,
+ "seconds": 104.7,
+ "usage": {
+  "inputTokens": 6,
+  "outputTokens": 11195,
+  "cacheReadInputTokens": 21370,
+  "cacheWriteInputTokens": 39891
+ },
+ "scenes": {
+  "bottleneck_metrics": {
+   "status": "accepted",
+   "fallback": false,
+   "problems": []
+  },
+  "recap": {
+   "status": "accepted",
+   "fallback": false,
+   "problems": []
+  }
+ },
+ "log": [
+  "t1: render bottleneck_metrics at=[0.1, 0.3, 0.5, 0.7, 0.95]: 0 errors",
+  "t1: render recap at=[0.1, 0.3, 0.5, 0.65, 0.9]: 0 errors",
+  "t2: submit bottleneck_metrics: accepted",
+  "t2: submit recap: accepted"
+ ]
+}

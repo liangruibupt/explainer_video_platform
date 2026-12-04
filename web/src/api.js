@@ -14,6 +14,8 @@ export async function api(path, opts = {}) {
 }
 
 export const fileUrl = (id, name) => `/api/jobs/${id}/files/${name}`
+// Canvas sub-agent flow files: research/ design/ review/ eval/ agents/ scenes_code/
+export const canvasUrl = (id, dir, name) => `/api/jobs/${id}/canvas/${dir}/${name}`
 
 // Poll a loader every `ms` while `active(data)` is true (or until first load).
 export function usePoll(load, ms, active, deps = []) {
@@ -39,7 +41,7 @@ export function usePoll(load, ms, active, deps = []) {
   return [data, error, setData]
 }
 
-export const isLive = (j) => j && (j.status === 'queued' || j.status === 'running')
+export const isLive = (j) => j && ['queued', 'running', 'waiting_review'].includes(j.status)
 
 export function ago(ts) {
   const s = Math.max(0, Date.now() / 1000 - ts)
@@ -50,5 +52,5 @@ export function ago(ts) {
 }
 
 export const STATUS = {
-  queued: '排队中', running: '制作中', done: '已完成', failed: '失败',
+  queued: '排队中', running: '制作中', waiting_review: '待确认样张', done: '已完成', failed: '失败',
 }

@@ -1,0 +1,179 @@
+{
+ "theme": {
+  "bg": "#0f1420",
+  "ink": "#eef2f7",
+  "dim": "#8a96a8",
+  "accent": "#4fc3f7",
+  "accent2": "#ffb74d",
+  "font": "\"Inter\", \"Helvetica Neue\", Arial, \"PingFang SC\", \"Noto Sans CJK SC\", \"Microsoft YaHei\", sans-serif"
+ },
+ "type": {
+  "title": 0.06,
+  "subtitle": 0.042,
+  "label": 0.032,
+  "small": 0.026
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 10,
+  "enter": "fade+rise 24px",
+  "exit": "fade",
+  "rule": "每段从空白背景开始，结尾 out_frames 内淡出全部元素",
+  "rise": 24
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeOutCubic",
+  "beat_lead_frames": 4
+ },
+ "motifs": [
+  {
+   "name": "token",
+   "helper": "tokenChip",
+   "desc": "圆角方块表示一个词/token；提示词 token 用 accent，生成的输出 token 用 accent2 且必须带文字（如“首字”）；ghost:true 画虚线空位，空位一般不带文字，以免透出在飞行中的方块后面"
+  },
+  {
+   "name": "gpu",
+   "helper": "gpuBlock",
+   "desc": "带引脚的芯片方块，内部核心格随 busy 闪烁；表示计算单元，busy 越高越亮"
+  },
+  {
+   "name": "memory",
+   "helper": "memBlock",
+   "desc": "堆叠的显存（HBM）层，accent2 色；Decode 中作为带宽管道的源头"
+  },
+  {
+   "name": "kvcache",
+   "helper": "kvBar",
+   "desc": "横向格子条表示 KV Cache，filled 可为小数（最后一格按比例长出）；Prefill 一次长满，Decode 每步加一格"
+  },
+  {
+   "name": "bandwidth",
+   "helper": "pipe",
+   "desc": "粗管道内流动虚线表示显存→GPU 的数据搬运；glow 高亮表示带宽瓶颈，accent2 色"
+  },
+  {
+   "name": "latency",
+   "helper": "timerBar",
+   "desc": "带刻度的计时条，表示 TTFT / TPOT 等延迟；t 为填充进度"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的场景标题，左侧有 accent 竖条；opts {f, sub, align, color}；给 f 时按 enter 淡入上浮"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "按 measureText 自动定尺寸的圆角文字面板，按 opts.maxW 换行，必要时缩字号但不低于 label 最小值；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "无面板的短文字；opts {size, weight, color, align, baseline, alpha}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头，画到 opts.t 进度；opts {t, color, width, head, dash}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，kind: linear|easeInCubic|easeOutQuad|easeOutCubic|easeInOutCubic，输入输出都钳制到 0..1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧号（先精确匹配再包含匹配）"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames；没有该词时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 内从 0 到 1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，最后 out_frames 帧淡到 0；draw 开头设 ctx.globalAlpha = exit(f,n)"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0, 1)",
+   "desc": "带种子的伪随机数生成器（mulberry32）"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "用当前 ctx.font 换行：中文按字、拉丁按词，'\\n' 强制换行，超长单词按字符拆，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css font string",
+   "desc": "kind = title|subtitle|label|small（H 的比例）或像素数；H 默认 1080"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：左右/上边距，y1 在字幕区上方"
+  },
+  {
+   "name": "tint",
+   "sig": "tint(color, a) -> rgba string",
+   "desc": "把 #rrggbb 主题色转成带透明度的 rgba，用于面板底色"
+  },
+  {
+   "name": "pop",
+   "sig": "pop(t) -> scale",
+   "desc": "弹出缩放系数，0→1 并有轻微过冲，结束时恰为 1"
+  },
+  {
+   "name": "tokenChip",
+   "sig": "tokenChip(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "以 (x,y) 为中心的 token 方块；opts {text, t, alpha, color, fill, ghost, scale}；文字过宽时方块自动加宽"
+  },
+  {
+   "name": "gpuBlock",
+   "sig": "gpuBlock(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "以 (x,y) 为中心的 GPU 芯片；opts {t, alpha, busy, phase, label, color}；phase 传 f 让核心闪烁"
+  },
+  {
+   "name": "memBlock",
+   "sig": "memBlock(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "以 (x,y) 为中心的堆叠显存；opts {t, alpha, active, label, color}"
+  },
+  {
+   "name": "kvBar",
+   "sig": "kvBar(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "左端 x、垂直中心 y 的 KV Cache 格子条；opts {cells, filled, alpha, color, label, flash}"
+  },
+  {
+   "name": "pipe",
+   "sig": "pipe(ctx, x1, y1, x2, y2, opts) -> {x, y, w, h}",
+   "desc": "带宽管道，从 1 长到 2；opts {t, alpha, width, color, flow, glow, label}；flow 传 f 让虚线流动"
+  },
+  {
+   "name": "timerBar",
+   "sig": "timerBar(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "左端 x、垂直中心 y 的计时条，上方有标签；opts {t, alpha, color, label}"
+  }
+ ],
+ "notes": "颜色含义固定：accent(青蓝) = Prefill / 计算 / 本段重点；accent2(橙) = Decode / 显存带宽 / 输出 token 与对比项（橙色元素必须带文字说明，不能出现无标签的橙色方块）；ink = 正文；dim = 次要说明、空位与刻度。布局：标题在左上安全区，主图解的垂直中心约在 safe 区 49% 处（约 0.45H），图解下方留出说明行，底部注释行放在 safe.y1 上方约 0.075H，底部 16% 只留给字幕；所有元素右边缘不超过 safe.x1。并行动作：多个 token 同时运动时用同一起始帧和同一缓动（最多 1-2 帧错开），不要做阶梯式错位。避免遮挡：运动中的方块经过的位置不放文字，相关标签放在路径下方并等方块落定后再出现；虚线空位不带文字。密度：每屏一个主图解，最多约 3 个文字面板，文字一律 >= label 字号。时序：用 beatAt 让动作对上旁白；所有文字必须在 p=0.6 前完全出现（参考 sample 的 textBy 写法：文字出现时间取 min(节拍, 0.6n - 时长)），节拍较晚的只驱动非文字动画（填充、闪烁、弹出、实心化）。每帧都要有东西在动（核心闪烁、管道流动、格子微闪）。draw 开头 ctx.globalAlpha = k.exit(f,n)；kit 的所有 helper 都把自己的 alpha 乘到当前 globalAlpha 上，因此退场会自动作用于全部元素。motif 中 tokenChip/gpuBlock/memBlock 以中心定位，kvBar/timerBar 以左端+垂直中心定位，pipe 以两个端点定位。"
+}

@@ -35,8 +35,16 @@ def ask(system: str, user: str, max_tokens: int = 8000) -> str:
             stop = ev["messageStop"].get("stopReason")
     text = "".join(parts)
     if stop == "max_tokens":
-        raise ValueError(f"model output was cut off at {max_tokens} tokens")
+        raise CutOff(f"model output was cut off at {max_tokens} tokens", text)
     return text
+
+
+class CutOff(ValueError):
+    """ask() reply that hit max_tokens; .text holds what the model wrote before the cut."""
+
+    def __init__(self, msg: str, text: str = ""):
+        super().__init__(msg)
+        self.text = text
 
 
 def small_jpeg(data: bytes, long_side: int = 960, quality: int = 85) -> bytes:
@@ -77,6 +85,49 @@ def ask_images(system: str, user: str, images: list, max_tokens: int = 2000,
     if stop == "max_tokens":
         raise ValueError(f"model output was cut off at {max_tokens} tokens")
     return "".join(parts)
+
+
+_CACHE_OK = {"ok": True}  # flips to False once Bedrock rejects cachePoint for this model
+
+
+def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 12000,
+                   cache: bool = True) -> dict:
+    """One non-streaming Bedrock converse turn with tools (the scene sub-agent loop).
+    messages: Bedrock converse messages (the caller keeps and extends the list; it is not
+    modified here). tools: toolSpec dicts ({"name", "description", "inputSchema": {"json":
+    schema}}), optionally wrapped as {"toolSpec": ...}. cache: put a cachePoint after the
+    system prompt and on the last user message (dropped for good if the model refuses it).
+    Returns {"message": assistant message, "stopReason": str, "usage": dict}; raises
+    ValueError when the reply was cut off at max_tokens, like ask()."""
+    from botocore.exceptions import ClientError
+    specs = [t if "toolSpec" in t else {"toolSpec": t} for t in tools]
+
+    def call(use_cache):
+        sys_blocks = [{"text": system}]
+        msgs = messages
+        if use_cache:
+            sys_blocks.append({"cachePoint": {"type": "default"}})
+            if msgs and msgs[-1]["role"] == "user":
+                msgs = msgs[:-1] + [{"role": "user", "content": list(msgs[-1]["content"])
+                                     + [{"cachePoint": {"type": "default"}}]}]
+        return _bedrock().converse(modelId=MODEL_ID, system=sys_blocks, messages=msgs,
+                                   toolConfig={"tools": specs},
+                                   inferenceConfig={"maxTokens": max_tokens})
+
+    use = cache and _CACHE_OK["ok"]
+    try:
+        r = call(use)
+    except ClientError as e:
+        if not (use and "cach" in str(e).lower()):
+            raise
+        _CACHE_OK["ok"] = False
+        r = call(False)
+    stop = r.get("stopReason")
+    if stop == "max_tokens":
+        err = CutOff(f"model output was cut off at {max_tokens} tokens")
+        err.usage = r.get("usage") or {}
+        raise err
+    return {"message": r["output"]["message"], "stopReason": stop, "usage": r.get("usage") or {}}
 
 
 STORYBOARD_SYSTEM = """You write storyboards for short narrated explainer videos: principle
@@ -188,41 +239,49 @@ def storyboard(topic: str, language: str, seconds: int, brief: str = "",
     scenes, style = parse_storyboard(text)
     if meta is not None:
         meta["music_style"] = _music_style(style)
+    out = [sc for sc, _ in normalise_scenes(scenes, illustrations, clips)]
+    if not out:
+        raise ValueError("storyboard came back empty")
+    return out
+
+
+SFX_KINDS = ("whoosh", "pop", "rise", "thud", "hiss")
+
+
+def normalise_scenes(scenes: list, illustrations: int = 0, clips: int = 0) -> list[tuple[dict, dict]]:
+    """[(normalised scene, raw scene)] of a parsed storyboard: scenes without narration are
+    dropped; id is made safe; title / narration / visual are strings; at most 2 known sfx;
+    illustration / clip only when asked for, never more than asked (first ones win), no clip on
+    the first scene or on a scene with an illustration. Used by storyboard() and by the Canvas
+    flow's canvas/storyboard.py (which reads its extra fields from the raw scene)."""
     out = []
     for i, s in enumerate(scenes):
-        if not s.get("narration"):
+        if not isinstance(s, dict) or not s.get("narration"):
             continue
         sid = re.sub(r"[^a-z0-9_]", "_", str(s.get("id") or f"scene_{i}").lower())[:40]
-        out.append({"id": sid or f"scene_{i}", "title": str(s.get("title", ""))[:80],
-                    "narration": str(s["narration"]), "visual": str(s.get("visual", "")),
-                    "sfx": [e for e in s.get("sfx", []) if isinstance(e, dict)
-                            and e.get("kind") in ("whoosh", "pop", "rise", "thud", "hiss")][:2]})
+        sc = {"id": sid or f"scene_{i}", "title": str(s.get("title", ""))[:80],
+              "narration": str(s["narration"]), "visual": str(s.get("visual", "")),
+              "sfx": [e for e in s.get("sfx", []) or [] if isinstance(e, dict)
+                      and e.get("kind") in SFX_KINDS][:2]}
         ill = s.get("illustration")
         if illustrations and isinstance(ill, dict) and str(ill.get("prompt", "")).strip():
-            out[-1]["illustration"] = {
+            sc["illustration"] = {
                 "prompt": str(ill["prompt"])[:600],
                 "place": ill.get("place") if ill.get("place") in ("background", "left", "right")
                 else "background"}
         clip = s.get("clip")
         if (clips and isinstance(clip, dict) and str(clip.get("prompt", "")).strip()
-                and "illustration" not in out[-1] and i > 0):
-            out[-1]["clip"] = {"prompt": str(clip["prompt"])[:600], "place": "background"}
-    if illustrations:  # never more than asked for, first ones win
-        seen = 0
-        for s in out:
-            if "illustration" in s:
-                seen += 1
-                if seen > illustrations:
-                    del s["illustration"]
-    if clips:
-        seen = 0
-        for s in out:
-            if "clip" in s:
-                seen += 1
-                if seen > clips:
-                    del s["clip"]
-    if not out:
-        raise ValueError("storyboard came back empty")
+                and "illustration" not in sc and i > 0):
+            sc["clip"] = {"prompt": str(clip["prompt"])[:600], "place": "background"}
+        out.append((sc, s))
+    for key, cap in (("illustration", illustrations), ("clip", clips)):
+        if cap:
+            seen = 0
+            for sc, _ in out:
+                if key in sc:
+                    seen += 1
+                    if seen > cap:
+                        del sc[key]
     return out
 
 

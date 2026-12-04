@@ -1,0 +1,70 @@
+research: 5 results for 'LLM inference prefill vs decode phase compute-bound memory-bound KV cache'
+research: 5 results for 'disaggregated prefill decode serving DistServe Splitwise latest'
+research: 5 results for 'TTFT TPOT LLM inference latency metrics vLLM chunked prefill'
+research: 5 results for '大模型推理 Prefill Decode 阶段 区别 KV Cache'
+research: 12 facts (searched=True)
+
+$ /home/ubuntu/.cache/explainer-video/venv/bin/python /home/ubuntu/workplace/evp-wt-canvas/skills/explainer-video-pipeline/scripts/narrate.py scenes.json . --tts polly --voice Zhiyu
+title_card: voice 3984ms -> 159 frames
+prefill_phase: voice 8736ms -> 301 frames
+decode_phase: voice 10344ms -> 349 frames
+bottleneck_metrics: voice 9384ms -> 321 frames
+engineering_fixes: voice 12024ms -> 400 frames
+recap: voice 6288ms -> 228 frames
+total 58.56s, 1758 frames
+
+$ /home/ubuntu/.cache/explainer-video/venv/bin/python /home/ubuntu/workplace/evp-wt-canvas/skills/explainer-video-pipeline/scripts/captions.py scenes.json . --size 1920x1080
+228 chars timed across 25 lines -> captions.ass, words.json
+design: round 1 step 1 -> Opus (style + kit)
+design: round 1 step 2 -> Opus (sample draw of engineering_fixes)
+design: round 1: 4 errors, 2 warnings
+design: round 2 step 2 -> Opus (sample draw of engineering_fixes)
+design: round 2: 2 errors, 2 warnings
+design: sample engineering_fixes, kept round 2 of 2
+sample_review: revise '时间轴上第四个橙色块没有 P4 标签，补上。播放头竖线不要穿过块上的文字（画在块的上方或下方）。时间轴只占左半宽、字号偏小：请把时间轴放大到安全区宽度的 85% 左右，块上文字至少用 label 档。第 0.4–0.7 段下半部分长时间空白：分离部署的图从一开始就淡淡地占位，到节拍再点亮。“吞吐不会自动提升”在节拍到来前不要出现，到节拍再弹出。'
+design: round 1 step 1 -> Opus (style + kit)
+design: round 1 step 2 -> Opus (sample draw of engineering_fixes)
+design: round 1: 1 errors, 0 warnings
+design: round 2 step 2 -> Opus (sample draw of engineering_fixes)
+design: round 2: 0 errors, 0 warnings
+design: sample engineering_fixes, kept round 2 of 2
+sample_review: approve ''
+g1: render bottleneck_metrics at=[0.1, 0.3, 0.5, 0.7, 0.95]: 0 errors
+g1: render recap at=[0.1, 0.3, 0.5, 0.65, 0.9]: 0 errors
+g1: submit bottleneck_metrics: accepted
+g1: submit recap: accepted
+g0: render title_card at=[0.2, 0.5, 0.7, 0.9]: 0 errors
+g0: render prefill_phase at=[0.15, 0.35, 0.7, 0.8, 0.95]: 0 errors
+g0: submit title_card: accepted
+g0: render prefill_phase at=[0.35, 0.72, 0.95]: 0 errors
+g0: submit prefill_phase: accepted
+g0: render decode_phase at=[0.1, 0.3, 0.45, 0.62, 0.8, 0.95]: 0 errors
+g0: render decode_phase at=[0.5, 0.78, 0.9]: 0 errors
+g0: submit decode_phase: accepted
+sub-agents: 5/5 分镜完成
+统一检查：18 张截图，0 个错误，0 个提醒
+
+$ /home/ubuntu/.cache/explainer-video/venv/bin/python /home/ubuntu/workplace/evp-wt-canvas/skills/explainer-video-pipeline/scripts/sfx.py scenes.json .
+sfx: 0.40s whoosh, 1.33s pop, 5.80s whoosh, 6.97s pop, 16.00s pop, 16.83s rise, 27.47s thud, 28.47s thud, 38.33s hiss, 39.33s pop, 52.00s rise
+
+$ /home/ubuntu/.cache/explainer-video/venv/bin/python /home/ubuntu/workplace/evp-wt-canvas/skills/explainer-video-pipeline/scripts/mix_bgm.py . --music synth
+mix 58.56s  sfx yes  overall -23.1 dB  first 2.5s -24.2 dB
+
+$ /home/ubuntu/.cache/explainer-video/venv/bin/python /home/ubuntu/workplace/evp-wt-canvas/skills/explainer-video-pipeline/scripts/capture_html.py index.html silent.mp4 --frames 1758 --size 1920x1080 --errors-out capture_errors.json
+frame 0/1758
+frame 150/1758
+frame 300/1758
+frame 450/1758
+frame 600/1758
+frame 750/1758
+frame 900/1758
+frame 1050/1758
+frame 1200/1758
+frame 1350/1758
+frame 1500/1758
+frame 1650/1758
+wrote silent.mp4 1758 frames
+
+$ /home/ubuntu/.cache/explainer-video/ffmpeg -y -v error -i silent.mp4 -i narration_bgm.wav -vf ass=captions.ass -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -ac 2 -shortest -movflags +faststart final.mp4
+
+$ /home/ubuntu/.cache/explainer-video/ffmpeg -y -v error -ss 3.18 -i final.mp4 -frames:v 1 -vf scale=640:-2 poster.jpg
