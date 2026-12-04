@@ -7,7 +7,8 @@ Branch `feat/site-generator`（从 master 3d6877f 开）。本文件先定各部
 
 一句话主题 + 若干 3D 模型 → 一个滚动叙事的电影感 3D 静态网站：每一节一个镜头和一段文案，滚动时相机在模型之间运动，
 部件有标注，参数表带出处。第一版只做一种网站：**装备 / 产品展示页**，4–8 节。验收样例：中国 2000 年之后的主战陆军装备，
-先做 ZTZ-99A 一节完整页面，再加 ZTQ-15、ZTL-11、直-10。
+只用三个免费 CC 模型（Liang 2026-12-04 确定）：ZTZ-99A 主战坦克、ZTL-11 突击车、直-10 武装直升机（§11）。
+先把 ZTZ-99A 的几节做完整，再加 ZTL-11 和直-10。
 
 不在第一版：自由形态的网站、多页面、用户登录、在线编辑器。
 
@@ -207,12 +208,13 @@ def global_review(sd, sources, groups, log=None) -> dict               # review/
 
 | 装备 | 模型 | 作者 | 许可证 | 面数 | uid |
 |---|---|---|---|---|---|
+第一版只用下面三个（Liang 确定）：
+
+| 装备 | 模型 | 作者 | 许可证 | 面数 | uid |
+|---|---|---|---|---|---|
 | ZTZ-99A 主战坦克 | Chinese ZTZ-99A | 42manako | CC Attribution | 245,912 | 4599114a3a8946fa9e7c3ab8386739de |
-| ZTZ-99A2 | ZTZ-99A2 | 42manako | CC Attribution | 215,772 | 6d0a293a050347fe81c405b7c0f21e64 |
 | ZTL-11 突击车 | Chinese ZLT-11 | 42manako | CC Attribution | 189,874 | 48bbc0e9092045c0a990ef7afdab4a49 |
 | 直-10 武装直升机 | Changhe Z-10 | 42manako | CC Attribution | 9,424 | 519df675d6c9482f8caae4b9ed6fa90a |
-| ZTQ-15 轻型坦克 | PLA Light Main Battle Tank Type 15 | lhc526 | CC Attribution | 427,442 | e9863d7b5a474eb0800fc59e82f9ebd4 |
 
-没有找到可下载 CC 模型的：ZBD-04A、PCL-181、PHL-16、直-20（只有 `Free Standard` 版本，按 §3.1 只能本地预览，不能部署）。
-另有一个 `ZTQ-15 (Armored Warfare)` CC BY 模型，名字像游戏提取的资产，许可证来源存疑，不用。
+不用的：ZTZ-99A2、ZTQ-15（lhc526 和 Armored Warfare 两个版本）、只有 `Free Standard` 的 ZBD-04A / ZBL-08 / 直-20 等。
 下载需要 Liang 的 Sketchfab API token。
