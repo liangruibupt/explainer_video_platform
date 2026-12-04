@@ -50,8 +50,12 @@ class JobIn(BaseModel):
     # fixed PrevisPlan for a previs3d job (still statically validated by the plan step).
     scenes: Optional[list[SceneIn]] = Field(default=None, min_length=1, max_length=30)
     previs_plan: Optional[dict] = None
-    # Canvas flow (renderer=html): wait for a person to approve the design sample.
+    # Canvas flow (renderer=html): wait for a person to approve the design sample (fine only).
     sample_review: bool = False
+    # Canvas mode (docs/CANVAS_MODES_CONTRACT.md §1): fast | fine; None -> EVP_CANVAS_MODE.
+    mode: Optional[str] = Field(default=None, pattern=r"^(fast|fine)$")
+    # "auto" or a preset id from canvas/presets (checked in create()).
+    style_preset: str = Field(default="auto", pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 
 @app.get("/api/health")
@@ -87,12 +91,39 @@ def create(body: JobIn):
         raise HTTPException(422, "scene ids must be unique")
     if body.previs_plan is not None and (body.renderer != "previs3d" or not scenes):
         raise HTTPException(422, "previs_plan needs renderer=previs3d and fixed scenes")
+    if body.style_preset != "auto":
+        from .canvas import presets
+        if body.style_preset not in presets.ids():
+            raise HTTPException(422, f"unknown style preset: {body.style_preset}")
     return pipeline.create_job(job_id, body.topic.strip(), body.language, body.seconds,
                                body.ratio, body.captions, body.music, body.voice,
                                brief=body.brief.strip(), scene_context=body.scene_context.strip(),
                                background_png=bg, illustrations=body.illustrations,
                                clips=body.clips, renderer=body.renderer, scenes=scenes,
-                               previs_plan=body.previs_plan, sample_review=body.sample_review)
+                               previs_plan=body.previs_plan, sample_review=body.sample_review,
+                               mode=body.mode, style_preset=body.style_preset)
+
+
+@app.get("/api/presets")
+def preset_list():
+    """Canvas style presets for the picker: [{id, name, summary, best_for, preview}], preview
+    is the URL of /api/presets/{id}/preview (None when the image is missing)."""
+    from .canvas import presets
+    rows = presets.list_presets()
+    for r in rows:
+        r["preview"] = f"/api/presets/{r['id']}/preview" if r.get("preview") else None
+    return rows
+
+
+@app.get("/api/presets/{pid}/preview")
+def preset_preview(pid: str):
+    from .canvas import presets
+    if pid not in presets.ids():
+        raise HTTPException(404, "no such preset")
+    p = presets.preview_path(pid)
+    if not p.is_file():
+        raise HTTPException(404, "no preview")
+    return FileResponse(p, media_type="image/jpeg")
 
 
 class ImageIn(BaseModel):

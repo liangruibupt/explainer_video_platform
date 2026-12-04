@@ -199,6 +199,8 @@ def check_no_fallback(job: dict, d: Path, scenes: list[dict]) -> dict:
     capture_errors.json: [{scene, ...}])."""
     if not scenes:
         return _skip("no_fallback", "缺少分镜列表")
+    if not (d / "scenes_code").is_dir():  # the plain old flow writes one index.html only
+        return _skip("no_fallback", "没有 scenes_code/（旧流程不分段保存代码）")
     bad: dict = {}
     for s in scenes:
         if not (d / "scenes_code" / f"{s['id']}.js").is_file():

@@ -8,6 +8,7 @@ import { papi, withMock, isMockId } from './previs/mock.js'
 
 const GALLERY = 'https://vincentwei1021.github.io/video-shotcraft/'
 const cardLabel = (c) => (c === 'fallback/title-card' ? '标题卡（回退）' : c)
+const presetLabel = (names, id) => (names[id] ? `${names[id]} ${id}` : id)
 const secs = (s) => (s.started && s.ended ? `${Math.round(s.ended - s.started)}s` : '')
 
 // ---------------------------------------------------------------- Canvas sub-agent flow
@@ -18,7 +19,7 @@ const getJson = (id, dir, name) =>
 
 function useCanvas(id, job) {
   const [cv, setCv] = useState(null)
-  const on = !!job?.canvas_agents
+  const on = !!(job?.canvas_agents || job?.fast_extras)  // fine flow, or fast with research/review
   const stamp = job ? `${job.status}:${job.updated}` : ''
   useEffect(() => {
     if (!on) return undefined
@@ -229,6 +230,12 @@ export default function JobPage() {
   const latest = doneVersions.length ? Math.max(...doneVersions.map((v) => v.n)) : 1
   const sel = picked && doneVersions.some((v) => v.n === picked) ? picked : latest
   const cv = useCanvas(id, job)
+  const [presetNames, setPresetNames] = useState({})
+  useEffect(() => {
+    if (!job?.mode) return
+    api('/presets').then((rows) => setPresetNames(Object.fromEntries(rows.map((r) => [r.id, r.name]))))
+      .catch(() => {})
+  }, [job?.mode])
 
   if (error && !job) return <div className="page"><div className="error">{error}</div></div>
   if (!job) return <div className="page"><p className="sub">加载中…</p></div>
@@ -251,7 +258,9 @@ export default function JobPage() {
       body: JSON.stringify({ topic: job.topic, seconds: job.seconds, ratio: job.ratio,
                              captions: job.captions, music: job.music,
                              illustrations: job.illustrations || 0, clips: job.clips || 0,
-                             renderer: job.renderer || 'html' }),
+                             renderer: job.renderer || 'html',
+                             ...(job.mode ? { mode: job.mode, style_preset: job.style_preset || 'auto',
+                                              sample_review: !!job.sample_review } : {}) }),
     })
     nav(`/jobs/${j.id}`)
   }
@@ -266,10 +275,19 @@ export default function JobPage() {
               title={previs ? '带真实尺寸的 3D 白模，按镜头驱动相机和动作，用 Remotion + three.js 渲染' : remotion ? '每段由 video-shotcraft 动效卡写成 Remotion 场景' : 'Canvas2D 逐帧绘制'}>
           {previs ? '3D 白模预演' : remotion ? 'Remotion 动效卡' : 'Canvas 绘制'}
         </span>
+        {job.mode && (
+          <span className={`pill mv-mode ${job.mode}`}
+                title={job.mode === 'fine' ? '样张与设计约定 + sub-agent 并行写分镜' : job.fast_extras === false ? '旧流程（不检索、不统一检查）' : '每段一次 Opus 写绘制代码 + 统一检查一次'}>
+            {job.mode === 'fine' ? '精细' : '快速'}{job.mode === 'fast' && job.fast_extras === false ? '（旧流程）' : ''}
+          </span>
+        )}
       </div>
       <p className="sub">
         {job.ratio === '9:16' ? '竖屏' : '横屏'} · 约 {job.seconds} 秒 · {job.captions ? '逐字字幕' : '无字幕'} · {({ synth: '合成垫乐', none: '无音乐', guqin: '古琴', ai: 'AI 音乐' })[job.music] || job.music}
         {job.duration ? ` · 成片 ${job.duration} 秒` : ''}
+        {job.mode && ` · 画风 ${job.style_preset === 'auto' || !job.style_preset
+          ? `自动${job.preset_id ? `（${presetLabel(presetNames, job.preset_id)}）` : ''}`
+          : presetLabel(presetNames, job.preset_id || job.style_preset)}`}
       </p>
       {job.music === 'ai' && (job.music_source || job.music_style) && (
         <p className="muted">音乐：{job.music_source || '生成中'}{job.music_style ? ` · 风格「${job.music_style}」` : ''}</p>
