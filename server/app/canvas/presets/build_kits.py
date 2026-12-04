@@ -417,6 +417,41 @@ def build_kit(pid: str, work: Path, log=print, attempts: int = 2) -> dict:
     return rec
 
 
+HAND = DIR / "_hand"
+
+
+def build_hand(pid: str, work: Path, log=print) -> dict:
+    """No Bedrock: a hand-written base kit (_hand/<id>.kit.js + _hand/<id>.style.json) through
+    the same merge / fix_style / checks as a model kit; with _hand/<id>.sample.js also the
+    preview. For presets whose live kit stage keeps failing (pixel-16bit)."""
+    preset = get_preset(pid)
+    d = Path(work) / pid / "hand"
+    d.mkdir(parents=True, exist_ok=True)
+    raw = json.loads((HAND / f"{pid}.style.json").read_text())
+    merged = merge_kit((HAND / f"{pid}.kit.js").read_text(), preset)
+    style, _ = fix_style(raw, preset)
+    bad = [f"kit.js: {p}" for p in page.check_js(merged, "kit")]
+    if not bad:
+        style, _ = fix_style(raw, preset, kit_names(d, merged, style))
+        bad = check_kit(d, style, merged)
+    rec = {"id": pid, "kit_ok": not bad, "kit_problems": bad, "kit_source": "hand",
+           "kit_chars": len(merged), "motifs": [m["helper"] for m in style["motifs"]]}
+    if bad:
+        return rec
+    out = DIR / pid
+    out.mkdir(exist_ok=True)
+    (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
+    (out / "kit.js").write_text(merged)
+    sample = HAND / f"{pid}.sample.js"
+    if sample.exists():
+        (out / "sample.js").write_text(sample.read_text())
+        errors = rerender(pid, work)
+        rec.update({"preview_ok": not errors, "draw_problems": [str(e)[:300] for e in errors[:5]],
+                    "draw_source": "hand"})
+    log(f"[{pid}] hand kit: {rec}")
+    return rec
+
+
 def _pv_ctx(d: Path, style: dict, kit_js: str) -> Ctx:
     return Ctx(d, PV_SCENES, PV_FRAMES, beats=PV_BEATS, facts=PV_FACTS, style=style,
                kit_js=kit_js, context=DRAW_NOTE)
@@ -537,7 +572,7 @@ def run_one(pid: str, stage: str, work: Path, log=print, notes: list | None = No
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("ids", nargs="*")
-    ap.add_argument("--stage", default="all", choices=("kits", "previews", "all", "check"))
+    ap.add_argument("--stage", default="all", choices=("kits", "previews", "all", "check", "hand"))
     ap.add_argument("--work", default=os.environ.get("KIROCREW_SCRATCH", "/tmp") + "/build_kits")
     ap.add_argument("--budget", type=float, default=12.0)
     ap.add_argument("--parallel", type=int, default=4)
@@ -549,6 +584,11 @@ def main(argv: list[str] | None = None) -> int:
     want = a.ids or ids()
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
+    if a.stage == "hand":
+        recs = [build_hand(pid, work) for pid in want]
+        for r in recs:
+            save_record({"kind": "cached-kit", "cost_usd": 0, **r})
+        return 0 if all(r["kit_ok"] and r.get("preview_ok", True) for r in recs) else 1
     if a.stage == "check":
         from . import load_kit
         rc = 0

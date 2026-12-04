@@ -1,9 +1,23 @@
 {
  "id": "pixel-16bit",
  "kind": "cached-kit",
- "failed": "Bedrock budget $7.0 used up (7.423)",
+ "failed": "Bedrock budget $0.8 used up (0.834)",
  "input_tokens": 6735,
  "output_tokens": 32000,
  "calls": 1,
- "cost_usd": 0.834
+ "cost_usd": 0,
+ "kit_ok": true,
+ "kit_problems": [],
+ "kit_source": "hand",
+ "kit_chars": 15440,
+ "motifs": [
+  "chip",
+  "node",
+  "stepMark",
+  "bigNumber",
+  "meter"
+ ],
+ "preview_ok": true,
+ "draw_problems": [],
+ "draw_source": "hand"
 }
