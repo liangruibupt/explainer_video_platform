@@ -1040,3 +1040,69 @@ def test_motion_render(tmp_path):
         assert row["errors"] == [], row
     assert _diff(paths[0], paths[1]) > 1 and _diff(paths[1], paths[2]) > 1     # the models move
     assert _diff(paths[1], paths[3]) < 0.5                                      # deterministic in p
+
+
+# ------------------------------------------------------------------ terrain on a dark palette
+# The default terrain / ground colours are derived from palette.bg. Derived in THREE's linear
+# working space (offsetHSL), +0.06 lightness turned a near-black bg into a mid grey and the peaks
+# into a light grey, which the key light then showed as a light band behind the models whenever
+# the mood's fog did not reach the hills. The lift is in sRGB now, and the terrain fades into the
+# fog colour (else bg) toward its rim.
+TERRAIN_NODE = r"""
+import * as THREE from '%(three)s';
+import { makeKit, makeStage } from '%(kit)s';
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 1000);
+const theme = { palette: { bg: '#07080a' } };
+const stage = makeStage({ THREE, scene, camera, renderer: {}, theme, plan: { scene: { scale_m: 30 } } });
+const kit = makeKit({ THREE, scene, camera, renderer: {}, theme, plan: {}, stage, assets: {}, dom: {}, section: { assets: [] } });
+const t = kit.terrain({ seed: 1 }).object;
+const c = t.geometry.attributes.color.array, tmp = new THREE.Color(), hsl = {};
+let maxL = 0;
+for (let i = 0; i < c.length; i += 3) { tmp.setRGB(c[i], c[i + 1], c[i + 2]); tmp.getHSL(hsl, THREE.SRGBColorSpace); maxL = Math.max(maxL, hsl.l); }
+const sh = { vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <fog_fragment>', uniforms: {} };
+t.material.onBeforeCompile(sh);
+const off = kit.terrain({ fade: false }).object.material;
+console.log(JSON.stringify({ maxL, fade: t.material.userData.fade, vs: sh.vertexShader, fs: sh.fragmentShader,
+  key: t.material.customProgramCacheKey(), offHook: off.onBeforeCompile.toString().includes('tP') }));
+"""
+
+
+@pytest.mark.skipif(not NODE, reason="node not installed")
+def test_terrain_dark_palette_and_rim_fade(tmp_path):
+    f = tmp_path / "t.mjs"
+    f.write_text(TERRAIN_NODE % {"three": (RUNTIME / "vendor/three/build/three.module.js").as_uri(),
+                                 "kit": (RUNTIME / "kit.js").as_uri()})
+    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    assert o["maxL"] < 0.32, o["maxL"]          # was ~0.5 (light grey) with the linear-space lift
+    assert o["fade"] == {"from": 0.35, "to": 0.95}
+    assert "tP = position.xz" in o["vs"] and "fogColor" in o["fs"] and "smoothstep(0.3500, 0.9500" in o["fs"]
+    assert o["fs"].index("smoothstep") < o["fs"].index("#include <fog_fragment>")
+    assert o["key"].startswith("terrain-fade:") and not o["offHook"]
+
+
+@needs_browser
+def test_world_terrain_stays_dark_behind_models(tmp_path):
+    """A world terrain (plan.scene.procedural) under a strong overhead key, fog ending well past
+    the hills, camera looking across them: the band above the models must stay near the bg."""
+    meta = make_rover(tmp_path / "_assets")
+    theme = json.loads(json.dumps(THEME))
+    theme["palette"]["bg"] = "#07080a"
+    theme["moods"]["steel"] = {"light": {"key": {"color": "#fff4e2", "intensity": 3.6, "dir": [2, 8, 4]},
+                                         "ambient": {"color": "#ffffff", "intensity": 0.1}},
+                               "env": {"kind": "room", "intensity": 0.5}, "fog": {"color": "#08090b", "near": 24, "far": 95},
+                               "ground": {"kind": "plane", "color": "#0f1013"},
+                               "sky": {"top": "#07080a", "bottom": "#08090b", "horizon": "#101218"}}
+    plan = json.loads(json.dumps(PLAN))
+    plan["scene"] = {"world": "outdoor", "scale_m": 30, "procedural": [{"kind": "terrain"}]}
+    plan["sections"] = [{"id": "look", "kind": "chapter", "heading": "地形", "body": "", "assets": ["rover"], "mood": "steel",
+                         "camera": {"keys": [{"p": 0, "pos": [12, 7.5, 3], "target": [-0.5, 2, -1], "fov": 34},
+                                             {"p": 1, "pos": [12, 7.5, 3], "target": [-0.5, 2, -1], "fov": 34}]}}]
+    page.build_page(tmp_path, plan, theme, {}, [meta])
+    paths, rows = page.render_stills(tmp_path, [("look", 0.5)], tmp_path / "stills", w=800, h=450)
+    assert rows[0]["errors"] == [], rows[0]
+    from PIL import Image, ImageStat
+    top = Image.open(paths[0]).convert("L").crop((400, 0, 800, 135))     # right half, top 30 %
+    assert ImageStat.Stat(top).mean[0] < 60, ImageStat.Stat(top).mean[0]     # 85 before the fix, 48 after

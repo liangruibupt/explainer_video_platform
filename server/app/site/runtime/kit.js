@@ -137,6 +137,16 @@ export function makeKit(ctx) {
   const theme = ctx.theme || {};
   const S = st.S;
   const group = ctx.group || scene;   // section-local objects
+  // A colour `dl` lighter in sRGB lightness, as '#rrggbb'. THREE.Color.offsetHSL works in the
+  // linear working space, where +0.06 turns a near-black palette bg into a mid grey; default
+  // ground / terrain / skyline colours are derived from bg with this instead.
+  const _hsl = {};
+  function lift(c, dl) {
+    const x = (c && c.isColor ? c : st.color(c)).clone();
+    x.getHSL(_hsl, THREE.SRGBColorSpace);
+    x.setHSL(_hsl.h, _hsl.s, clamp(_hsl.l + dl), THREE.SRGBColorSpace);
+    return '#' + x.getHexString();
+  }
   const _v = new THREE.Vector3();
 
   function moodSpec(m) {
@@ -342,7 +352,7 @@ export function makeKit(ctx) {
       g.add(m);
       return m;
     };
-    const std = () => new THREE.MeshStandardMaterial({ color: st.color(spec.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.04).getHexString()),
+    const std = () => new THREE.MeshStandardMaterial({ color: st.color(spec.color, lift('bg', 0.04)),
                                                        // a glossy infinite floor mirrors the key / rim lights
                                                        // into one huge highlight that bloom blows up: keep it satin
                                                        roughness: Math.max(GROUND_MIN_ROUGHNESS, spec.roughness ?? 0.85),
@@ -560,8 +570,8 @@ export function makeKit(ctx) {
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
-    const c1 = st.color(o.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.06).getHexString());
-    const c2 = st.color(o.color2 || o.peak, '#' + c1.clone().offsetHSL(0, 0, 0.18).getHexString());
+    const c1 = st.color(o.color, lift('bg', 0.06));
+    const c2 = st.color(o.color2 || o.peak, lift(c1, 0.18));
     const tmp = new THREE.Color();
     // analytic height of the heightfield at local (x, z); drive() follows it
     const heightAt = (x, z) => {
@@ -585,6 +595,29 @@ export function makeKit(ctx) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.roughness ?? 0.95,
                                                  metalness: 0, flatShading: !!o.faceted, wireframe: !!o.wire,
                                                  polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+    // rim fade (o.fade = [from, to] as fractions of the half size, false = off): the lit surface
+    // blends into the fog colour (else the palette bg) before the heightfield ends, so a terrain
+    // wider than the mood's fog reach never shows as a lit light band with a hard edge
+    const fade = o.fade === false ? null : (Array.isArray(o.fade) ? o.fade : [0.35, 0.95]);
+    if (fade) {
+      mat.userData.fade = { from: fade[0], to: fade[1] };
+      // Everything is baked into the shader (and so into the program key): the fade range and the
+      // end colour without fog (the palette bg). With fog the rim ends in fogColor, which three
+      // uploads itself. (A custom uniform or the emissive uniform as the end colour rendered
+      // wrong colours here, so no extra uniform is used.)
+      const f = (x) => Number(x).toFixed(4);
+      const bgc = st.color('bg');
+      const glsl = `smoothstep(${f(fade[0])}, ${f(fade[1])}, length(tP) / ${f(size / 2)})`;
+      const noFog = `vec3(${f(bgc.r)}, ${f(bgc.g)}, ${f(bgc.b)})`;
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 tP;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntP = position.xz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 tP;')
+          .replace('#include <fog_fragment>', `#ifdef USE_FOG\n vec3 tEnd = fogColor;\n#else\n vec3 tEnd = ${noFog};\n#endif\n`
+            + `gl_FragColor.rgb = mix(gl_FragColor.rgb, tEnd, ${glsl});\n#include <fog_fragment>`);
+      };
+      mat.customProgramCacheKey = () => 'terrain-fade:' + glsl + noFog;
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'terrain';
     mesh.receiveShadow = true;
@@ -698,7 +731,7 @@ export function makeKit(ctx) {
     const gap = o.gap ?? 0;                       // radians left open in front (+z)
     const r = rand(o.seed ?? 11);
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: st.color(o.color, '#' + st.color('bg').clone().offsetHSL(0, 0, 0.05).getHexString()),
+    const mat = new THREE.MeshStandardMaterial({ color: st.color(o.color, lift('bg', 0.05)),
                                                  roughness: 0.8, metalness: 0.1 });
     const win = st.color(o.windows === false ? '#000000' : (o.window_color || 'accent2'));
     const lit = o.lit ?? 0.35;
