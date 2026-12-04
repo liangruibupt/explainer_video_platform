@@ -177,17 +177,17 @@
   {
    "name": "flash",
    "sig": "flash(ctx, W, H, f, at, o)",
-   "desc": "[画风预置] full-frame white flash at frame `at`: alpha 0.9 decaying to 0 over o.len (default 4) frames"
+   "desc": "画风预置 shotcraft-promo：full-frame white flash at frame `at`: alpha 0.9 decaying to 0 over o.len (default 4) frames"
   },
   {
    "name": "slamWord",
    "sig": "slamWord(ctx, text, x, y, f, at, o)",
-   "desc": "[画风预置] a big word that lands at frame `at` (scale from o.from=1.25 to 1 over o.dur=10 frames, easeOutExpo); returns its width; o {size(px), color, weight, align, from, dur}"
+   "desc": "画风预置 shotcraft-promo：a big word that lands at frame `at` (scale from o.from=1.25 to 1 over o.dur=10 frames, easeOutExpo); returns its width; o {size(px), color, weight, align, from, dur}"
   },
   {
    "name": "promoBackdrop",
    "sig": "promoBackdrop(ctx, W, H)",
-   "desc": "[画风预置] bottom glow backdrop"
+   "desc": "画风预置 shotcraft-promo：bottom glow backdrop"
   }
  ],
  "notes": "画风预置 shotcraft-promo（电影感产品宣传）：午夜蓝底、超大粗体字、硬切 + 白闪、每个词卡在节拍上，产品发布片的节奏，适合产品功能介绍与开场/收尾\n颜色含义固定：accent 青色 = 产品、主角、当前焦点、正向结论；accent2 橙色 = 痛点、代价、对立面，一屏最多一处；ink 用于正文和大字，dim 用于副标、说明和未激活元素；卡片一律 #111c2c 底、#293b52 边。\n布局：内容只放在 safe(ctx) 内，底部 16% 留给字幕；标题在左上，主体居中偏下，左右对称留白；一屏最多一个大字（slamWord）加一行副标，卡片不超过 4–6 张。\n节奏：draw 开头先调 T.k.promoBackdrop，再设 ctx.globalAlpha = k.exit(f,n)；所有 kit 辅助函数都会乘上当前 globalAlpha。关键元素在 k.beatAt(词, 兜底帧) 处入场，兜底帧按场景进度取值；所有文字在 p=0.45 前完全显示。批量元素用 k.stagger 加速错峰，满板后静止至少 15 帧；静止期间只允许极小的动作（下划线、计数、高亮移动），不要晃动整个画面。\n动效：一律缓动（easeOutExpo），不做匀速直线运动；不给每张卡加扫光。\n白闪预算：片头主标题、全片最关键的数字或结论、片尾强调标记，各最多一次；其余场景禁用 flash。\n文字：必须读的字 ≥ 0.04H（label），副标或说明 ≥ 0.032H（small）；任何文字不得小于 0.03H。",

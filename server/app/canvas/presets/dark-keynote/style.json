@@ -224,12 +224,12 @@
   {
    "name": "bgGrid",
    "sig": "bgGrid(ctx, W, H, step, o)",
-   "desc": "[画风预置] background grid: thin lines every step px, every major-th line stronger"
+   "desc": "画风预置 dark-keynote：background grid: thin lines every step px, every major-th line stronger"
   },
   {
    "name": "vignette",
    "sig": "vignette(ctx, W, H, strength, color)",
-   "desc": "[画风预置] radial vignette darkening the corners by strength (0..1)"
+   "desc": "画风预置 dark-keynote：radial vignette darkening the corners by strength (0..1)"
   }
  ],
  "notes": "画风预置 dark-keynote（暗场科技发布会）：近黑底 + 细网格，大字号无衬线，一青一橙两个强调色，适合 AI、云、芯片等技术原理讲解\n颜色含义固定：accent 青 #4cc9f0 表示主角、当前步骤、数据流向；accent2 橙 #ff9f43 只用于代价、瓶颈或对比的另一面；ink 用于正文和标题；dim 用于说明文字、未激活元素和坐标轴；面板一律 #151922 填充、#262c38 1px 描边、圆角 8px。禁止渐变、发光、彩虹色和紫色。背景：draw() 开头先调用 T.k.bgGrid(ctx,W,H,48,{}) 和 T.k.vignette(ctx,W,H,0.35)，背景不乘 exit；随后设置 ctx.globalAlpha = T.k.exit(f,n)，再绘制所有元素（kit 的所有函数都会把 alpha 乘到现有 globalAlpha 上，所以整体淡出自动生效）。每个元素用 opts.t = T.k.reveal(f, at, 12) 实现淡入加上浮 20px，入场帧用 T.k.stagger 错开 4-6 帧；所有文字必须在 p=0.55 前完全出现。布局：左对齐网格，标题固定在 safe 区左上（T.k.title），内容区从标题框底部再往下 0.05H 开始，到 safe.y1 为止；一屏只讲一个结构，最多 4-5 个主元素，文字少而大，标签不小于 0.033H（small 只用于极次要的注释，实际字号仍不低于 0.03H）。数字一律用等宽字体（bigNumber / label mono:true），计数结束后至少静止 30 帧。节拍：每个 cue 的入场帧 = T.k.beatAt(word, Math.round(n*比例))。画面任何时段都要有东西在动：用当前步骤的高亮切换、箭头生长、柱子升起来填满时间线，但背景始终静止。",

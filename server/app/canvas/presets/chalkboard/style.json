@@ -177,17 +177,17 @@
   {
    "name": "chalkDust",
    "sig": "chalkDust(ctx, W, H, seed, o)",
-   "desc": "[画风预置] chalk dust: big faint smudges + fine specks, static for a seed"
+   "desc": "画风预置 chalkboard：chalk dust: big faint smudges + fine specks, static for a seed"
   },
   {
    "name": "chalkLine",
    "sig": "chalkLine(ctx, x1, y1, x2, y2, o)",
-   "desc": "[画风预置] chalk stroke from (x1,y1) to (x2,y2): offset translucent passes + dry gaps; o {t, color, width, seed}"
+   "desc": "画风预置 chalkboard：chalk stroke from (x1,y1) to (x2,y2): offset translucent passes + dry gaps; o {t, color, width, seed}"
   },
   {
    "name": "chalkCircle",
    "sig": "chalkCircle(ctx, cx, cy, rx, ry, o)",
-   "desc": "[画风预置] chalk circle / ellipse around a point, drawn up to t; o {t, color, width, seed}"
+   "desc": "画风预置 chalkboard：chalk circle / ellipse around a point, drawn up to t; o {t, color, width, seed}"
   }
  ],
  "notes": "画风预置 chalkboard（黑板粉笔）：墨绿黑板底、粉笔质感线条与手写感标注、黄蓝两色粉笔，适合课堂式原理讲解、数学与科学\n颜色含义：白粉笔 ink = 普通文字与图示；黄粉笔 accent = 重点、结论、圈画、下划线、关键数字；蓝粉笔 accent2 = 第二个概念或对比的一方；dim = 次要说明、未激活的步骤。同屏最多这三种粉笔色。每个场景 draw() 第一步画背景：T.k.chalkDust(ctx, W, H, 7, {})（所有场景同一 seed，不随退场淡出），然后 ctx.globalAlpha = T.k.exit(f, n)，所有 kit 助手都把自己的透明度乘到当前 globalAlpha 上，所以整个画面一起淡出。节奏：标题 title(ctx, 文本, {f}) 先写出（约 18 帧），图示在各节拍用 reveal(f, beatAt(词, 兜底帧), 18~24) 一笔笔画出，最后一个节拍用 underline / chalkCircle 圈出黄色重点；所有文字在 p=0.6 前完整出现。布局：内容放在 safe(ctx) 内，标题下方留 H*0.04 再开始图示；横向排列 3-4 个元素时等分 safe 宽度，元素间距 >= H*0.05；每屏 1 个标题 + 不超过 6-8 个文字块，字要大、图要简单，像老师能在黑板上画出来。禁止实心色块与阴影，面板一律是粉笔描边；比例用 meter 的斜线排线表示。",

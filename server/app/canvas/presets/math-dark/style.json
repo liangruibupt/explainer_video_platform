@@ -177,17 +177,17 @@
   {
    "name": "axes",
    "sig": "axes(ctx, x0, y0, w, h, n, o)",
-   "desc": "[画风预置] axes with ticks: origin (x0,y0) bottom-left, size w,h, n ticks; o {t, color, xLabel, yLabel}"
+   "desc": "画风预置 math-dark：axes with ticks: origin (x0,y0) bottom-left, size w,h, n ticks; o {t, color, xLabel, yLabel}"
   },
   {
    "name": "plotFn",
    "sig": "plotFn(ctx, fn, x0, y0, w, h, o)",
-   "desc": "[画风预置] plot fn(u) for u in [0,1] -> v in [0,1] inside the axes box, drawn up to t; o {color, width, t}"
+   "desc": "画风预置 math-dark：plot fn(u) for u in [0,1] -> v in [0,1] inside the axes box, drawn up to t; o {color, width, t}"
   },
   {
    "name": "formula",
    "sig": "formula(ctx, parts, cx, y, o)",
-   "desc": "[画风预置] formula: parts [{s, hi}] in serif italic, centred at cx, highlighted parts in accent; o {size, alpha, upto}"
+   "desc": "画风预置 math-dark：formula: parts [{s, hi}] in serif italic, centred at cx, highlighted parts in accent; o {size, alpha, upto}"
   }
  ],
  "notes": "画风预置 math-dark（深色数学动画）：深灰黑底、蓝黄两色、坐标轴与函数曲线逐步画出、公式逐项出现，3Blue1Brown 式，适合数学、物理与算法原理\n颜色含义：蓝 accent2 = 对象、几何体、模块、数据本身；黄 accent = 当前正在讲的量、项或步骤（同一时刻只高亮一处）；ink = 正文和标题；dim = 坐标轴、轨道、未激活的元素和说明小字。背景为纯色平涂，不画纹理、发光、图标或装饰面板；panel 只作为极淡的文字托底使用，优先用 label 加几何图形。布局：标题位于左上安全边距（safe().x0, y0）；主图放在标题下方到 safe().y1 之间并水平居中；横向排列 3-4 个元素时等分 safe().w，元素间距不小于 H*0.05；说明小字放在元素下方 H*0.06 处。底部 16% 只留给字幕。节奏：一次只变换一件东西；节点用 t 描边入场（20-40 帧，easeInOutCubic），箭头随后从起点画到终点，文字在 p=0.6 前全部出现并保持到结束；节拍元素从 beatAt(word, 回退帧) 开始；高亮用位移、伸缩或颜色过渡表现，不要瞬间切换；最后 out_frames 帧内所有元素乘以 exit(f,n) 一起淡出。密度：每屏不超过 6 个主元素，每个元素的文字不超过两行。",

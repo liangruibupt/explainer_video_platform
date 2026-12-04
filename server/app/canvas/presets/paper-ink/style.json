@@ -182,17 +182,17 @@
   {
    "name": "paperFiber",
    "sig": "paperFiber(ctx, W, H, seed, o)",
-   "desc": "[画风预置] rice-paper texture: fibres + grain + edge shading, static for a seed"
+   "desc": "画风预置 paper-ink：rice-paper texture: fibres + grain + edge shading, static for a seed"
   },
   {
    "name": "wobblyLine",
    "sig": "wobblyLine(ctx, pts, o)",
-   "desc": "[画风预置] hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
+   "desc": "画风预置 paper-ink：hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
   },
   {
    "name": "seal",
    "sig": "seal(ctx, x, y, size, text, o)",
-   "desc": "[画风预置] vermilion seal stamp (always vermilion unless o.color): square of size with 1-4 characters; o {t, color, ink, rot}"
+   "desc": "画风预置 paper-ink：vermilion seal stamp (always vermilion unless o.color): square of size with 1-4 characters; o {t, color, ink, rot}"
   }
  ],
  "notes": "画风预置 paper-ink（宣纸白描）：米色宣纸底、墨色白描线稿、朱红印章与路线，适合中国历史、文化、古地图和人物故事\n颜色含义：ink 墨色＝所有线稿与正文；dim 淡墨＝说明小字、注释、次要线条、远山；accent 朱红＝只给印章、主路线/主流向和本镜唯一关键词（每镜最多一处朱红文字+一道 brushMark）；accent2 靛青＝水、次要路线、对比中的另一方。不用彩色填充与渐变，晕染只用 rgba(ink, ≤0.1)。每帧顺序：先 T.k.paperFiber(ctx, W, H, 7) 全不透明（所有场景同一种子，背景不随转场闪动），再 ctx.save(); ctx.globalAlpha = k.exit(f, n)，之后所有 helper 都乘以当前 globalAlpha。布局：标题在左上 safe 边距；主图居中占 safe 区约 60-70% 宽；每镜一个 keyword 大字 + 一幅线稿；模块之间留白≥0.04W；远山只放在 y1 之上的低处且 alpha≤0.6。文字：正文与关键标签 ≥ label(0.034H)，small(0.028H) 只用于竖排注释与年代旁注。节奏：线框 t 用 reveal(f, at, 24~36)，文字随线框后半段淡入，所有文字在 p=0.6 前完全出现；p>0.6 后仍要有轻微运动（远山缓慢描完、brushMark 扫出、seal 盖下或箭头上的朱红点流动）。节拍：每个 cue 的起点用 k.beatAt(word, Math.round(n*比例))。font() 在 draw 中请传第三个参数 H。",

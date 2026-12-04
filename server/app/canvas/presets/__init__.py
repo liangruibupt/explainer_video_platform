@@ -374,7 +374,12 @@ def load_kit(pid: str) -> tuple[dict, str]:
     if not has_kit(pid):
         raise KeyError(f"no cached kit for preset {pid!r}")
     d = kit_dir(pid)
-    return json.loads((d / "style.json").read_text()), (d / "kit.js").read_text()
+    style, kit = json.loads((d / "style.json").read_text()), (d / "kit.js").read_text()
+    preset = _load_all().get(pid)
+    if preset:  # the one code path of every consumer: design.finish_style + merge_extras
+        style = design.finish_style(style, style, preset)  # (both idempotent: pinned preset
+        kit = design.merge_extras(kit, preset)             #  values, extras merged once)
+    return style, kit
 
 
 def resolve(style_preset: str | None, topic: str, scenes: list[dict] | None = None) -> str | None:

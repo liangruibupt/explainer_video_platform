@@ -199,17 +199,17 @@
   {
    "name": "flatBlock",
    "sig": "flatBlock(ctx, x, y, w, h, o)",
-   "desc": "[画风预置] flat rounded block with a darker bottom band (only shading); o {color, shade, r, t}"
+   "desc": "画风预置 flat-infographic：flat rounded block with a darker bottom band (only shading); o {color, shade, r, t}"
   },
   {
    "name": "donut",
    "sig": "donut(ctx, cx, cy, rad, share, o)",
-   "desc": "[画风预置] donut chart: share 0..1 of the ring drawn up to t; o {color, rest, width, t}"
+   "desc": "画风预置 flat-infographic：donut chart: share 0..1 of the ring drawn up to t; o {color, rest, width, t}"
   },
   {
    "name": "flatBackdrop",
    "sig": "flatBackdrop(ctx, W, H, seed)",
-   "desc": "[画风预置] navy backdrop: lighter radial centre + faint dots"
+   "desc": "画风预置 flat-infographic：navy backdrop: lighter radial centre + faint dots"
   }
  ],
  "notes": "画风预置 flat-infographic（明快扁平信息图）：深海军蓝底上的高饱和扁平色块、无描边几何、大数字，Kurzgesagt 式科普信息图，适合科学、数据与少儿科普\n颜色含义：accent 黄 #ffb703 = 主角/关键概念/增长；accent2 青绿 #2ec4b6 = 对比方/另一方/正确结果；ink 白 = 正文与标签；dim 灰蓝 = 次要说明、箭头、未激活状态；面板默认底色 #2d4180（比背景亮一档的深蓝）。珊瑚 #ff6b6b、天蓝 #8ecae6 只用于插画内部（如脸颊、叉号）。黄/青绿底上的文字用 T.bg 深色，深蓝底上用白色。布局：安全区左右 6%、顶部 7%，底部 16% 留给字幕，任何文字和关键图形不得进入；标题固定在左上（标题卡可居中），主体在标题下方的安全区内按 2/3/4 等分列居中排布。密度：每屏一个超大数字或一个主形象，最多 3-4 个模块，标签 ≤ 8 个汉字，不做表格，不画描边线框。动效：draw() 先 flatBackdrop，再把所有元素放进 T.k.stage(ctx,f,n,()=>{...})；每个元素 opts.t = T.k.prog(f, 出现帧, 12)，相邻元素间隔约 8 帧，节拍元素出现帧用 T.k.beatAt(词, 回退帧)；所有文字须在 p=0.55 前完全出现；停稳后可用 opts.s = T.k.breathe(f, i) 轻微呼吸，数字用 bigNumber 的 opts.c 滚动计数后停住。标签字号不低于 label（small 只用于非关键注释）。",

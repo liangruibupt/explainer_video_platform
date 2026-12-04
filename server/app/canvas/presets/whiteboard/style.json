@@ -182,17 +182,17 @@
   {
    "name": "wobblyLine",
    "sig": "wobblyLine(ctx, pts, o)",
-   "desc": "[画风预置] hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
+   "desc": "画风预置 whiteboard：hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
   },
   {
    "name": "markerBox",
    "sig": "markerBox(ctx, x, y, w, h, o)",
-   "desc": "[画风预置] hand-drawn rectangle (4 wobbly sides, slight overshoot), drawn up to t; o {t, color, width, seed}"
+   "desc": "画风预置 whiteboard：hand-drawn rectangle (4 wobbly sides, slight overshoot), drawn up to t; o {t, color, width, seed}"
   },
   {
    "name": "markerLine",
    "sig": "markerLine(ctx, pts, o)",
-   "desc": "[画风预置] marker line alias with whiteboard defaults (black, 3 px, small wobble)"
+   "desc": "画风预置 whiteboard：marker line alias with whiteboard defaults (black, 3 px, small wobble)"
   }
  ],
  "notes": "画风预置 whiteboard（白板马克笔）：白板底、黑色马克笔手绘线条，只用红色强调关键点，蓝色做辅助，适合流程讲解与商业概念\n颜色含义：ink 黑色占 90% 笔画（框、箭头、文字、图标）；accent 红色每段只用一处，标出本段唯一关键点（circleMark / underlineMark / 当前步骤 / 关键词）；accent2 蓝色用于第二个概念、对比的另一方或数字数据；dim 灰色只用于副标题、说明小字和未激活状态。禁止彩色填充、阴影、渐变、发光；panel 默认无填充只有手绘框。draw() 固定写法：先 k.board(ctx)，再 ctx.save(); ctx.globalAlpha = k.exit(f,n)，之后所有 kit 函数都乘以当前 globalAlpha，最后 ctx.restore()。标题用 k.title(ctx, text, {f})。布局：内容区为 k.safe(ctx)，标题下方留出 0.04H 再开始图解；横向排列用等分列（2-4 列，列间距 ≥0.04W），元素居中于列；一屏最多 6 个主要元素，大量留白。节奏：每个元素用 k.reveal(f, k.beatAt(词, 兜底帧), 12~20) 得到 t 传给 opts.t，元素按叙述顺序依次画出；所有文字在 p=0.6 前写完；后段（p>0.6）用红圈/下划线/高亮或轻微数值变化保持画面在动。字号：标题 title、模块名 label 粗体、说明 small（不低于 label 下限时用 label）。线宽 = H*stroke.width，红圈稍粗。底部 16% 留给字幕，不放任何文字和关键图形。",

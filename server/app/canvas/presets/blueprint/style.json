@@ -187,17 +187,17 @@
   {
    "name": "bgGrid",
    "sig": "bgGrid(ctx, W, H, step, o)",
-   "desc": "[画风预置] background grid: thin lines every step px, every major-th line stronger"
+   "desc": "画风预置 blueprint：background grid: thin lines every step px, every major-th line stronger"
   },
   {
    "name": "hatch",
    "sig": "hatch(ctx, x, y, w, h, o)",
-   "desc": "[画风预置] diagonal hatching clipped to the rect x,y,w,h; o {gap, color, alpha, angle}"
+   "desc": "画风预置 blueprint：diagonal hatching clipped to the rect x,y,w,h; o {gap, color, alpha, angle}"
   },
   {
    "name": "dimLine",
    "sig": "dimLine(ctx, x1, y1, x2, y2, text, o)",
-   "desc": "[画风预置] dimension line between two points with end ticks and centred text; o {t, color, off}"
+   "desc": "画风预置 blueprint：dimension line between two points with end ticks and centred text; o {t, color, off}"
   }
  ],
  "notes": "画风预置 blueprint（工程蓝图）：蓝图蓝底 + 白色网格与线框，虚线隐藏线、尺寸标注、剖面斜线，适合工程结构、硬件与系统架构\n颜色含义：ink 白 = 所有线框与正文；dim 淡蓝 = 次要说明、构造线、隐藏边、刻度；accent 黄 = 尺寸、数值、注释引线和当前高亮（每屏只强调一处关键点）；accent2 青 = 只用于数据/能量/流程的流向（flow），不用于文字强调。全部图形为线框，不做实心填充，不用阴影、渐变、发光，不抖动，镜头锁定不移动不旋转。每个 draw() 第一行先画静止背景 T.k.bgGrid(ctx, W, H, H/18, {major:5})（不乘 exit），然后 ctx.save(); ctx.globalAlpha = T.k.exit(f, n); 再画所有元素，最后 restore——kit 助手都会乘上当前 globalAlpha。节奏：轮廓描出（opts.t）→ 隐藏虚线与 hatch → dimLine/leader/文字，所有文字在 p=0.55 前完全出现；节拍元素起点用 T.k.beatAt(word, 帧号)。布局：标题区在 safe.y0 起约 0.14H 高，主体图放在标题下方到 safe.y1 之间，按 12 列网格对齐，元素间距 ≥ H*0.04；一屏 3-6 个主要对象，留白充足。字号：标题 title，副标题 subtitle，标签 label（最小 H*0.03），small 只用于刻度数字和单位。线宽：主轮廓约 H*0.0034（3.7px），隐藏边与构造线约一半。底部 16% 只放字幕。",

@@ -177,7 +177,7 @@ def test_cached_style_and_kit_format(pid):
         assert k in style, k
     api = {a["name"] for a in style["kit_api"]}
     assert api >= set(design.REQUIRED)
-    assert api >= set(P.extras_names(p["kit_extras"]))  # preset helpers are listed for draw()
+    assert api >= set(P.extras_names(p["kit_extras"])) - {"rng"}  # preset helpers, for draw()
     for m in style["motifs"]:
         assert B.IDENT.match(m["helper"]) and m["helper"] in api
         assert m["helper"] not in P.extras_names(p["kit_extras"])
@@ -209,12 +209,6 @@ def test_cached_kits_probe_and_samples_render(tmp_path):
         assert errors == [] and len(paths) == 4, (pid, errors[:2])
 
 
-def test_split_names():
-    assert B.split_names("wobblyLine / inkRect") == ["wobblyLine", "inkRect"]
-    assert B.split_names("chalkLine, chalkPath chalkRect") == ["chalkLine", "chalkPath", "chalkRect"]
-    assert B.split_names("seal()") == ["seal"] and B.split_names("1bad") == []
-
-
 def _kit():
     import sys
     from pathlib import Path
@@ -223,16 +217,42 @@ def _kit():
     return KIT, STYLE
 
 
-def test_merge_kit_is_idempotent_and_preset_wins(tmp_path):
+@pytest.mark.parametrize("pid", ALL)
+def test_cached_kit_files_are_the_final_form_merged_once(pid):
+    """load_kit runs design.finish_style + merge_extras; the committed files are already in that
+    form (no double wrapping, the older build_kits merge format is gone), and merging again
+    changes nothing."""
+    p = P.get_preset(pid)
+    style, kit = P.load_kit(pid)
+    d = P.kit_dir(pid)
+    assert kit == (d / "kit.js").read_text()
+    assert style == json.loads((d / "style.json").read_text())
+    assert design.merge_extras(kit, p) == kit
+    assert design.LEGACY_MARK not in kit
+    assert kit.count(design.MERGE_MARK) == 1 and kit.count("function __presetKit(T)") == 1
+    assert kit.count("function makeKit(T)") == 1 and kit.count("function __modelKit(T)") == 1
+    assert design.unmerge_extras(kit).count("function makeKit(T)") == 1
+    assert style["theme"] == design.seed_style(p)["theme"]
+
+
+def test_merge_extras_unwraps_the_legacy_format(tmp_path):
+    """A kit in the older build_kits merge format is merged once (not wrapped twice) and
+    still probes; the preset's helper wins a clash."""
     kit, style = _kit()
     p = P.get_preset("paper-ink")
     clash = kit.replace("return {", "function seal() { return 'base'; }\n  return { seal,", 1)
-    m = B.merge_kit(clash, p)
-    assert B.merge_kit(m, p) == m and page.check_js(m, "kit") == []
-    names = B.kit_names(tmp_path, m, style)
+    extra = P.kit_extras_js(p).replace("function makeKit(T)", "function __presetKit(T)", 1)
+    ind = lambda s: "\n".join("  " + x if x.strip() else x for x in s.strip().splitlines())  # noqa: E731
+    legacy = ("function makeKit(T) {\n" + ind(clash.replace("function makeKit(T)",
+              "function __baseKit(T)", 1)) + "\n  " + design.LEGACY_MARK + " (paper-ink)\n"
+              + ind(extra) + "\n  return Object.assign({}, __baseKit(T), __presetKit(T));\n}\n")
+    assert design.unmerge_extras(legacy).strip() == clash.strip()
+    m = design.merge_extras(legacy, p)
+    assert m == design.merge_extras(clash, p) and design.merge_extras(m, p) == m
+    assert design.LEGACY_MARK not in m and m.count("function __presetKit(T)") == 1
+    names = design.kit_names(tmp_path, m, style)
     assert set(names) >= set(design.REQUIRED) | set(P.extras_names(p["kit_extras"]))
-    # the preset's seal (draws a stamp) replaced the base one: probe through a draw()
-    st, _ = B.fix_style(style, p, names)
+    st = design.finish_style(style, None, p, names)
     assert B.check_kit(tmp_path, st, m) == []
     probe = ("function draw(ctx, f, n, W, H, T) { const r = T.k.seal(ctx, 50, 50, 40, '印');"
              " if (r === 'base') throw new Error('base seal won'); }")
@@ -241,50 +261,55 @@ def test_merge_kit_is_idempotent_and_preset_wins(tmp_path):
     assert errors == []
 
 
-def test_fix_style_splits_drops_and_pins_preset_values(tmp_path):
+def test_finish_style_splits_drops_and_pins_preset_values(tmp_path):
     kit, style = _kit()
     p = P.get_preset("chalkboard")
     raw = json.loads(json.dumps(style))
     raw["theme"]["bg"] = "#ffffff"
     raw["type"]["title"] = 0.08
+    raw["transition"] = {"in_frames": 29}
     raw["motifs"] = [{"name": "line", "helper": "gpuIcon / chalkLine", "desc": "d"},
-                     {"name": "no", "helper": "notThere", "desc": "d"}]
+                     {"name": "no", "helper": "notThere", "desc": "d"},
+                     {"name": "lbl", "helper": "label", "desc": "d"}]
     raw["kit_api"] = [{"name": "a, b", "sig": "", "desc": ""}]
-    m = B.merge_kit(kit, p)
-    st, dropped = B.fix_style(raw, p, B.kit_names(tmp_path, m, raw))
-    assert st["theme"]["bg"] == p["theme"]["bg"] and st["type"] == p["type"]
+    m = design.merge_extras(kit, p)
+    st = design.finish_style(raw, None, p, design.kit_names(tmp_path, m, raw))
+    seed = design.seed_style(p)
+    assert st["theme"] == seed["theme"] and st["type"] == seed["type"]
+    assert st["transition"]["in_frames"] == seed["transition"]["in_frames"]
     assert st["preset"] == "chalkboard" and "chalkboard" in st["notes"]
     helpers = [x["helper"] for x in st["motifs"]]
     assert "chalkLine" not in helpers  # a preset helper: kit_api only (other signature)
-    assert "notThere" not in helpers and "gpuIcon" not in helpers
+    assert "notThere" not in helpers and "gpuIcon" not in helpers and "label" not in helpers
     api = {a["name"] for a in st["kit_api"]}
     assert "chalkLine" in api and "a" not in api and "b" not in api
-    assert any("gpuIcon / chalkLine" in x for x in dropped)
 
 
 def test_build_kit_mocked_with_one_rewrite(tmp_path, monkeypatch):
-    """build_kit with llm.ask mocked: a kit missing beatAt is rewritten once with the problem,
-    then written to presets/<id>/ (DIR redirected to tmp)."""
+    """build_kit -> design.make_kit with llm.ask mocked: a kit missing beatAt is rewritten once
+    with the problem, then written to presets/<id>/ (DIR redirected to tmp) in load_kit form."""
     from app import llm
     kit, style = _kit()
     broken = kit.replace("beatAt, enter", "enter")
     replies = iter([broken, kit])
     seen = []
 
-    def fake(system, user, max_tokens=8000):
+    def fake(system, user, max_tokens=8000, **kw):
         seen.append(user)
         return ("=== SAMPLE ===\n{\"scene\": \"parts\", \"reason\": \"r\"}\n=== STYLE ===\n"
                 + json.dumps(style) + "\n=== KIT ===\n" + next(replies))
     monkeypatch.setattr(llm, "ask", fake)
     monkeypatch.setattr(B, "DIR", tmp_path / "presets")
-    monkeypatch.delattr(design, "make_kit", raising=False)
+    monkeypatch.setattr(P, "DIR", tmp_path / "presets")
     rec = B.build_kit("editorial", tmp_path / "work", log=lambda m: None)
-    assert rec["kit_ok"] and rec["kit_attempts"] == 2
-    assert "beatAt" in seen[1] and "CACHED KIT" in seen[0]
-    assert "do NOT implement them" in seen[0]  # preset helpers are merged by code
+    assert rec["kit_ok"], rec
+    assert len(seen) == 2 and "beatAt" in seen[1] and "CACHED KIT" in seen[0]
+    assert "ADDED TO THE KIT BY CODE" in seen[0]  # preset helpers are merged by code
     out = tmp_path / "presets" / "editorial"
     st = json.loads((out / "style.json").read_text())
-    assert st["preset"] == "editorial" and "kicker" in (out / "kit.js").read_text()
+    k = (out / "kit.js").read_text()
+    assert st["preset"] == "editorial" and "kicker" in k and k.count(design.MERGE_MARK) == 1
+    assert st["theme"] == design.seed_style(P.get_preset("editorial"))["theme"]
 
 
 def test_main_refuses_without_run_live(monkeypatch):

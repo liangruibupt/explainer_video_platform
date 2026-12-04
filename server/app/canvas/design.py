@@ -207,7 +207,8 @@ function draw(ctx, f, n, W, H, T) { ... }
 (the sample draw() at most __DRAW_LINES__ lines). Each section starts with its marker line; no
 prose outside the sections, no code fences."""
 
-KIT_LINES, KIT_CHARS = 320, 15000      # kit.js size budget given to the model
+KIT_LINES, KIT_CHARS = 240, 12000      # kit.js size budget given to the model (the 12 cached
+                                        # preset kits were built with it; a generic kit fits)
 DRAW_LINES = 200                        # sample draw() size budget
 STEP_TOKENS = 32000                     # max_tokens of each design call
 TERSE = ("\n\n## LENGTH LIMIT\nYour previous answer to this request ran past the output limit "
@@ -260,6 +261,14 @@ EXTRAS_NOTE = ("These helpers of the preset are ADDED TO THE KIT BY CODE after y
                "the preset's background, texture and motifs:\n")
 MERGE_MARK = "// preset-extras:"
 MERGE_SEP = "\n\n// helpers of the style preset (kit_extras), merged by code\n"
+LEGACY_MARK = "// preset kit_extras merged by build_kits"   # older cache format (unmerged on load)
+CACHE_NOTE = ("CACHED KIT: this style.json + kit.js are generated ONCE for the style preset and "
+              "reused unchanged for videos on ANY topic (history, AI, math, business ...). So the "
+              "motifs are the preset's generic visual vocabulary drawn in its look (e.g. a card, a "
+              "tag/chip, a node, a bracket, a highlight mark, a step marker, a big-number callout); "
+              "no topic-specific objects (no GPU, token, dynasty ...). The storyboard below is only "
+              "a layout catalogue to design against. Each motif's helper field is ONE function "
+              "name that kit.js returns.")
 
 
 def _presets():
@@ -310,11 +319,14 @@ def extras_api(preset: dict | None) -> list[dict]:
 def merge_extras(kit_js: str, preset: dict | None) -> str:
     """kit.js with the preset's kit_extras merged in by code: the model's makeKit is renamed
     __modelKit, the extras become __presetKit, and a new makeKit returns both objects merged
-    (missing helpers added, a name clash -> the preset's helper). Idempotent (MERGE_MARK);
-    kit_js unchanged without extras or without a makeKit(T)."""
+    (missing helpers added, a name clash -> the preset's helper). Idempotent: an already merged
+    kit (this format or the older build_kits one, LEGACY_MARK) is unmerged first, so the
+    extras are in the result exactly once; kit_js unchanged without extras or without a
+    makeKit(T)."""
     src = (preset or {}).get("kit_extras") or ""
-    if not src.strip() or not kit_js or MERGE_MARK in kit_js:
+    if not src.strip() or not kit_js:
         return kit_js
+    kit_js = unmerge_extras(kit_js)
     names = _presets().extras_names(src)
     base, hit = re.subn(r"function\s+makeKit\s*\(\s*T\s*\)", "function __modelKit(T)", kit_js,
                         count=1)
@@ -328,20 +340,61 @@ def merge_extras(kit_js: str, preset: dict | None) -> str:
             "  return Object.assign({}, __modelKit(T), __presetKit(T));\n}\n")
 
 
+def _unmerge_legacy(kit_js: str) -> str:
+    """The model's kit of the older build_kits merge: `function makeKit(T) {` + the indented
+    `function __baseKit(T)` + LEGACY_MARK + the extras + `return Object.assign(...)`."""
+    head = "function makeKit(T) {\n"
+    i = kit_js.find(LEGACY_MARK)
+    if not kit_js.startswith(head) or i < 0:
+        return kit_js
+    body = kit_js[len(head): kit_js.rfind("\n", 0, i)]
+    body = "\n".join(x[2:] if x.startswith("  ") else x for x in body.splitlines())
+    return re.sub(r"function __baseKit\(T\)", "function makeKit(T)", body, count=1).strip() + "\n"
+
+
 def unmerge_extras(kit_js: str) -> str:
-    """The model's own kit.js of a merge_extras result (what a rewrite prompt shows)."""
-    i = (kit_js or "").find(MERGE_SEP)
-    if MERGE_MARK not in (kit_js or "") or i < 0:
+    """The model's own kit.js of a merge_extras result (what a rewrite prompt shows); also
+    undoes the older build_kits merge (LEGACY_MARK). Anything else is returned unchanged."""
+    kit_js = kit_js or ""
+    if LEGACY_MARK in kit_js:
+        kit_js = _unmerge_legacy(kit_js)
+    i = kit_js.find(MERGE_SEP)
+    if MERGE_MARK not in kit_js or i < 0:
         return kit_js
     return re.sub(r"function __modelKit\(T\)", "function makeKit(T)", kit_js[:i], count=1)
 
 
-def finish_style(raw: dict | None, base: dict | None, preset: dict | None) -> dict:
-    """normalize_style + the preset's kit_extras helpers in kit_api + style["preset"] = id."""
+def finish_style(raw: dict | None, base: dict | None, preset: dict | None,
+                 kit_names: list[str] | None = None) -> dict:
+    """normalize_style + the preset's kit_extras helpers in kit_api + style["preset"] = id.
+    With a full preset its theme, type and the clamped transition / motion values (and the
+    ease) are pinned: the model's values never win, so every job's style.json uses the
+    preset's colours and type scale. kit_extras helpers and the REQUIRED functions are never
+    motifs (their signatures are not (ctx, x, y, size, opts)). With kit_names (the function
+    names T.k has at runtime, see kit_names()) motif and kit_api names the kit does not
+    return are dropped (REQUIRED stay: the probe reports them)."""
     st = normalize_style(raw, base)
     ex = extras_api(preset)
     mine = {a["name"] for a in ex}   # the preset's helper wins a clash: list its signature
+    st["motifs"] = [m for m in st["motifs"] if m["helper"] not in mine
+                    and m["helper"] not in REQUIRED]
     st["kit_api"] = [a for a in st["kit_api"] if a["name"] not in mine] + ex
+    if _full_preset(preset):
+        seed = seed_style(preset)
+        for grp in ("theme", "type"):
+            st[grp] = dict(seed[grp])
+        for grp in ("transition", "motion"):
+            for k in CLAMP[grp]:
+                st[grp][k] = seed[grp][k]
+        st["motion"]["ease"] = seed["motion"].get("ease", st["motion"].get("ease"))
+        head = f"画风预置 {preset['id']}（{preset['name']}）"
+        if head not in st["notes"]:
+            st["notes"] = (head + "：" + str(preset.get("summary") or "") + "\n"
+                           + st["notes"])[:2000]
+    if kit_names is not None:
+        have = set(kit_names)
+        st["motifs"] = [m for m in st["motifs"] if m["helper"] in have]
+        st["kit_api"] = [a for a in st["kit_api"] if a["name"] in have or a["name"] in REQUIRED]
     if (preset or {}).get("id"):
         st["preset"] = str(preset["id"])
     return st
@@ -656,6 +709,30 @@ def probe_kit(d: Path, kit_js: str, style: dict, width: int, height: int) -> lis
     return [str(e.get("error"))[:1200] for e in errors]
 
 
+NAMES_DRAW = """function draw(ctx, f, n, W, H, T) {
+  throw new Error('KITNAMES:' + JSON.stringify(Object.keys(T.k || {}).filter((x) => typeof T.k[x] === 'function')));
+}"""
+
+
+def kit_names(d: Path, kit_js: str, style: dict) -> list[str]:
+    """Function names T.k has at runtime (Object.keys of the kit, read by a probe page whose
+    draw() throws them). Raises RuntimeError when the kit does not load."""
+    Path(d).mkdir(parents=True, exist_ok=True)
+    html = page.build_page([{"id": "names", "title": "n"}], [10], {"names": NAMES_DRAW}, 320, 180,
+                           kit_js=kit_js, style=style)
+    p = page.write_page(d, html)
+    try:
+        _, errors = page.render_stills(p, [2], Path(d) / "stills" / "kit_names", 320, 180,
+                                       prefix="names")
+    finally:
+        p.unlink(missing_ok=True)
+    for e in errors:
+        m = re.search(r"KITNAMES:(\[.*\])", str(e.get("error")))
+        if m:
+            return json.loads(m.group(1))
+    raise RuntimeError("kit names probe failed: " + json.dumps(errors, ensure_ascii=False)[:400])
+
+
 def still_frames(n: int, beats: list[dict]) -> list[int]:
     """Scene frames of the sample stills: p = 0.1 .. 0.95 plus each beat frame + 8."""
     fr = [min(n - 1, int(round(p * (n - 1)))) for p in STILL_P]
@@ -893,6 +970,12 @@ def _kit_step(ctx, system: str, *, notes, previous, issues, sid, preset, base, l
     for p in rnd["problems"]:
         if "SAMPLE" in p:
             log(f"design: {p}")
+    if rnd["kit_js"] and not page.check_js(rnd["kit_js"], "kit"):
+        try:  # drop motif / kit_api names the kit does not return (Object.keys(T.k))
+            names = kit_names(Path(ctx.d), rnd["kit_js"], rnd["style"])
+            rnd["style"] = finish_style(rnd["style"], None, preset, names)
+        except RuntimeError as e:
+            log(f"design: kit names probe failed ({e})"[:300])
     if rnd["kit_js"] or not ki:
         ki += kit_checks(ctx, rnd["kit_js"], rnd["style"])
     rnd["kit_issues"], rnd["problems"] = ki, []

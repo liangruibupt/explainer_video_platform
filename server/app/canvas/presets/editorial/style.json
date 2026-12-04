@@ -172,22 +172,22 @@
   {
    "name": "grain",
    "sig": "grain(ctx, W, H, seed, o)",
-   "desc": "[画风预置] film grain: n tiny dots of colour c at alpha a, seeded (static per seed)"
+   "desc": "画风预置 editorial：film grain: n tiny dots of colour c at alpha a, seeded (static per seed)"
   },
   {
    "name": "columnRules",
    "sig": "columnRules(ctx, W, H, cols, o)",
-   "desc": "[画风预置] hairline column rules: cols columns inside the margins, drawn up to t; o {color, alpha, t, top, bottom}"
+   "desc": "画风预置 editorial：hairline column rules: cols columns inside the margins, drawn up to t; o {color, alpha, t, top, bottom}"
   },
   {
    "name": "quoteMark",
    "sig": "quoteMark(ctx, x, y, size, o)",
-   "desc": "[画风预置] big opening quote mark at x,y (top-left) of height size; o {color, alpha}"
+   "desc": "画风预置 editorial：big opening quote mark at x,y (top-left) of height size; o {color, alpha}"
   },
   {
    "name": "kicker",
    "sig": "kicker(ctx, text, x, y, o)",
-   "desc": "[画风预置] small letter-spaced kicker label; returns its width; o {color, size}"
+   "desc": "画风预置 editorial：small letter-spaced kicker label; returns its width; o {color, size}"
   }
  ],
  "notes": "画风预置 editorial（杂志社论）：深墨绿底、纸白高反差衬线大字、琥珀黄结构色与细栏线，像一本严肃杂志的跨页，适合观点、商业与文化评论\n颜色含义：ink 为正文和衬线大字；dim 为栏线、编号和次要说明；accent 琥珀只给结构线（模块顶线、强调线、箭头终点）和承重词或关键数字；accent2 珊瑚只用于反方、风险、代价，一屏最多一处。版式：12 栏网格，内容左对齐压在左侧 7–8 栏，右侧留白，不做居中对称；标题上方用 kicker（如“PART 02”），标题下方 rule 划线。每段顺序：grain → columnRules(t 由 reveal(f,0,20) 控制) → kicker/title → 主体。主体每屏只放一句大字或一个数字，最多 3–4 个模块。动效：先划线再落字，文字用 phrase 或 title 遮罩上移，easeOutQuart，不弹跳、不发光、不用渐变和圆角卡片。所有文字在 p=0.6 前出完；节拍用 beatAt(word, 回退帧)；draw() 开头设 ctx.globalAlpha = T.k.exit(f, n)，所有 kit 函数都在当前 globalAlpha 上相乘。底部 16% 只留给字幕。",

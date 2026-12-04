@@ -438,7 +438,7 @@ def test_make_kit_only_step_1_and_retries(tmp_path, monkeypatch):
     style, kit = design.make_kit(make_ctx(tmp_path), p, log=logs.append)
     assert [s for s, _ in fake.calls] == [1, 1]                         # no sample draw()
     assert "beatAt" in fake.users(1)[1]
-    assert style["preset"] == "dark-keynote" and style["theme"]["bg"] == STYLE["theme"]["bg"]
+    assert style["preset"] == "dark-keynote" and style["theme"]["bg"] == p["theme"]["bg"]  # pinned
     assert style["type"]["subtitle"] == p["type"]["subtitle"]           # seeded by the preset
     assert kit.startswith("function __modelKit(T)") and design.MERGE_MARK in kit
     assert "bgGrid" in {a["name"] for a in style["kit_api"]}

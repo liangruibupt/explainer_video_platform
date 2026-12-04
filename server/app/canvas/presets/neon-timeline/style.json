@@ -194,17 +194,17 @@
   {
    "name": "neonText",
    "sig": "neonText(ctx, text, x, y, o)",
-   "desc": "[画风预置] neon text: coloured glow + bright core; o {color, size(px), weight, align, alpha, glow}"
+   "desc": "画风预置 neon-timeline：neon text: coloured glow + bright core; o {color, size(px), weight, align, alpha, glow}"
   },
   {
    "name": "scanlines",
    "sig": "scanlines(ctx, W, H, gap, a)",
-   "desc": "[画风预置] horizontal scanlines every gap px at alpha a"
+   "desc": "画风预置 neon-timeline：horizontal scanlines every gap px at alpha a"
   },
   {
    "name": "timelineAxis",
    "sig": "timelineAxis(ctx, x0, x1, y, n, active, o)",
-   "desc": "[画风预置] timeline axis from x0 to x1 at y with n nodes, node `active` glowing; o {t, labels}"
+   "desc": "画风预置 neon-timeline：timeline axis from x0 to x1 at y with n nodes, node `active` glowing; o {t, labels}"
   }
  ],
  "notes": "画风预置 neon-timeline（霓虹年表）：近黑紫底、品红与青色霓虹发光的大号年份、线描事件图与横向时间轴，适合科技史、发展历程与年表\n颜色含义：品红 accent 表示年份、关键数字、里程碑、当前步骤和当前节点，是唯一可以发光的东西；青色 accent2 表示连接线、箭头、线描图标、标签与次要信息；ink 用于正文；dim 用于未激活元素、说明小字和时间轴底色。禁止彩虹渐变，禁止满屏发光，发光只给年份/大数字和当前节点。版式：每屏一个主角（一个年份、一个大数字或一张图）加一件事；标题在左上安全边距，主体在 safe 区中部，时间轴放在 safe.y1 - 0.04H 处（字幕区之上）。背景每帧先画 scanlines，再画 timelineAxis（以场景序号作为 active）。节奏：主角在 beat 上用 slam/bigNumber 砸入（10 帧）后静止，随后 15-25 帧用 trace/arrow/card 的 t 描出线稿，再出一条短标签；所有文字在 p=0.5 前完全出现。每个元素的 alpha 都乘以 T.k.exit(f, n)。文字不小于 0.03H，面板用 panel/chip 自动量宽。",

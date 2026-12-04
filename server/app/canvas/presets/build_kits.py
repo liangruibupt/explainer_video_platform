@@ -22,8 +22,8 @@ the run stops before a call once the estimate passes --budget (USD, default 12).
   cd server && RUN_LIVE=1 python -m app.canvas.presets.build_kits [ids..] [--stage kits|previews|all]
   cd server && python -m app.canvas.presets.build_kits --stage check [--render]
 
-When design.make_kit (part Q) exists it is used for the kit stage instead of the local
-_kit_stage; merge_kit / fix_style are idempotent, so they still run on its result.
+The kit stage is design.make_kit (kit merging, style pinning and the runtime-name check all
+live in design.py); `--stage migrate` rewrites the cached files in load_kit's form (no Bedrock).
 """
 from __future__ import annotations
 
@@ -41,15 +41,11 @@ from pathlib import Path
 
 from ... import llm
 from .. import design, page
-from . import (DIR, PREVIEWS, design_note, extras_names, get_preset, ids, kit_extras_js,
-               preview_path)
+from . import DIR, PREVIEWS, get_preset, ids, preview_path
 
 W, H = 1920, 1080
 PRICE_IN, PRICE_OUT = 5.0, 25.0   # USD per million tokens (Opus-class Bedrock price assumption)
-CACHE_KIT_LINES, CACHE_KIT_CHARS = 240, 12000   # kit.js size budget of the kit stage here
-MERGE_MARK = "// preset kit_extras merged by build_kits"
-IDENT = re.compile(r"^[A-Za-z_$][\w$]*$")
-SPLIT = re.compile(r"[\s/,|+&;]+")
+CACHE_KIT_LINES, CACHE_KIT_CHARS = design.KIT_LINES, design.KIT_CHARS  # kit.js size budget
 
 # ---- storyboards ----------------------------------------------------------------------------
 
@@ -201,124 +197,11 @@ class _Counting:
         return {**r, "stream": gen()}
 
 
-# ---- kit assembly (pure) --------------------------------------------------------------------
+# ---- kit assembly: design.py owns it (merge_extras / finish_style / kit_names) -----------------
 
-def split_names(name: str) -> list[str]:
-    """'wobblyLine / inkRect' -> ['wobblyLine', 'inkRect']; drops parts that are not JS names."""
-    return [x for x in SPLIT.split(str(name or "").replace("()", "")) if IDENT.match(x)]
-
-
-def extras_api(preset: dict) -> list[dict]:
-    """kit_api rows of the preset's kit_extras helpers: name, sig from the declaration, desc
-    from the comment lines above it."""
-    rows, last = [], ""
-    for line in (preset.get("kit_extras") or "").splitlines():
-        s = line.strip()
-        m = re.match(r"function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)", s)
-        if m:
-            rows.append({"name": m.group(1), "sig": f"{m.group(1)}({m.group(2)})",
-                         "desc": ("[画风预置] " + last)[:300]})
-        last = ((last + " " if last else "") + s[2:].strip()) if s.startswith("//") else ""
-    return rows
-
-
-def _indent(src: str) -> str:
-    return "\n".join("  " + x if x.strip() else x for x in src.strip().splitlines())
-
-
-def merge_kit(kit_js: str, preset: dict) -> str:
-    """The design step's makeKit(T) with the preset's kit_extras merged in: both become inner
-    functions of one makeKit(T) that returns Object.assign({}, base, extras) (the preset wins on
-    a name clash). Idempotent: a kit already merged (MERGE_MARK) or already declaring every
-    extras function is returned unchanged."""
-    names = extras_names(preset.get("kit_extras") or "")
-    if not names or MERGE_MARK in kit_js or all(
-            re.search(r"function\s+" + re.escape(n) + r"\s*\(", kit_js) for n in names):
-        return kit_js
-    base = re.sub(r"function\s+makeKit\s*\(\s*T\s*\)", "function __baseKit(T)", kit_js, count=1)
-    extra = kit_extras_js(preset).replace("function makeKit(T)", "function __presetKit(T)", 1)
-    return ("function makeKit(T) {\n" + _indent(base) + "\n  " + MERGE_MARK
-            + f" ({preset['id']}; the preset wins on a name clash)\n" + _indent(extra)
-            + "\n  return Object.assign({}, __baseKit(T), __presetKit(T));\n}\n")
-
-
-def fix_style(raw: dict, preset: dict, kit_names: list[str] | None = None) -> tuple[dict, list]:
-    """style.json for the cache: design.normalize_style seeded from the preset; the preset's
-    theme / type / transition / motion numbers win over the model's; motif helper and kit_api
-    names like 'a / b' are split; the preset's extras helpers are listed in kit_api (not in
-    motifs: their signatures differ from (ctx, x, y, size, opts)); with kit_names (the keys of
-    T.k at runtime) names the kit does not return are dropped. Adds "preset": id.
-    Returns (style, notes about what was dropped)."""
-    from . import seed_style
-    raw = json.loads(json.dumps(raw if isinstance(raw, dict) else {}))
-    extras = {a["name"]: a for a in extras_api(preset)}
-    dropped = []
-    motifs = []
-    for m in raw.get("motifs") or []:
-        if not isinstance(m, dict):
-            continue
-        parts = split_names(m.get("helper"))
-        if len(parts) != 1 or parts[0] != str(m.get("helper")):
-            dropped.append(f"motif helper {m.get('helper')!r} -> {parts}")
-        for h in parts:
-            if h in extras or h in design.REQUIRED:
-                continue
-            motifs.append({**m, "helper": h, "name": m.get("name") if len(parts) == 1 else h})
-    raw["motifs"] = motifs
-    api = []
-    for a in raw.get("kit_api") or []:
-        if isinstance(a, dict):
-            for nm in split_names(a.get("name")):
-                if nm not in extras:
-                    api.append({**a, "name": nm})
-    raw["kit_api"] = api + list(extras.values())
-    seed = seed_style(preset)
-    st = design.normalize_style(raw, seed)
-    for grp in ("theme", "type"):
-        st[grp] = dict(seed[grp])
-    for grp in ("transition", "motion"):
-        for k in design.CLAMP[grp]:
-            st[grp][k] = seed[grp][k]
-        if grp == "motion":
-            st[grp]["ease"] = seed[grp]["ease"]
-    if kit_names is not None:
-        have = set(kit_names)
-        for m in [m for m in st["motifs"] if m["helper"] not in have]:
-            dropped.append(f"motif {m['helper']} not returned by the kit")
-        st["motifs"] = [m for m in st["motifs"] if m["helper"] in have]
-        for a in [a for a in st["kit_api"] if a["name"] not in have
-                  and a["name"] not in design.REQUIRED]:
-            dropped.append(f"kit_api {a['name']} not returned by the kit")
-        st["kit_api"] = [a for a in st["kit_api"] if a["name"] in have
-                         or a["name"] in design.REQUIRED]
-    head = f"画风预置 {preset['id']}（{preset['name']}）"
-    if head not in st["notes"]:
-        st["notes"] = (head + "：" + preset["summary"] + "\n" + st["notes"])[:2000]
-    st["preset"] = preset["id"]
-    return st, dropped
-
-
-NAMES_DRAW = """function draw(ctx, f, n, W, H, T) {
-  throw new Error('KITNAMES:' + JSON.stringify(Object.keys(T.k || {}).filter((x) => typeof T.k[x] === 'function')));
-}"""
-
-
-def kit_names(d: Path, kit_js: str, style: dict) -> list[str]:
-    """Function names T.k has at runtime (a probe page whose draw() throws them). Raises
-    RuntimeError when the kit does not load."""
-    html = page.build_page([{"id": "names", "title": "n"}], [10], {"names": NAMES_DRAW}, 320, 180,
-                           kit_js=kit_js, style=style)
-    p = page.write_page(d, html)
-    try:
-        _, errors = page.render_stills(p, [2], Path(d) / "stills" / "names", 320, 180,
-                                       prefix="names")
-    finally:
-        p.unlink(missing_ok=True)
-    for e in errors:
-        m = re.search(r"KITNAMES:(\[.*\])", str(e.get("error")))
-        if m:
-            return json.loads(m.group(1))
-    raise RuntimeError("kit names probe failed: " + json.dumps(errors, ensure_ascii=False)[:400])
+IDENT = design.IDENT
+kit_names = design.kit_names
+CACHE_NOTE = design.CACHE_NOTE
 
 
 def check_kit(d: Path, style: dict, kit_js: str) -> list[str]:
@@ -330,28 +213,17 @@ def check_kit(d: Path, style: dict, kit_js: str) -> list[str]:
     return design.probe_kit(Path(d), kit_js, style, W, H)
 
 
-# ---- prompts --------------------------------------------------------------------------------
+def write_kit(pid: str, style: dict, kit_js: str) -> None:
+    """presets/<id>/style.json + kit.js in the form load_kit returns (finish_style +
+    merge_extras applied), so loading a cached kit changes nothing."""
+    preset = get_preset(pid)
+    style = design.finish_style(style, style, preset)
+    kit_js = design.merge_extras(kit_js, preset)
+    out = DIR / pid
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
+    (out / "kit.js").write_text(kit_js)
 
-def preset_note(preset: dict) -> str:
-    """design_note without the 'implement these helpers' block, plus the cache rules."""
-    p = dict(preset, kit_extras="")
-    names = [n for n in extras_names(preset.get("kit_extras") or "") if n != "rng"]
-    from . import extras_summary
-    note = design_note(p)
-    if names:
-        note += ("\nPRESET HELPERS (appended to kit.js BY CODE after your makeKit; draw() calls "
-                 "them as T.k.<name>; do NOT implement them, do NOT call them inside kit.js, do "
-                 "NOT reuse their names):\n" + extras_summary(preset))
-    return note
-
-
-CACHE_NOTE = ("CACHED KIT: this style.json + kit.js are generated ONCE for the style preset and "
-              "reused unchanged for videos on ANY topic (history, AI, math, business ...). So the "
-              "motifs are the preset's generic visual vocabulary drawn in its look (e.g. a card, a "
-              "tag/chip, a node, a bracket, a highlight mark, a step marker, a big-number callout); "
-              "no topic-specific objects (no GPU, token, dynasty ...). The storyboard below is only "
-              "a layout catalogue to design against. Each motif's helper field is ONE function "
-              "name that kit.js returns.")
 
 DRAW_NOTE = ("Draw the preset's background with its helpers from T.k (texture / grid / grain "
              "first, every frame), use its motifs where they fit, and keep the preset's do / "
@@ -360,62 +232,31 @@ DRAW_NOTE = ("Draw the preset's background with its helpers from T.k (texture / 
 
 # ---- stages ---------------------------------------------------------------------------------
 
-def _kit_stage(ctx: Ctx, preset: dict, log, previous: dict | None = None,
-               issues: list | None = None) -> tuple[dict, str, list]:
-    """One design STEP 1 call (design._ask + design_user(stage='kit')). Returns the parsed
-    (raw style, model kit_js, parse problems)."""
-    text = design._ask(design.design_system(), design.design_user(
-        ctx, [preset_note(preset)], previous, issues, "", stage="kit", preset=preset),
-        f"{preset['id']} kit", log)
-    rnd = design.parse_sections(text, ("SAMPLE", "STYLE", "KIT"))
-    return rnd["style"], rnd["kit_js"], rnd["problems"]
-
-
-def build_kit(pid: str, work: Path, log=print, attempts: int = 2) -> dict:
-    """Kit stage + checks (one rewrite) for one preset; writes presets/<id>/style.json and
-    kit.js on success. Returns a record dict."""
+def build_kit(pid: str, work: Path, log=print) -> dict:
+    """design.make_kit (kit stage + check_js + runtime names + probe, one rewrite) for one
+    preset against the topic-neutral KIT_SCENES with CACHE_NOTE; writes presets/<id>/style.json
+    and kit.js on success. Returns a record dict."""
     preset = get_preset(pid)
     d = Path(work) / pid / "kit"
     d.mkdir(parents=True, exist_ok=True)
     ctx = Ctx(d, KIT_SCENES, KIT_FRAMES, context=CACHE_NOTE)
-    t0, previous, issues, rec = time.time(), None, None, {"id": pid}
-    make_kit = getattr(design, "make_kit", None)
-    for k in range(1, attempts + 1):
-        if make_kit and not previous:
-            raw, kit, probs = *make_kit(ctx, preset, log=log), []
-        else:
-            raw, kit, probs = _kit_stage(ctx, preset, log, previous, issues)
-        (d / f"model_kit_{k}.js").write_text(kit or "")
-        (d / f"model_style_{k}.json").write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-        merged = merge_kit(kit, preset) if kit else ""
-        style, dropped = fix_style(raw, preset)
-        bad = list(probs) + [f"kit.js: {p}" for p in page.check_js(merged, "kit")]
-        if not bad:
-            try:
-                names = kit_names(d, merged, style)
-                miss = [x for x in design.REQUIRED if x not in names]
-                if miss:
-                    bad.append("kit is missing required functions: " + ", ".join(miss))
-                style, dropped = fix_style(raw, preset, names)
-            except RuntimeError as e:
-                bad.append(f"kit.js does not load: {e}"[:600])
-        if not bad:
-            bad = check_kit(d, style, merged)
-        log(f"[{pid}] kit attempt {k}: {len(bad)} problems; dropped {dropped}")
-        rec.update({"kit_attempts": k, "kit_problems": bad, "dropped": dropped})
-        if not bad:
-            out = DIR / pid
-            out.mkdir(parents=True, exist_ok=True)
-            (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
-            (out / "kit.js").write_text(merged)
-            rec.update({"kit_ok": True, "kit_chars": len(merged), "motifs":
-                        [m["helper"] for m in style["motifs"]],
-                        "kit_seconds": round(time.time() - t0)})
-            return rec
-        previous = {"sample_id": "", "reason": "", "style": raw, "kit_js": kit, "sample_code": ""}
-        issues = [{"severity": "error", "kind": "kit", "detail": x, "fix": ""} for x in bad]
-    rec["kit_ok"] = False
+    t0, rec = time.time(), {"id": pid}
+    try:
+        style, kit = design.make_kit(ctx, preset, log=log)
+    except ValueError as e:
+        rec.update({"kit_ok": False, "kit_problems": [str(e)[:800]]})
+        return rec
+    write_kit(pid, style, kit)
+    style, kit = load_kit_fresh(pid)
+    rec.update({"kit_ok": True, "kit_problems": [], "kit_chars": len(kit),
+                "motifs": [m["helper"] for m in style["motifs"]],
+                "kit_seconds": round(time.time() - t0)})
     return rec
+
+
+def load_kit_fresh(pid: str) -> tuple[dict, str]:
+    from . import load_kit
+    return load_kit(pid)
 
 
 HAND = DIR / "_hand"
@@ -429,20 +270,17 @@ def build_hand(pid: str, work: Path, log=print) -> dict:
     d = Path(work) / pid / "hand"
     d.mkdir(parents=True, exist_ok=True)
     raw = json.loads((HAND / f"{pid}.style.json").read_text())
-    merged = merge_kit((HAND / f"{pid}.kit.js").read_text(), preset)
-    style, _ = fix_style(raw, preset)
+    merged = design.merge_extras((HAND / f"{pid}.kit.js").read_text(), preset)
+    style = design.finish_style(raw, design.seed_style(preset), preset)
     bad = [f"kit.js: {p}" for p in page.check_js(merged, "kit")]
     if not bad:
-        style, _ = fix_style(raw, preset, kit_names(d, merged, style))
+        style = design.finish_style(style, None, preset, kit_names(d, merged, style))
         bad = check_kit(d, style, merged)
     rec = {"id": pid, "kit_ok": not bad, "kit_problems": bad, "kit_source": "hand",
            "kit_chars": len(merged), "motifs": [m["helper"] for m in style["motifs"]]}
     if bad:
         return rec
-    out = DIR / pid
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1) + "\n")
-    (out / "kit.js").write_text(merged)
+    write_kit(pid, style, merged)
     sample = HAND / f"{pid}.sample.js"
     if sample.exists():
         (out / "sample.js").write_text(sample.read_text())
@@ -490,7 +328,7 @@ def build_preview(pid: str, work: Path, log=print, attempts: int = 2,
     d = Path(work) / pid / "preview"
     d.mkdir(parents=True, exist_ok=True)
     ctx = _pv_ctx(d, style, kit_js)
-    notes = [preset_note(preset)] + list(extra_notes or [])
+    notes = list(extra_notes or [])  # the preset itself goes in via design_user(preset=)
     frozen = {"style": style, "kit_js": kit_js}
     previous, issues, rec, t0 = None, None, {"id": pid}, time.time()
     for k in range(1, attempts + 1):
@@ -579,7 +417,7 @@ def run_one(pid: str, stage: str, work: Path, log=print, notes: list | None = No
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("ids", nargs="*")
-    ap.add_argument("--stage", default="all", choices=("kits", "previews", "all", "check", "hand"))
+    ap.add_argument("--stage", default="all", choices=("kits", "previews", "all", "check", "hand", "migrate"))
     ap.add_argument("--work", default=os.environ.get("KIROCREW_SCRATCH", "/tmp") + "/build_kits")
     ap.add_argument("--budget", type=float, default=12.0)
     ap.add_argument("--parallel", type=int, default=4)
@@ -596,6 +434,12 @@ def main(argv: list[str] | None = None) -> int:
         for r in recs:
             save_record({"kind": "cached-kit", "cost_usd": 0, **r})
         return 0 if all(r["kit_ok"] and r.get("preview_ok", True) for r in recs) else 1
+    if a.stage == "migrate":  # no Bedrock: cached files in load_kit's form (merged once)
+        from . import load_kit
+        for pid in want:
+            write_kit(pid, *load_kit(pid))
+            print(pid, "migrated")
+        return 0
     if a.stage == "check":
         from . import load_kit
         rc = 0

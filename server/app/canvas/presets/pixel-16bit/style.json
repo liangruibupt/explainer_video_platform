@@ -75,36 +75,6 @@
    "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
   },
   {
-   "name": "pxCell",
-   "sig": "pxCell(ctx)",
-   "desc": "[画风预置] pixel cell size for this canvas (H/90, at least 2 px)"
-  },
-  {
-   "name": "pxRect",
-   "sig": "pxRect(ctx, x, y, w, h, o)",
-   "desc": "[画风预置] rect snapped to the pixel grid; o {color, alpha}"
-  },
-  {
-   "name": "pxSprite",
-   "sig": "pxSprite(ctx, rows, x, y, scale, pal, o)",
-   "desc": "[画风预置] sprite from rows of chars; pal maps char -> colour ('.' = empty); scale = pixels per sprite cell"
-  },
-  {
-   "name": "pxBox",
-   "sig": "pxBox(ctx, x, y, w, h, o)",
-   "desc": "[画风预置] game dialogue box: dark fill + double pixel border; o {fill, border}"
-  },
-  {
-   "name": "pxStep",
-   "sig": "pxStep(f, every)",
-   "desc": "[画风预置] stepped time: frame f quantised to `every` frames (default 4)"
-  },
-  {
-   "name": "pxDissolve",
-   "sig": "pxDissolve(ctx, W, H, p, seed)",
-   "desc": "[画风预置] pixel dissolve: covers a fraction p (0..1) of the frame with bg-coloured cells (seeded order)"
-  },
-  {
    "name": "title",
    "sig": "title(ctx, text, opts) -> {x, y, w, h}",
    "desc": "scene heading at the top-left safe margin; opts {f, sub, align, color}; with f it enters per the transition rule"
@@ -198,6 +168,36 @@
    "name": "meter",
    "sig": "meter(ctx, x, y, size, opts)",
    "desc": "分段像素进度条（宽约 8*size）：opts {t, segs, color, w, alpha}"
+  },
+  {
+   "name": "pxCell",
+   "sig": "pxCell(ctx)",
+   "desc": "画风预置 pixel-16bit：pixel cell size for this canvas (H/90, at least 2 px)"
+  },
+  {
+   "name": "pxRect",
+   "sig": "pxRect(ctx, x, y, w, h, o)",
+   "desc": "画风预置 pixel-16bit：rect snapped to the pixel grid; o {color, alpha}"
+  },
+  {
+   "name": "pxSprite",
+   "sig": "pxSprite(ctx, rows, x, y, scale, pal, o)",
+   "desc": "画风预置 pixel-16bit：sprite from rows of chars; pal maps char -> colour ('.' = empty); scale = pixels per sprite cell"
+  },
+  {
+   "name": "pxBox",
+   "sig": "pxBox(ctx, x, y, w, h, o)",
+   "desc": "画风预置 pixel-16bit：game dialogue box: dark fill + double pixel border; o {fill, border}"
+  },
+  {
+   "name": "pxStep",
+   "sig": "pxStep(f, every)",
+   "desc": "画风预置 pixel-16bit：stepped time: frame f quantised to `every` frames (default 4)"
+  },
+  {
+   "name": "pxDissolve",
+   "sig": "pxDissolve(ctx, W, H, p, seed)",
+   "desc": "画风预置 pixel-16bit：pixel dissolve: covers a fraction p (0..1) of the frame with bg-coloured cells (seeded order)"
   }
  ],
  "notes": "画风预置 pixel-16bit（16 位像素）：复古游戏机配色、像素字体、硬边像素块与逐帧步进动画，适合科技发展史、游戏化讲解与轻松题材\n所有坐标先 T.k.snap 对齐像素格；动画用 ease 'steps'（8 步跳变）或 T.k.pxStep(f, 4)；面板一律 T.k.panel（对话框样式）或 T.k.pxBox；背景每帧先画 bg 平涂 + 底部像素地面（pxRect）+ 稀疏星点；金黄 accent = 主角 / 得分，绿色 accent2 = 成功 / 下一步，dim = 次要文字；不用圆角、渐变、细线。",
