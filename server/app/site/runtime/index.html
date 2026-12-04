@@ -7,7 +7,10 @@
 <style>
 :root{--bg:#101010;--ink:#f2f2f2;--dim:#909090;--accent:#e0603f;--accent2:#7fb0c8;
   --font-head:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;--font-body:var(--font-head);
-  --t-h1:4.2rem;--t-h2:2.6rem;--t-body:1.05rem;--t-label:.82rem}
+  --t-h1:4.2rem;--t-h2:2.6rem;--t-body:1.1rem;--t-label:.95rem;
+  --panel:color-mix(in srgb,var(--bg) 88%,transparent);--panel-fade:clamp(180px,14vw,320px)}
+/* cinematic scale: 16px root up to ~1500px wide, growing to ~18.5px at 1920 and 20px max */
+html{font-size:clamp(16px,calc(.55vw + 8px),20px)}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body)}
 body{overflow-x:hidden}
 #gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;z-index:0}
@@ -17,21 +20,34 @@ body{overflow-x:hidden}
 .layout-right #scrim{background:linear-gradient(270deg,color-mix(in srgb,var(--bg) 72%,transparent) 0,transparent 48%)}
 .layout-center #scrim{background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 78%,transparent) 0,transparent 42%)}
 #copy{position:fixed;z-index:3;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;
-  width:min(34rem,40vw);pointer-events:none}
+  width:min(34rem,40vw);pointer-events:none;background:none!important}
+/* copy-panel backdrop: a soft gradient from the page edge, opaque behind the text column and
+   fading to transparent over --panel-fade past it, so it never shows an edge. It replaces any
+   background a section puts on ctx.dom.panel (those had hard edges). */
+#copy::before{content:"";position:absolute;top:0;bottom:0;z-index:-1;pointer-events:none}
+.layout-left #copy::before{left:-6vw;right:calc(-1 * var(--panel-fade));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 62%,transparent) 0,
+    color-mix(in srgb,var(--bg) 46%,transparent) calc(100% - var(--panel-fade) - 4rem),
+    color-mix(in srgb,var(--bg) 22%,transparent) calc(100% - var(--panel-fade) * .55),transparent 100%)}
+.layout-right #copy::before{right:-6vw;left:calc(-1 * var(--panel-fade));
+  background:linear-gradient(270deg,color-mix(in srgb,var(--bg) 62%,transparent) 0,
+    color-mix(in srgb,var(--bg) 46%,transparent) calc(100% - var(--panel-fade) - 4rem),
+    color-mix(in srgb,var(--bg) 22%,transparent) calc(100% - var(--panel-fade) * .55),transparent 100%)}
+.layout-center #copy::before{display:none}
 .layout-left #copy{left:6vw}
 .layout-right #copy{right:6vw;text-align:right}
 .layout-right table.specs{margin-left:auto}
 .layout-center table.specs{margin:0 auto}
 .layout-center #copy{left:50%;transform:translateX(-50%);justify-content:flex-end;padding-bottom:12vh;
   text-align:center;width:min(46rem,80vw)}
-#kicker{font-size:var(--t-label);letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:.9rem}
+#kicker{font-size:clamp(12px,var(--t-label),1.2rem);letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:.9rem}
 h1,h2{text-wrap:balance}
 #heading{font-family:var(--font-head);font-size:var(--t-h2);line-height:1.12;margin:0 0 1rem;font-weight:700;
   overflow-wrap:break-word}
 .kind-hero #heading{font-size:var(--t-h1)}
-#body{font-size:var(--t-body);line-height:1.75;text-wrap:pretty;color:color-mix(in srgb,var(--ink) 86%,var(--bg));margin:0}
+#body{font-size:clamp(17px,var(--t-body),2rem);line-height:1.75;text-wrap:pretty;color:color-mix(in srgb,var(--ink) 86%,var(--bg));margin:0}
 #aside{margin-top:1.4rem;pointer-events:auto}
-table.specs{border-collapse:collapse;width:min(100%,24rem);font-size:var(--t-label)}
+table.specs{border-collapse:collapse;width:min(100%,27rem);font-size:clamp(15px,var(--t-label),1.4rem)}
 table.specs th{font-weight:400;color:var(--dim);text-align:left;padding:.42rem 1rem .42rem 0;
   border-bottom:1px solid color-mix(in srgb,var(--dim) 35%,transparent)}
 table.specs td{text-align:right;padding:.42rem 0;border-bottom:1px solid color-mix(in srgb,var(--dim) 35%,transparent);
@@ -41,12 +57,14 @@ table.specs sup{color:var(--accent);margin-left:.25em;font-size:.7em}
 .hs-dot{position:absolute;inset:0;border-radius:50%;background:var(--accent);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 30%,transparent)}
 .hs-card{position:absolute;left:20px;top:-10px;padding:.35rem .65rem;white-space:nowrap;
-  background:color-mix(in srgb,var(--bg) 80%,transparent);border-left:2px solid var(--accent);font-size:var(--t-label);
-  max-width:calc(100vw - 32px);box-sizing:border-box}
+  background:var(--panel);-webkit-backdrop-filter:blur(10px) saturate(1.2);backdrop-filter:blur(10px) saturate(1.2);
+  border-left:2px solid var(--accent);border-radius:2px;box-shadow:0 4px 18px rgba(0,0,0,.28);
+  font-size:clamp(15px,var(--t-label),1.3rem);max-width:calc(100vw - 32px);box-sizing:border-box}
 .hs-card.hs-flip{border-left:0;border-right:2px solid var(--accent);text-align:right}
 .hs-card.hs-flip span{margin-left:auto}
 .hs-card b{display:block;font-weight:600;color:var(--ink)}
-.hs-card span{display:block;color:var(--dim);white-space:normal;text-wrap:pretty;width:max-content;max-width:15rem}
+.hs-card span{display:block;color:color-mix(in srgb,var(--ink) 72%,var(--bg));font-size:clamp(13px,.88em,1.15rem);
+  margin-top:.15rem;white-space:normal;text-wrap:pretty;width:max-content;max-width:17rem}
 .hs-card span:empty{display:none}
 #progress{position:fixed;left:0;top:0;height:2px;background:var(--accent);z-index:4;width:0}
 #dots{position:fixed;right:1.4rem;top:50%;transform:translateY(-50%);z-index:4;display:flex;flex-direction:column;gap:.6rem}
@@ -70,6 +88,7 @@ table.specs sup{color:var(--accent);margin-left:.25em;font-size:.7em}
     justify-content:flex-end;padding-bottom:9vh;text-align:left}
   #scrim{background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 85%,transparent) 0,transparent 55%)!important}
   :root{--t-h1:2.6rem;--t-h2:1.8rem}
+  #copy::before{display:none}
   #dots{display:none}
 }
 </style>

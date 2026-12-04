@@ -334,3 +334,14 @@ import('{kit.as_uri()}').then((m) => {{
 }});"""
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60, check=True)
     assert json.loads(out.stdout) == {"num": True, "sink": True, "offset": True}
+
+
+def test_normalize_theme_raises_type_below_readability_floors():
+    # floors at a 16 px root: body >= 17 px, label (spec rows, card titles) >= 15 px
+    t, _ = D.normalize_theme({"type": {"body": 0.8, "label": 0.6, "h1": 5, "h2": 2.6}})
+    assert t["type"]["body"] * 16 >= 17 and t["type"]["label"] * 16 >= 15
+    assert t["type"]["h1"] == 5 and t["type"]["h2"] == 2.6          # in range: untouched
+    t, _ = D.normalize_theme({"type": {"body": 1.2, "label": 1.0}})
+    assert t["type"]["body"] == 1.2 and t["type"]["label"] == 1.0
+    d, _ = D.normalize_theme(None)
+    assert d["type"]["body"] * 16 >= 17 and d["type"]["label"] * 16 >= 15
