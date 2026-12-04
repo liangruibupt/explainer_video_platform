@@ -562,12 +562,19 @@ def test_canvas_files_read(canvas_job):
 ])
 def test_canvas_files_traversal(canvas_job, path):
     r = client.get(f"/api/jobs/{canvas_job}/canvas/{path}")
-    assert r.status_code in (404, 405), (path, r.status_code)
+    _refused(r, path)
+
+
+def _refused(r, path):
+    """404/405, or (when web/dist is built) the SPA catch-all page: never a job file."""
+    spa = r.status_code == 200 and r.headers["content-type"].startswith("text/html") \
+        and main.WEB.exists()
+    assert r.status_code in (404, 405) or spa, (path, r.status_code)
     assert '"x": 1' not in r.text and '"topic"' not in r.text
 
 
 def test_canvas_bad_job_id():
-    assert client.get("/api/jobs/..%2F..%2Fetc/canvas/research/facts.json").status_code == 404
+    _refused(client.get("/api/jobs/..%2F..%2Fetc/canvas/research/facts.json"), "bad id")
     assert client.get("/api/jobs/20260101-000000-abcdef/canvas").status_code == 404
 
 
