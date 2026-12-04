@@ -78,13 +78,30 @@ def setup(monkeypatch, tmp_path, fk: Fakes):
         fk.assets[aid] = m
         return m
 
-    install(monkeypatch, "assets", load_asset=load_asset, optimize=optimize)
+    def sizes_from_facts(metas, facts, log=None):
+        fk.calls.append(("sizes", [m["id"] for m in metas]))
+        return []
 
-    def write_plan(topic, brief, assets, facts, *, sections=6, language="中文", log=None):
-        fk.calls.append(("plan", topic, brief, [a["id"] for a in assets], sections))
+    def apply_sizes(sizes, log=None):
+        return []
+
+    def label_parts(aid, log=None, language="中文"):
+        fk.calls.append(("label", aid))
+        m = dict(fk.assets[aid])
+        m["parts"] = [{"name": "named-part", "center_m": [0, 1, 0], "source": "vision"}] + list(m.get("parts") or [])
+        fk.assets[aid] = m
+        return m
+
+    install(monkeypatch, "assets", load_asset=load_asset, optimize=optimize,
+            sizes_from_facts=sizes_from_facts, apply_sizes=apply_sizes, label_parts=label_parts)
+
+    def write_plan(topic, brief, assets, facts, *, sections=6, language="中文", log=None,
+                   site_type="auto"):
+        fk.calls.append(("plan", topic, brief, [a["id"] for a in assets], sections, site_type,
+                         [[p["name"] for p in a.get("parts") or []] for a in assets]))
         if fk.barrier:
             fk.barrier.wait()
-        return {"title": "T", "site_type": "story",
+        return {"title": "T", "site_type": site_type if site_type != "auto" else "story",
                 "sections": [{"id": f"s{i}", "kind": "feature"} for i in range(sections)]}
 
     install(monkeypatch, "plan", write_plan=write_plan, validate_plan=lambda plan, assets: [])
@@ -138,14 +155,19 @@ def setup(monkeypatch, tmp_path, fk: Fakes):
 
     install(monkeypatch, "page", build_page=build_page, KIT_API=[{"name": "camPath"}])
 
-    def evaluate(job, d, sd=None):
+    def evaluate(site_dir, *, plan=None, theme=None, assets=None, facts=None, local_only=None,
+                 log=None):
+        fk.calls.append(("evaluate", Path(site_dir).name, plan.get("title"), local_only))
         if fk.eval_raises:
             raise ValueError("eval broke")
-        return {"passed": True, "checks": [{"name": "a", "ok": True}, {"name": "b", "ok": False}]}
+        return {"passed": True, "deployable": True, "failed": [], "soft_failed": ["b"], "skipped": [],
+                "checks": [{"name": "a", "ok": True, "level": "hard"},
+                           {"name": "b", "ok": False, "level": "soft"}]}
 
-    def write_credits(dist, assets):
-        (dist / "credits.html").write_text("credits")
-        return dist / "credits.html"
+    def write_credits(site_dir, plan, assets, theme=None):
+        out = Path(site_dir) / "dist" / "credits.html"
+        out.write_text("credits " + ",".join(a["id"] for a in assets))
+        return out
 
     install(monkeypatch, "evaluate", evaluate=evaluate, write_credits=write_credits)
 
@@ -169,18 +191,26 @@ def test_full_run_parallel_plan_and_assets(monkeypatch, tmp_path):
                   "sections": "done", "review": "done", "package": "done", "evaluate": "done",
                   "record": "skipped"}
     assert "sample_review" not in st
+    # sized and labelled before plan; plan sees the vision part names
+    assert fk.calls.index(("sizes", ["hero-a", "prop-b"])) < fk.calls.index(("label", "hero-a"))
+    pc = next(c for c in fk.calls if c[0] == "plan")
+    assert pc[6][0][0] == "named-part" and pc[5] == "showcase"
     # hero gets the 150k budget; the support model is already under 30k and is not touched
     assert ("optimize", "hero-a", P.HERO_TRIS) in fk.calls
     assert not any(c[0] == "optimize" and c[1] == "prop-b" for c in fk.calls)
     plan = json.loads((P.site_dir(sid) / "plan.json").read_text())
     assert plan["site_type"] == "showcase"  # the user's choice wins over the plan
     assert job["site_type_resolved"] == "showcase" and job["title"] == "T"
-    pc = next(c for c in fk.calls if c[0] == "plan")
-    assert "网站类型：showcase" in pc[2] and pc[4] == 5
+    assert pc[2] == "brief" and pc[4] == 5
     assert (P.site_dir(sid) / "research" / "facts.json").exists()
     assert (P.site_dir(sid) / "sections" / "s0.js").read_text() == "src s0"
     assert job["dist"]["credits"] is True and job["dist"]["files"] == 2
-    assert job["eval"] == {"passed": True, "failed": ["b"]}
+    assert job["eval"] == {"passed": True, "deployable": True, "failed": [], "soft_failed": ["b"],
+                           "skipped": []}
+    assert ("evaluate", sid, "T", False) in fk.calls
+    assert job["usage"]["calls"] == 0 and job["seconds"] >= 0
+    assert all("usage" in s for s in job["steps"] if s["status"] == "done")
+    assert job["preset_id"] == "dark-showroom"     # auto -> presets.pick(showcase)
     build = next(c for c in fk.calls if c[0] == "build")
     assert build[1] == ["s0", "s1", "s2", "s3", "s4"]
 
@@ -286,14 +316,27 @@ def test_evaluate_error_keeps_site_done(monkeypatch, tmp_path):
 def test_preset_passed_to_design(monkeypatch, tmp_path):
     fk = Fakes(tmp_path)
     setup(monkeypatch, tmp_path, fk)
-    pdir = tmp_path / "presets"
-    pdir.mkdir()
-    (pdir / "dark-showroom.json").write_text(json.dumps({"name": "暗场展厅"}))
-    monkeypatch.setattr(P, "PRESETS", pdir)
-    sid = make(fk, style_preset="dark-showroom")
+    sid = make(fk, style_preset="blueprint")
     P.run(sid)
-    assert ("design", "dark-showroom") in fk.calls
-    assert P.read_job(sid)["preset_id"] == "dark-showroom"
+    assert ("design", "blueprint") in fk.calls
+    assert P.read_job(sid)["preset_id"] == "blueprint"
+    sid = make(fk)   # auto: picked from the plan's site_type (story)
+    P.run(sid)
+    assert ("design", "minimal-editorial") in fk.calls
+
+
+def test_support_model_reduced_only_over_scene_budget(monkeypatch, tmp_path):
+    fk = Fakes(tmp_path)
+    setup(monkeypatch, tmp_path, fk)
+    fk.assets["hero-a"]["web"] = {"file": "web.glb", "triangles": 120_000}
+    fk.assets["prop-b"]["web"] = {"file": "web.glb", "triangles": 120_000}
+    P.run(make(fk, assets=["hero-a", "prop-b"]))
+    assert not any(c[0] == "optimize" for c in fk.calls)       # 240k <= MODEL_TRIS
+    fk.calls.clear()
+    fk.assets["prop-b"]["web"] = {"file": "web.glb", "triangles": 250_000}
+    P.run(make(fk, assets=["hero-a", "prop-b"]))
+    assert ("optimize", "prop-b", P.SUPPORT_TRIS) in fk.calls
+    assert not any(c[0] == "optimize" and c[1] == "hero-a" for c in fk.calls)
 
 
 def test_create_job_validation(monkeypatch, tmp_path):

@@ -25,6 +25,7 @@ SITE_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 SITE_TYPES = ("auto", "showcase", "story", "place", "brand")
 LIVE = ("queued", "running", "waiting_review")
 HERO_TRIS, SUPPORT_TRIS = 150_000, 30_000   # web.glb budgets (contract §3.2)
+MODEL_TRIS = 320_000                        # all models together (the frame budget is 400k)
 REVIEW_POLL_SECONDS = 2.0
 MAX_SAMPLE_REVISIONS = 3
 RECORD_SECONDS = 30
@@ -399,21 +400,30 @@ class Run:
         if not self.metas:
             self.set_note("assets", "不用模型，只用程序化场景")
             return
+        # A hero keeps up to HERO_TRIS. A support model keeps its web.glb while all models
+        # together stay inside the scene budget (MODEL_TRIS); otherwise it is reduced to
+        # SUPPORT_TRIS (contract §3.2).
+        total = sum(int((m.get("web") or {}).get("triangles") or 0) for m in self.metas)
         out = []
         for m in self.metas:
-            budget = HERO_TRIS if m.get("role") == "hero" else SUPPORT_TRIS
             web = m.get("web") or {}
-            if web.get("file") and 0 < int(web.get("triangles") or 0) <= budget:
+            tris = int(web.get("triangles") or 0)
+            hero = m.get("role") == "hero"
+            budget = HERO_TRIS if hero or total <= MODEL_TRIS else SUPPORT_TRIS
+            if web.get("file") and 0 < tris <= budget:
                 out.append(m)
                 continue
             r = A.optimize(m["id"], budget, log=self.note)
+            total += int((r.get("web") or {}).get("triangles") or 0) - tris
             out.append((r or A.load_asset(m["id"])) | {"role": m.get("role")})
         self.metas = out
         tris = sum(int((m.get("web") or {}).get("triangles") or 0) for m in out)
         blocked = [m["id"] for m in out if m.get("deploy_ok") is False]
         if blocked and not self.job.get("local_only"):
             self.job["local_only"] = True  # a non-deployable model makes the site local-only
+        unsized = (self.job.get("asset_sizes") or {}).get("unsized") or []
         self.set_note("assets", f"{len(out)} 个模型，共 {tris:,} 个三角形"
+                      + (f"；{len(unsized)} 个没有查到真实尺寸，保持原尺寸" if unsized else "")
                       + (f"；{len(blocked)} 个许可证不允许部署，网站只能本地预览" if blocked else ""))
 
     def plan_and_assets(self) -> None:
@@ -429,13 +439,47 @@ class Run:
                 self.note(traceback.format_exc())
                 errs.append(e)
 
-        raw = list(self.metas)  # plan reads these; optimize_assets replaces self.metas when done
-        t = threading.Thread(target=guarded, args=("assets", self.optimize_assets), daemon=True)
+        ready = threading.Event()
+
+        def assets_step():
+            try:
+                self.prepare_assets()   # sizes + part names: what plan needs, cached in asset.json
+            finally:
+                ready.set()
+            self.optimize_assets()
+
+        t = threading.Thread(target=guarded, args=("assets", assets_step), daemon=True)
         t.start()
+        ready.wait()
+        raw = list(self.metas)  # plan reads these; optimize_assets replaces self.metas when done
         guarded("plan", lambda: self.write_plan(raw))
         t.join()
         if errs:
             raise errs[0]
+
+    def prepare_assets(self) -> None:
+        """Before plan: real sizes from research facts (set_real_size rebuilds web.glb) and
+        named parts from the vision labeller for models that have none. Both are stored in
+        asset.json, so a model is sized and labelled once. Failures are noted, never fatal."""
+        from . import assets as A
+        if not self.metas:
+            return
+        notes = []
+        try:
+            sized = A.apply_sizes(A.sizes_from_facts(self.metas, self.facts, log=self.note), log=self.note)
+            notes += [f"{s['asset']} {s['axis']} {s['value']} 米（{s['fact']}）" for s in sized]
+        except Exception as e:  # noqa: BLE001
+            self.note(f"assets: sizing failed: {e}")
+        for m in self.metas:
+            if not any(p.get("source") == "vision" for p in A.load_asset(m["id"]).get("parts") or []):
+                try:
+                    A.label_parts(m["id"], log=self.note, language=self.job.get("language", "中文"))
+                except Exception as e:  # noqa: BLE001 - plan falls back to node-derived parts
+                    self.note(f"assets: labelling {m['id']} failed: {e}")
+        self.metas = [A.load_asset(m["id"]) | {"role": m.get("role", "support")} for m in self.metas]
+        missing = [m["id"] for m in self.metas if not m.get("real_size_m")]
+        self.job["asset_sizes"] = {"from_facts": notes, "unsized": missing}
+        save(self.job)
 
     # -- design + human gate
     def context(self):
@@ -590,8 +634,10 @@ class Run:
 
     def evaluate(self) -> None:
         """eval/report.* through part E. A failing evaluation does not fail the finished site."""
+        from .. import llm
         s = step_of(self.job, "evaluate")
         s["status"], s["started"] = "running", time.time()
+        u0 = llm.usage_totals()
         save(self.job)
         try:
             from . import evaluate as E
@@ -611,6 +657,8 @@ class Run:
             self.job["eval"] = {"passed": False, "failed": [], "error": str(e)[:300]}
             s["status"], s["note"] = "failed", f"评估出错：{str(e)[:80]}"
         s["ended"] = time.time()
+        s["seconds"] = round(s["ended"] - s["started"], 1)
+        s["usage"] = llm.usage_delta(u0)
         save(self.job)
 
     def record(self) -> None:
