@@ -20,20 +20,56 @@ def _bedrock():
     return _client
 
 
-def ask(system: str, user: str, max_tokens: int = 8000) -> str:
-    r = _bedrock().converse_stream(
-        modelId=MODEL_ID,
-        system=[{"text": system}],
-        messages=[{"role": "user", "content": [{"text": user}]}],
-        inferenceConfig={"maxTokens": max_tokens},
-    )
+_EFFORT_OK = {"ok": True}  # flips to False once Bedrock rejects output_config.effort
+
+
+def _effort_rejected(e: Exception) -> bool:
+    s = str(e)
+    return "output_config" in s or "effort" in s
+
+
+def _call(fn, effort: str | None, **kw):
+    """fn(**kw) with additionalModelRequestFields.output_config.effort when effort is set (and
+    Bedrock has not rejected it before); a rejection is retried once without it and later
+    calls skip it for good."""
+    from botocore.exceptions import ClientError
+    if effort and _EFFORT_OK["ok"]:
+        extra = dict(kw.pop("additionalModelRequestFields", None) or {})
+        extra["output_config"] = {"effort": effort}
+        try:
+            return fn(**kw, additionalModelRequestFields=extra)
+        except ClientError as e:
+            if not _effort_rejected(e):
+                raise
+            _EFFORT_OK["ok"] = False
+    return fn(**kw)
+
+
+def effort_kw(effort: str | None) -> dict:
+    """{"effort": effort} when set, else {} (so callers and test fakes without the parameter
+    keep working when no effort is asked for)."""
+    return {"effort": effort} if effort else {}
+
+
+def _read_stream(r) -> tuple[str, str | None]:
     parts, stop = [], None
     for ev in r["stream"]:
         if "contentBlockDelta" in ev:
             parts.append(ev["contentBlockDelta"]["delta"].get("text", ""))
         elif "messageStop" in ev:
             stop = ev["messageStop"].get("stopReason")
-    text = "".join(parts)
+    return "".join(parts), stop
+
+
+def ask(system: str, user: str, max_tokens: int = 8000, effort: str | None = None) -> str:
+    """One streamed Opus turn. effort ("low" / "medium" / "high"): Bedrock
+    output_config.effort (less hidden thinking = faster); None = the model default."""
+    r = _call(_bedrock().converse_stream, effort,
+              modelId=MODEL_ID,
+              system=[{"text": system}],
+              messages=[{"role": "user", "content": [{"text": user}]}],
+              inferenceConfig={"maxTokens": max_tokens})
+    text, stop = _read_stream(r)
     if stop == "max_tokens":
         raise CutOff(f"model output was cut off at {max_tokens} tokens", text)
     return text
@@ -64,38 +100,32 @@ def small_jpeg(data: bytes, long_side: int = 960, quality: int = 85) -> bytes:
 
 
 def ask_images(system: str, user: str, images: list, max_tokens: int = 2000,
-               long_side: int = 960) -> str:
+               long_side: int = 960, effort: str | None = None) -> str:
     """Like ask(), with images (raw bytes, any format) sent before the text in one user turn.
     Each image is downscaled to JPEG (long side long_side px) first."""
     content = [{"image": {"format": "jpeg", "source": {"bytes": small_jpeg(b, long_side)}}}
                for b in images]
     content.append({"text": user})
-    r = _bedrock().converse_stream(
-        modelId=MODEL_ID,
-        system=[{"text": system}],
-        messages=[{"role": "user", "content": content}],
-        inferenceConfig={"maxTokens": max_tokens},
-    )
-    parts, stop = [], None
-    for ev in r["stream"]:
-        if "contentBlockDelta" in ev:
-            parts.append(ev["contentBlockDelta"]["delta"].get("text", ""))
-        elif "messageStop" in ev:
-            stop = ev["messageStop"].get("stopReason")
+    r = _call(_bedrock().converse_stream, effort,
+              modelId=MODEL_ID,
+              system=[{"text": system}],
+              messages=[{"role": "user", "content": content}],
+              inferenceConfig={"maxTokens": max_tokens})
+    text, stop = _read_stream(r)
     if stop == "max_tokens":
-        raise ValueError(f"model output was cut off at {max_tokens} tokens")
-    return "".join(parts)
+        raise CutOff(f"model output was cut off at {max_tokens} tokens", text)
+    return text
 
 
 _CACHE_OK = {"ok": True}  # flips to False once Bedrock rejects cachePoint for this model
 
 
 def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 12000,
-                   cache: bool = True) -> dict:
+                   cache: bool = True, effort: str | None = None) -> dict:
     """One non-streaming Bedrock converse turn with tools (the scene sub-agent loop).
     messages: Bedrock converse messages (the caller keeps and extends the list; it is not
     modified here). tools: toolSpec dicts ({"name", "description", "inputSchema": {"json":
-    schema}}), optionally wrapped as {"toolSpec": ...}. cache: put a cachePoint after the
+    schema}}), optionally wrapped as {"toolSpec": ...}. effort: as in ask(). cache: put a cachePoint after the
     system prompt and on the last user message (dropped for good if the model refuses it).
     Returns {"message": assistant message, "stopReason": str, "usage": dict}; raises
     ValueError when the reply was cut off at max_tokens, like ask()."""
@@ -110,9 +140,9 @@ def converse_tools(system: str, messages: list, tools: list, max_tokens: int = 1
             if msgs and msgs[-1]["role"] == "user":
                 msgs = msgs[:-1] + [{"role": "user", "content": list(msgs[-1]["content"])
                                      + [{"cachePoint": {"type": "default"}}]}]
-        return _bedrock().converse(modelId=MODEL_ID, system=sys_blocks, messages=msgs,
-                                   toolConfig={"tools": specs},
-                                   inferenceConfig={"maxTokens": max_tokens})
+        return _call(_bedrock().converse, effort, modelId=MODEL_ID, system=sys_blocks,
+                     messages=msgs, toolConfig={"tools": specs},
+                     inferenceConfig={"maxTokens": max_tokens})
 
     use = cache and _CACHE_OK["ok"]
     try:

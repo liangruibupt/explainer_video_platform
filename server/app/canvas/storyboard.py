@@ -125,12 +125,12 @@ def _note(log, msg: str):
 
 def write_storyboard(topic, language, seconds, *, brief="", facts: dict | None = None,
                      illustrations=0, clips=0, music_ai=False, meta: dict | None = None,
-                     log=None) -> list[dict]:
-    """One Opus call. Returns the scenes llm.storyboard returns plus beats, facts and
+                     log=None, effort: str | None = None) -> list[dict]:
+    """One Opus call (effort: Bedrock output_config.effort, fast mode "low"; None = default). Returns the scenes llm.storyboard returns plus beats, facts and
     layout_hint (§6). meta (a dict), when given, receives "music_style"."""
     user, ids = build_prompt(topic, language, seconds, brief=brief, facts=facts,
                              illustrations=illustrations, clips=clips, music_ai=music_ai)
-    text = llm.ask(STORYBOARD_SYSTEM, user, max_tokens=6000)
+    text = llm.ask(STORYBOARD_SYSTEM, user, max_tokens=6000, **llm.effort_kw(effort))
     scenes, style = llm.parse_storyboard(text)
     if meta is not None:
         meta["music_style"] = llm._music_style(style)

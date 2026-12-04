@@ -86,7 +86,12 @@ class World:
 
     def __init__(self, monkeypatch, *, searched=True, review_plan=None, eval_ok=7):
         self.calls = []
+        self.efforts = {}
         self.design_feedback = []
+        self.design_args = []
+        self.design_sleep = 0.0
+        self.review_sleep = 0.0
+        self.captions_sleep = 0.0
         self.revised = []
         self.review_plan = review_plan if review_plan is not None else [
             # first review: error on s3 (worker 1) and s2 (the sample), warn on s1
@@ -106,8 +111,9 @@ class World:
         review = _part(mp, "review")
         evaluate = _part(mp, "evaluate")
 
-        def fake_research(topic, brief, language, log=None, *, max_queries=4):
+        def fake_research(topic, brief, language, log=None, *, max_queries=4, effort=None):
             self.calls.append("research")
+            self.efforts["research"] = effort
             return {"searched": searched, "error": None if searched else "not configured",
                     "queries": ["q1", "q2", "q3", "q4"] if searched else [],
                     "summary": "要点", "audience": "大众", "angle": "从现象讲起",
@@ -119,8 +125,9 @@ class World:
         mp.setattr(websearch, "configured", lambda: False, raising=False)
 
         def fake_storyboard(topic, language, seconds, *, brief="", facts=None, illustrations=0,
-                            clips=0, music_ai=False, meta=None):
+                            clips=0, music_ai=False, meta=None, effort=None):
             self.calls.append("storyboard")
+            self.efforts["storyboard"] = effort
             self.storyboard_facts = facts
             return json.loads(json.dumps(SCENES))
         mp.setattr(storyboard, "write_storyboard", fake_storyboard, raising=False)
@@ -132,9 +139,12 @@ class World:
                     for s in scenes for b in s.get("beats") or []]
         mp.setattr(storyboard, "compute_beats", fake_beats, raising=False)
 
-        def fake_design(ctx, log=None, feedback=None):
+        def fake_design(ctx, log=None, feedback=None, preset=None, cached=None):
             self.calls.append("design")
             self.design_feedback.append(feedback)
+            self.design_args.append({"frames": list(ctx.frames), "beats": list(ctx.beats),
+                                     "preset": (preset or {}).get("id"), "cached": cached})
+            time.sleep(self.design_sleep)
             dd = ctx.d / "design"
             dd.mkdir(exist_ok=True)
             style = {"theme": {"bg": "#101820", "ink": "#f4ede4", "dim": "#9a8f85",
@@ -154,6 +164,71 @@ class World:
             return SimpleNamespace(style=style, kit_js=KIT, sample_id="s2", sample_code=SAMPLE,
                                    rounds=1, issues=[])
         mp.setattr(design, "make_design", fake_design, raising=False)
+        mp.setattr(design, "estimate_frames",
+                   lambda scenes, fps=30: [30 + 3 * len(s["narration"]) for s in scenes],
+                   raising=False)
+        mp.setattr(design, "estimate_beats",
+                   lambda scenes, frames: [{"scene": s["id"], "word": b["word"], "cue": b["cue"],
+                                            "frame": 5, "t": 0.1, "estimated": True}
+                                           for s in scenes for b in s.get("beats") or []],
+                   raising=False)
+
+        def fake_make_kit(ctx, preset, log=None):
+            self.calls.append("make_kit")
+            return {"theme": {"bg": "#000000"}, "preset": (preset or {}).get("id")}, KIT
+        mp.setattr(design, "make_kit", fake_make_kit, raising=False)
+
+        # presets: real list / resolve; the cached kits (part P) are faked
+        from app.canvas import presets
+        self.kits = {"dark-keynote": ({"theme": {"bg": "#0b0f17"}, "preset": "dark-keynote",
+                                       "motifs": [{"name": "m", "helper": "glow", "desc": ""}]},
+                                      KIT)}
+        mp.setattr(presets, "has_kit", lambda pid: pid in self.kits, raising=False)
+
+        def fake_load_kit(pid):
+            if pid not in self.kits:
+                raise KeyError(pid)
+            return self.kits[pid]
+        mp.setattr(presets, "load_kit", fake_load_kit, raising=False)
+
+        # Polly speech marks: one mark per narration character, 0.1 s apart
+        timing = _part(mp, "timing")
+        self.marks_fail = False
+
+        def fake_marks(scenes, voice, **k):
+            self.calls.append("marks")
+            if self.marks_fail:
+                raise RuntimeError("no polly")
+            return [[{"time": 100 * i, "type": "word", "value": c}
+                     for i, c in enumerate(s["narration"])] for s in scenes]
+        mp.setattr(timing, "scene_marks", fake_marks, raising=False)
+
+        # fast mode (part R)
+        fast = _part(mp, "fast")
+
+        def fake_write_codes(ctx, log=None, max_parallel=4):
+            self.calls.append("write_codes")
+            self.fast_ctx = ctx
+            codes = {s["id"]: draw_js("#0000ff") for s in ctx.scenes}
+            codes[ctx.scenes[-1]["id"]] = None
+            (ctx.d / "scenes_code").mkdir(exist_ok=True)
+            for sid, c in codes.items():
+                if c:
+                    (ctx.d / "scenes_code" / f"{sid}.js").write_text(c)
+            return codes
+        mp.setattr(fast, "write_codes", fake_write_codes, raising=False)
+
+        def fake_review_and_fix(ctx, codes, log=None):
+            self.calls.append("review_and_fix")
+            time.sleep(self.review_sleep)
+            codes = dict(codes)
+            codes[ctx.scenes[-1]["id"]] = draw_js("#00ff00")
+            summ = {"issues": [], "errors_before": 2, "errors_left": 1, "fixed": 1, "warns": 3}
+            (ctx.d / "review").mkdir(exist_ok=True)
+            (ctx.d / "review" / "final.json").write_text(json.dumps(summ))
+            return codes, summ
+        mp.setattr(fast, "review_and_fix", fake_review_and_fix, raising=False)
+        mp.setattr(pipeline, "_video_frames", lambda p: sum(FRAMES))
 
         if not hasattr(workers, "WorkContext"):
             mp.setattr(workers, "WorkContext", FakeCtx, raising=False)
@@ -222,6 +297,7 @@ class World:
                     (cwd / "audio" / f"s{i + 1:02d}.mp3").write_bytes(b"mp3")
                 (cwd / "narration.wav").write_bytes(b"wav")
             elif name == "captions.py":
+                time.sleep(self.captions_sleep)
                 self.calls.append("captions")
                 scenes = json.loads((cwd / "scenes.json").read_text())
                 words, t = [], 0.0
@@ -245,7 +321,7 @@ class World:
                 assert "function draw" in html
                 self.index_html = html
                 self.capture_args = [str(a) for a in args]
-                (cwd / "silent.mp4").write_bytes(b"mp4")
+                (cwd / args[3]).write_bytes(b"mp4")
                 if "--errors-out" in self.capture_args:
                     out = self.capture_args[self.capture_args.index("--errors-out") + 1]
                     (cwd / out).write_text(json.dumps(getattr(self, "capture_errors", [])))
@@ -253,6 +329,9 @@ class World:
                 self.calls.append("compose")
                 self.compose_args = args
                 (cwd / "final.mp4").write_bytes(b"mp4")
+            elif "concat" in args:
+                self.calls.append("concat")
+                Path(args[-1]).write_bytes(b"mp4")
             elif args[-1] == "poster.jpg":
                 (cwd / "poster.jpg").write_bytes(b"jpg")
             elif "scene_code" in str(log):  # unreachable, keeps the dispatcher explicit
@@ -265,12 +344,13 @@ class World:
 
 
 def _create(monkeypatch, *, renderer="html", sample_review=False, scenes=None, music="none",
-            captions=True):
+            captions=True, mode="fine", style_preset="auto"):
     monkeypatch.setattr(pipeline, "_run", lambda jid: None)
     jid = _new_id()
     job = pipeline.create_job(jid, "天空为什么是蓝色", "中文（普通话）", 30, "16:9", captions,
                               music, "Zhiyu", brief="讲给中学生", renderer=renderer,
-                              scenes=scenes, sample_review=sample_review)
+                              scenes=scenes, sample_review=sample_review, mode=mode,
+                              style_preset=style_preset)
     return jid, job
 
 
@@ -295,30 +375,64 @@ def _wait(jid, pred, timeout=20):
 # ---------------------------------------------------------------- step lists
 
 
+def _clear_env(monkeypatch):
+    for k in ("EVP_CANVAS_AGENTS", "EVP_CANVAS_MODE", "EVP_FAST_EXTRAS"):
+        monkeypatch.delenv(k, raising=False)
+
+
 def test_step_lists(monkeypatch):
-    monkeypatch.delenv("EVP_CANVAS_AGENTS", raising=False)
+    _clear_env(monkeypatch)
     _, j = _create(monkeypatch)
-    assert j["canvas_agents"] is True and j["sample_review"] is False
+    assert j["canvas_agents"] is True and j["sample_review"] is False and j["mode"] == "fine"
     assert _keys(j) == [k for k, _ in pipeline.CANVAS_STEPS if k != "sample_review"]
     labels = {s["key"]: s["label"] for s in j["steps"]}
     assert labels["research"] == "理解需求 + 联网检索"
     assert labels["storyboard"] == "Opus 5.5 写文稿和分镜"
     assert labels["scene_agents"] == "sub-agent 并行写分镜代码"
     assert labels["evaluate"] == "评估测试"
+    assert j["style_preset"] == "auto" and j["preset_id"] is None
 
     _, j = _create(monkeypatch, sample_review=True)
     assert "sample_review" in _keys(j) and j["sample_review"] is True
     assert _keys(j).index("sample_review") == _keys(j).index("design") + 1
 
-    for renderer, steps in (("remotion", pipeline.STEPS), ("previs3d", pipeline.PREVIS_STEPS)):
-        _, j = _create(monkeypatch, renderer=renderer, sample_review=True)
-        assert _keys(j) == [k for k, _ in steps]
-        assert j["canvas_agents"] is False and j["sample_review"] is False
-
-    monkeypatch.setenv("EVP_CANVAS_AGENTS", "0")
-    _, j = _create(monkeypatch, sample_review=True)
-    assert _keys(j) == [k for k, _ in pipeline.STEPS]
+    # fast mode: its own list; sample_review is forced off
+    _, j = _create(monkeypatch, mode="fast", sample_review=True, style_preset="blueprint")
+    assert _keys(j) == [k for k, _ in pipeline.FAST_STEPS]
+    assert _keys(j) == ["research", "storyboard", "illustrate", "clips", "music_ai", "narrate",
+                        "captions", "scene_code", "review", "sfx", "mix", "capture", "compose",
+                        "evaluate"]
     assert j["canvas_agents"] is False and j["sample_review"] is False
+    assert j["mode"] == "fast" and j["fast_extras"] is True and j["style_preset"] == "blueprint"
+
+    for renderer, steps in (("remotion", pipeline.STEPS), ("previs3d", pipeline.PREVIS_STEPS)):
+        for mode in ("fine", "fast", None):
+            _, j = _create(monkeypatch, renderer=renderer, sample_review=True, mode=mode)
+            assert _keys(j) == [k for k, _ in steps]
+            assert j["canvas_agents"] is False and j["sample_review"] is False
+            assert j["mode"] is None and j["style_preset"] is None
+
+    # default mode: EVP_CANVAS_MODE (fast by default); EVP_CANVAS_AGENTS=0 means fast
+    _, j = _create(monkeypatch, mode=None)
+    assert j["mode"] == "fast"
+    monkeypatch.setenv("EVP_CANVAS_MODE", "fine")
+    _, j = _create(monkeypatch, mode=None)
+    assert j["mode"] == "fine"
+    monkeypatch.setenv("EVP_CANVAS_AGENTS", "0")
+    _, j = _create(monkeypatch, mode=None, sample_review=True)
+    assert j["mode"] == "fast" and j["sample_review"] is False
+    _, j = _create(monkeypatch, mode="fine")  # an explicit mode wins over the defaults
+    assert j["mode"] == "fine"
+    # EVP_FAST_EXTRAS=0: the plain old step list, plus the evaluation
+    monkeypatch.setenv("EVP_FAST_EXTRAS", "0")
+    _, j = _create(monkeypatch, mode="fast")
+    assert _keys(j) == [k for k, _ in pipeline.STEPS] + ["evaluate"]
+    assert j["fast_extras"] is False
+
+    with pytest.raises(ValueError):
+        _create(monkeypatch, style_preset="no-such-preset")
+    with pytest.raises(ValueError):
+        _create(monkeypatch, mode="slow")
 
 
 # ---------------------------------------------------------------- full flow with fakes
@@ -329,19 +443,34 @@ def test_canvas_flow_end_to_end(monkeypatch):
     w = World(monkeypatch)
     w.capture_errors = [{"scene": "s4", "frame": 200, "f": 3, "error": "no draw() for this scene",
                          "count": 40}]
-    jid, _ = _create(monkeypatch)
+    jid, _ = _create(monkeypatch, style_preset="dark-keynote")
     REAL_RUN(jid)
     j = pipeline.read_job(jid)
     d = pipeline.job_dir(jid)
     assert j["status"] == "done", j.get("error")
+    assert w.efforts == {"research": None, "storyboard": None}  # fine: model default effort
     # capture records the page's draw() errors for evaluate's no_fallback
     assert w.capture_args[-2:] == ["--errors-out", "capture_errors.json"]
     assert json.loads((d / "capture_errors.json").read_text())[0]["scene"] == "s4"
     assert {s["key"]: s.get("note") for s in j["steps"]}["capture"] == \
         "40 帧 draw() 报错（s4），这些帧用了标题卡"
-    assert w.calls == ["research", "storyboard", "narrate", "captions", "beats", "design",
-                       "scene_agents", "review", "review", "sfx", "mix", "capture", "compose",
-                       "evaluate"]
+    assert w.calls[:2] == ["research", "storyboard"]
+    # design runs next to narration; the keyword beats come from the Polly speech marks
+    assert w.calls.index("narrate") < w.calls.index("beats") < w.calls.index("scene_agents")
+    assert w.calls.index("beats") < w.calls.index("captions")  # beats do not wait for Whisper
+    assert {"marks", "design", "captions"} <= set(w.calls)
+    rest = [c for c in w.calls if c in ("scene_agents", "review", "sfx", "mix", "capture",
+                                        "compose", "evaluate")]
+    assert rest == ["scene_agents", "review", "review", "sfx", "mix", "capture", "compose",
+                    "evaluate"]
+    assert w.calls.index("design") < w.calls.index("scene_agents")
+    assert w.calls.index("captions") < w.calls.index("compose")
+    # design got the estimated frames; the real frames / beats were put into ctx afterwards
+    assert w.design_args[0]["frames"] == [30 + 3 * len(s["narration"]) for s in SCENES]
+    assert w.design_args[0]["beats"][0]["estimated"] is True
+    assert w.design_args[0]["preset"] == j["preset_id"] == "dark-keynote"
+    assert w.design_args[0]["cached"] == w.kits["dark-keynote"]
+    assert (d / "words_marks.json").exists()
     st = _status(j)
     assert st["illustrate"] == st["clips"] == st["music_ai"] == "skipped"
     assert all(v == "done" for k, v in st.items() if k not in ("illustrate", "clips", "music_ai"))
@@ -353,6 +482,7 @@ def test_canvas_flow_end_to_end(monkeypatch):
     assert notes["storyboard"] == "4 段，2 个关键词"
     assert json.loads((d / "beats.json").read_text())[0] == {
         "scene": "s1", "word": "蓝色", "cue": "天空变蓝", "frame": 10, "t": 0.3}
+    assert notes["narrate"] == "Polly 词时间：关键词对齐 2/2"
     assert notes["design"] == "样张 s2，1 轮"
     assert notes["scene_agents"] == "2 个 sub-agent，4 段，1 段兜底"
     # review: worker 1 revised s3; a new one-scene worker (k=2) revised the sample s2
@@ -400,7 +530,7 @@ def test_final_page_really_renders(monkeypatch, tmp_path):
 
 def test_research_without_search_and_eval_error(monkeypatch):
     monkeypatch.delenv("EVP_CANVAS_AGENTS", raising=False)
-    World(monkeypatch, searched=False, review_plan=[[]])
+    w = World(monkeypatch, searched=False, review_plan=[[]])
     from app.canvas import evaluate
 
     def boom(job, d, ctx=None):
@@ -414,7 +544,10 @@ def test_research_without_search_and_eval_error(monkeypatch):
     assert notes["research"] == "未配置联网检索，使用模型知识（3 条事实）"
     assert j["research"]["searched"] is False and j["research"]["facts"] == 3
     assert notes["review"] == "无 error，0 个 warn"
-    assert _status(j)["captions"] == "done"  # beats need words.json even without captions
+    # no captions: Whisper is skipped, the beats come from the Polly speech marks
+    assert _status(j)["captions"] == "skipped" and "captions" not in w.calls
+    assert notes["captions"] == "不加字幕；关键词时间来自 Polly"
+    assert pipeline.read_job(jid)["preset_id"] == "chalkboard"  # auto -> presets.pick
     assert _status(j)["evaluate"] == "failed" and notes["evaluate"].startswith("评估出错")
     assert j["eval"]["passed"] is False and "ffprobe" in j["eval"]["error"]
 
@@ -434,7 +567,10 @@ def test_fixed_scenes_skip_research(monkeypatch):
 
 
 def test_legacy_flow_unchanged(monkeypatch):
+    """EVP_FAST_EXTRAS=0: the plain old flow (single llm.scene_html call), then evaluate."""
+    _clear_env(monkeypatch)
     monkeypatch.setenv("EVP_CANVAS_AGENTS", "0")
+    monkeypatch.setenv("EVP_FAST_EXTRAS", "0")
     w = World(monkeypatch)
     monkeypatch.setattr(pipeline.llm, "storyboard",
                         lambda *a, **k: json.loads(json.dumps(SCENES)))
@@ -444,14 +580,33 @@ def test_legacy_flow_unchanged(monkeypatch):
         seen["frames"] = frames
         return "<html><script>function draw(ctx, f, n, W, H, T) {}</script></html>"
     monkeypatch.setattr(pipeline.llm, "scene_html", fake_scene_html)
-    jid, _ = _create(monkeypatch)
+    jid, _ = _create(monkeypatch, mode=None)
     REAL_RUN(jid)
     j = pipeline.read_job(jid)
     assert j["status"] == "done", j.get("error")
-    assert _keys(j) == [k for k, _ in pipeline.STEPS]
-    assert w.calls == ["narrate", "sfx", "mix", "captions", "capture", "compose"]
-    assert seen["frames"] == FRAMES and "research" not in j and "eval" not in j
+    assert _keys(j) == [k for k, _ in pipeline.STEPS] + ["evaluate"]
+    assert w.calls == ["narrate", "sfx", "mix", "captions", "capture", "compose", "evaluate"]
+    assert seen["frames"] == FRAMES and "research" not in j
+    assert j["eval"]["passed"] is False and j["preset_id"] is None
     assert "--errors-out" not in w.capture_args  # legacy capture command unchanged
+
+
+def test_remotion_unchanged(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch)
+    monkeypatch.setattr(pipeline.llm, "storyboard",
+                        lambda *a, **k: json.loads(json.dumps(SCENES)))
+    import app.remotion as rem
+    import app.remotion.render as rr
+    monkeypatch.setattr(rem, "write_project", lambda *a, **k: None)
+    monkeypatch.setattr(rem, "prepare_media", lambda *a, **k: None)
+    monkeypatch.setattr(rr, "render", lambda proj, out, log: Path(out).write_bytes(b"mp4"))
+    jid, _ = _create(monkeypatch, renderer="remotion", mode="fast")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "done", j.get("error")
+    assert w.calls == ["narrate", "mix", "captions"]
+    assert "eval" not in j and j["mode"] is None
 
 
 # ---------------------------------------------------------------- sample review gate
@@ -630,3 +785,292 @@ def test_workflow_node_sample_review(monkeypatch):
     with pytest.raises(RuntimeError, match="stop here"):
         nodes.NODES["explainer.video"]["run"]({"topic": "天空"}, params, ctx)
     assert got["sample_review"] is True
+
+
+# ---------------------------------------------------------------- modes (CANVAS_MODES_CONTRACT)
+
+
+def _steps(job):
+    return {s["key"]: s for s in job["steps"]}
+
+
+def test_fast_flow_end_to_end(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch)
+    jid, _ = _create(monkeypatch, mode="fast", style_preset="dark-keynote")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    d = pipeline.job_dir(jid)
+    assert j["status"] == "done", j.get("error")
+    assert j["mode"] == "fast" and j["preset_id"] == "dark-keynote"
+    assert "design" not in w.calls and "scene_agents" not in w.calls and "make_kit" not in w.calls
+    assert [c for c in w.calls if c not in ("marks", "beats", "captions")] == [
+        "research", "storyboard", "narrate", "write_codes", "review_and_fix", "sfx", "mix",
+        "capture", "compose", "evaluate"]
+    # the cached preset kit and the real frames / Polly beats reach fast.write_codes
+    ctx = w.fast_ctx
+    assert (ctx.style, ctx.kit_js) == w.kits["dark-keynote"]
+    assert ctx.frames == FRAMES and ctx.beats and ctx.beats[0]["word"] == "蓝色"
+    notes = {k: s.get("note") for k, s in _steps(j).items()}
+    assert notes["scene_code"] == "4 段，画风 dark-keynote，1 段兜底"
+    assert notes["review"] == "1 个 error 已修复，3 个 warn，1 个 error 未解决"
+    assert (d / "scenes_code" / "s4.js").read_text() == draw_js("#00ff00")  # fixed code kept
+    assert "#00ff00" in (d / "index.html").read_text()
+    assert w.capture_args[-2:] == ["--errors-out", "capture_errors.json"]
+    assert j["eval"]["passed"] is False and notes["evaluate"] == "通过 7/8 项"
+    assert all(s["status"] in ("done", "skipped") for s in j["steps"])
+    # EVP_FAST_EFFORT (default low) reaches research and storyboard in fast mode
+    assert w.efforts == {"research": "low", "storyboard": "low"}
+    assert _steps(j)["captions"]["label"].startswith("Polly 词级时间")
+
+
+def test_fast_without_cached_kit_uses_make_kit(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch, review_plan=[[]])
+    w.kits.clear()
+    jid, _ = _create(monkeypatch, mode="fast", style_preset="blueprint")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "done", j.get("error")
+    assert "make_kit" in w.calls and w.fast_ctx.style["preset"] == "blueprint"
+
+
+def test_fast_critical_path(monkeypatch):
+    """research -> storyboard -> narrate (+ speech marks) -> scene_code -> review -> capture ->
+    compose; Whisper captions run next to scene_code / review and only gate compose."""
+    _clear_env(monkeypatch)
+    w = World(monkeypatch)
+    w.captions_sleep, w.review_sleep = 0.6, 0.2
+    jid, _ = _create(monkeypatch, mode="fast", style_preset="dark-keynote")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "done", j.get("error")
+    st = _steps(j)
+    path = ["research", "storyboard", "narrate", "scene_code", "review", "capture", "compose"]
+    for a, b in zip(path, path[1:]):
+        assert st[b]["started"] >= st[a]["ended"], (a, b)
+    cap = st["captions"]
+    assert cap["status"] == "done" and cap["started"] >= st["narrate"]["ended"]
+    # off the critical path: scene code and review start before Whisper has finished
+    assert st["scene_code"]["started"] < cap["ended"]
+    assert st["review"]["started"] < cap["ended"]
+    assert st["compose"]["started"] >= cap["ended"]  # captions.ass is burnt in by compose
+    # every step has wall times in job.json
+    for k in path + ["captions", "mix", "evaluate"]:
+        assert st[k]["ended"] >= st[k]["started"] > 0, k
+
+
+def test_fine_design_runs_next_to_narration(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch, review_plan=[[]])
+    w.design_sleep = 0.4
+    jid, _ = _create(monkeypatch, mode="fine")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "done", j.get("error")
+    st = _steps(j)
+    assert st["design"]["started"] < st["narrate"]["ended"]  # contract §1
+    assert st["design"]["started"] >= st["storyboard"]["ended"]
+    assert st["scene_agents"]["started"] >= st["design"]["ended"]
+    assert w.design_args[0]["frames"] != FRAMES  # estimated
+    log = (pipeline.job_dir(jid) / "pipeline.log").read_text()
+    assert "estimate_frames: estimated" in log and "real [40, 50, 45, 35]" in log
+
+
+def test_fine_revision_redoes_kit_from_preset(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch, review_plan=[[]])
+    jid, _ = _create(monkeypatch, mode="fine", sample_review=True, style_preset="dark-keynote")
+    t = threading.Thread(target=REAL_RUN, args=(jid,), daemon=True)
+    t.start()
+    _wait(jid, lambda j: j["status"] == "waiting_review")
+    client.post(f"/api/jobs/{jid}/sample-review", json={"action": "revise", "note": "冷色"})
+    _wait(jid, lambda j: j["status"] == "waiting_review" and len(w.design_args) == 2)
+    client.post(f"/api/jobs/{jid}/sample-review", json={"action": "approve"})
+    t.join(20)
+    assert pipeline.read_job(jid)["status"] == "done"
+    assert w.design_args[0]["cached"] == w.kits["dark-keynote"]
+    assert w.design_args[1]["cached"] is None and w.design_args[1]["preset"] == "dark-keynote"
+    assert w.design_args[1]["frames"] == FRAMES  # the revision sees the real frames
+
+
+def test_speech_marks_failure_falls_back_to_whisper(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch, review_plan=[[]])
+    w.marks_fail = True
+    jid, _ = _create(monkeypatch, mode="fast", captions=False, style_preset="dark-keynote")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "done", j.get("error")
+    st = _steps(j)
+    assert st["captions"]["status"] == "done"  # needed for the beats
+    assert st["scene_code"]["started"] >= st["captions"]["ended"]
+    assert "关键词对齐 2/2" in st["captions"]["note"]
+    assert not (pipeline.job_dir(jid) / "words_marks.json").exists()
+
+
+def test_captions_failure_fails_job(monkeypatch):
+    _clear_env(monkeypatch)
+    w = World(monkeypatch, review_plan=[[]])
+    real = pipeline._sh
+
+    def sh(args, cwd, log):
+        if Path(str(args[1])).name == "captions.py":
+            raise RuntimeError("whisper died")
+        return real(args, cwd, log)
+    monkeypatch.setattr(pipeline, "_sh", sh)
+    jid, _ = _create(monkeypatch, mode="fast", style_preset="dark-keynote")
+    REAL_RUN(jid)
+    j = pipeline.read_job(jid)
+    assert j["status"] == "failed" and "whisper died" in j["error"]
+    assert _status(j)["captions"] == "failed" and "compose" not in w.calls
+
+
+# ---------------------------------------------------------------- speech marks -> words
+
+
+def test_words_from_marks_offsets_and_beats():
+    from app.canvas import storyboard as sb, timing
+    scenes = [{"id": "a", "narration": "天空，是蓝色的。", "beats": [{"word": "蓝色", "cue": "c"}]},
+              {"id": "b", "narration": "GPU 很快", "beats": [{"word": "很快", "cue": "d"}]}]
+    marks = [[{"time": 50, "type": "word", "value": "天空"}, {"time": 400, "type": "word", "value": "是"},
+              {"time": 600, "type": "word", "value": "蓝色"}, {"time": 900, "type": "word", "value": "的"}],
+             [{"time": 0, "type": "word", "value": "GPU"}, {"time": 500, "type": "word", "value": "很快"}]]
+    words = timing.words_from_marks(scenes, marks, [60, 45], lead=450)
+    a = [x for x in words if x["scene"] == "a"]
+    assert "".join(x["text"] for x in a) == "天空，是蓝色的。"
+    assert a[0]["start"] == 0.5 and a[3]["start"] == 1.05  # lead 0.45 + mark 0.6
+    b = [x for x in words if x["scene"] == "b"]
+    assert b[0]["start"] >= 2.0 + 0.45  # scene b starts after 60 frames
+    beats = sb.compute_beats(scenes, [60, 45], words)
+    assert [(x["scene"], x["word"]) for x in beats] == [("a", "蓝色"), ("b", "很快")]
+    assert beats[0]["frame"] == round(1.05 * 30)
+
+
+def test_speech_marks_uses_narrate_ssml():
+    from app.canvas import timing
+    import io
+    seen = {}
+
+    class Client:
+        def synthesize_speech(self, **k):
+            seen.update(k)
+            body = '{"time":6,"type":"word","start":7,"end":13,"value":"天空"}\n' \
+                   '{"time":300,"type":"sentence","start":0,"end":9,"value":"x"}\n'
+            return {"AudioStream": io.BytesIO(body.encode())}
+    m = timing.speech_marks("天空 GPU", voice="Zhiyu", client=Client())
+    assert m == [{"time": 6, "type": "word", "start": 7, "end": 13, "value": "天空"}]
+    assert seen["OutputFormat"] == "json" and seen["SpeechMarkTypes"] == ["word"]
+    assert seen["TextType"] == "ssml" and seen["Engine"] == "neural"
+    assert seen["Text"] == timing._narrate().to_ssml("天空 GPU", timing._narrate().load_lexicon())
+
+
+# ---------------------------------------------------------------- parallel capture
+
+
+def test_capture_chunks():
+    assert pipeline.capture_chunks(1650, 4) == [(0, 413), (413, 826), (826, 1239), (1239, 1650)]
+    assert pipeline.capture_chunks(170, 4) == [(0, 170)]  # short page: one chunk
+    assert pipeline.capture_chunks(200, 4) == [(0, 100), (100, 200)]
+    for total in (1, 89, 90, 181, 1799, 5400):
+        ch = pipeline.capture_chunks(total, 4)
+        assert ch[0][0] == 0 and ch[-1][1] == total and len(ch) <= 4
+        assert all(a[1] == b[0] for a, b in zip(ch, ch[1:]))
+
+
+def test_merge_errors():
+    got = pipeline._merge_errors([[{"scene": "s1", "error": "x", "frame": 5, "count": 3}],
+                                  [{"scene": "s1", "error": "x", "frame": 90, "count": 2},
+                                   {"scene": "s2", "error": "y", "frame": 120}], []])
+    assert got == [{"scene": "s1", "error": "x", "frame": 5, "count": 5},
+                   {"scene": "s2", "error": "y", "frame": 120, "count": 1}]
+
+
+def test_capture_parallel_real(tmp_path, monkeypatch):
+    """Real Chromium: 3 chunks of a 4-scene page, lossless concat, frame count checked, draw()
+    errors of the fallback scene merged; the frames match a single-process capture."""
+    from app.canvas import page
+    ctx = FakeCtx(d=tmp_path, scenes=SCENES, frames=FRAMES, width=160, height=90, beats=[],
+                  facts={}, style={"theme": {"bg": "#101820"}}, kit_js=KIT)
+    pipeline._canvas_index({"ctx": ctx, "codes": {"s1": draw_js("#0000ff"), "s2": SAMPLE,
+                                                  "s3": None, "s4": draw_js("#00ff00")}})
+    log = tmp_path / "pipeline.log"
+    total = sum(FRAMES)
+    monkeypatch.setattr(pipeline, "MIN_CHUNK_FRAMES", 30)
+    n = pipeline.capture_parallel(tmp_path, "index.html", "silent.mp4", total, 160, 90, log,
+                                  errors_out="capture_errors.json", n=3)
+    pipeline._sh([pipeline.PY, pipeline.SCRIPTS / "capture_html.py", "index.html",
+                  "single.mp4", "--frames", total, "--size", "160x90"], tmp_path, log)
+    assert n == 3
+    assert pipeline._video_frames(tmp_path / "silent.mp4") == total
+    assert not (tmp_path / "capture_chunks").exists()
+    errs = json.loads((tmp_path / "capture_errors.json").read_text())
+    assert [(e["scene"], e["count"]) for e in errs] == [("s3", 45)]
+    assert "capture: 3 chunks" in log.read_text()
+    from app.canvas import evaluate as ev
+    a = ev.grey_frames(tmp_path / "silent.mp4", width=32, fps=30)
+    b = ev.grey_frames(tmp_path / "single.mp4", width=32, fps=30)
+    assert a.shape == b.shape and float(abs(a.astype(float) - b.astype(float)).mean()) < 2.0
+
+
+def test_capture_html_range_is_backward_compatible(tmp_path):
+    html = tmp_path / "p.html"
+    html.write_text("<canvas id=c width=64 height=36></canvas><script>window.seek = async f => "
+                    "{const x = document.getElementById('c').getContext('2d'); x.fillStyle = "
+                    "'rgb(' + f * 10 + ',0,0)'; x.fillRect(0, 0, 64, 36)};</script>")
+    log = tmp_path / "log"
+    pipeline._sh([pipeline.PY, pipeline.SCRIPTS / "capture_html.py", html, "all.mp4",
+                  "--frames", 12, "--size", "64x36"], tmp_path, log)
+    pipeline._sh([pipeline.PY, pipeline.SCRIPTS / "capture_html.py", html, "part.mp4",
+                  "--frames", 12, "--size", "64x36", "--start", 4, "--end", 9], tmp_path, log)
+    assert pipeline._video_frames(tmp_path / "all.mp4") == 12
+    assert pipeline._video_frames(tmp_path / "part.mp4") == 5
+    with pytest.raises(RuntimeError):
+        pipeline._sh([pipeline.PY, pipeline.SCRIPTS / "capture_html.py", html, "bad.mp4",
+                      "--frames", 12, "--start", 12], tmp_path, log)
+
+
+# ---------------------------------------------------------------- API + workflow node
+
+
+def test_presets_api():
+    from app.canvas import presets
+    rows = client.get("/api/presets").json()
+    assert [r["id"] for r in rows] == presets.ids()
+    r0 = next(r for r in rows if r["id"] == "dark-keynote")
+    assert r0["preview"] == "/api/presets/dark-keynote/preview" and r0["name"]
+    r = client.get(r0["preview"])
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert r.content[:2] == b"\xff\xd8"
+    for bad in ("nope", "..%2F__init__", "dark-keynote.json", "%2E%2E"):
+        _refused(client.get(f"/api/presets/{bad}/preview"), bad)
+
+
+def test_job_in_mode_and_preset(monkeypatch):
+    got = {}
+    monkeypatch.setattr(pipeline, "create_job", lambda *a, **k: got.update(k) or {"id": "x"})
+    base = {"topic": "天空为什么是蓝色", "music": "none"}
+    assert client.post("/api/jobs", json=base).status_code == 201
+    assert got["mode"] is None and got["style_preset"] == "auto"
+    r = client.post("/api/jobs", json={**base, "mode": "fine", "style_preset": "blueprint"})
+    assert r.status_code == 201 and got["mode"] == "fine" and got["style_preset"] == "blueprint"
+    assert client.post("/api/jobs", json={**base, "mode": "slow"}).status_code == 422
+    assert client.post("/api/jobs", json={**base, "style_preset": "no-such"}).status_code == 422
+    assert client.post("/api/jobs", json={**base, "style_preset": "../x"}).status_code == 422
+
+
+def test_workflow_node_mode_params(monkeypatch):
+    from app.workflows import nodes
+    ps = nodes.NODES["explainer.video"]["params"]
+    assert ps["mode"]["enum"] == ["fast", "fine"] and ps["mode"]["default"] == "fast"
+    assert ps["style_preset"]["default"] == "auto"
+    got = {}
+    monkeypatch.setattr(nodes.pipeline, "create_job", lambda *a, **k: got.update(k))
+    monkeypatch.setattr(nodes.pipeline, "read_job",
+                        lambda jid: {"status": "failed", "error": "stop here"})
+    params = {k: v["default"] for k, v in ps.items()}
+    params.update(mode="fine", style_preset="paper-ink")
+    ctx = SimpleNamespace(meta={}, note=lambda m: None, dir=Path("."))
+    with pytest.raises(RuntimeError, match="stop here"):
+        nodes.NODES["explainer.video"]["run"]({"topic": "天空"}, params, ctx)
+    assert got["mode"] == "fine" and got["style_preset"] == "paper-ink"

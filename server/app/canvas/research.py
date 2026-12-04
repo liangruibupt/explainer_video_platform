@@ -74,7 +74,8 @@ def _request(topic: str, brief: str, language: str) -> str:
     return s
 
 
-def plan_queries(topic: str, brief: str, language: str, max_queries: int = 4, log=None) -> list[str]:
+def plan_queries(topic: str, brief: str, language: str, max_queries: int = 4, log=None,
+                 effort: str | None = None) -> list[str]:
     """Search queries: URLs found in the brief first, then up to max_queries from Opus.
 
     A failed planning call falls back to the topic itself."""
@@ -82,7 +83,7 @@ def plan_queries(topic: str, brief: str, language: str, max_queries: int = 4, lo
     qs: list[str] = []
     try:
         reply = llm.ask(QUERY_SYSTEM.format(n=max_queries), _request(topic, brief, language),
-                        max_tokens=800)
+                        max_tokens=800, **llm.effort_kw(effort))
         qs = [str(q).strip() for q in _json_obj(reply).get("queries") or [] if str(q).strip()]
     except Exception as e:
         _say(log, f"research: query planning failed ({e}); searching the topic")
@@ -167,8 +168,10 @@ def _sheet(obj: dict, results: list[dict] | None) -> tuple[str, list[dict], str,
             _clean(obj.get("angle"), 400))
 
 
-def research(topic: str, brief: str, language: str, log=None, *, max_queries: int = 4) -> dict:
-    """The facts.json object (contract §5). Never raises for search failures."""
+def research(topic: str, brief: str, language: str, log=None, *, max_queries: int = 4,
+             effort: str | None = None) -> dict:
+    """The facts.json object (contract §5). Never raises for search failures. effort: Bedrock
+    output_config.effort of both Opus calls (fast mode: "low"); None = model default."""
     out = {"searched": False, "error": None, "queries": [], "summary": "", "facts": [],
            "audience": "", "angle": ""}
     results: list[dict] = []
@@ -176,7 +179,7 @@ def research(topic: str, brief: str, language: str, log=None, *, max_queries: in
         out["error"] = "联网检索未配置"
         _say(log, "research: web search not configured")
     else:
-        queries = plan_queries(topic, brief, language, max_queries, log)
+        queries = plan_queries(topic, brief, language, max_queries, log, effort=effort)
         out["queries"] = queries
         results, errors = run_searches(queries, log)
         out["searched"] = bool(results)
@@ -190,11 +193,11 @@ def research(topic: str, brief: str, language: str, log=None, *, max_queries: in
         if results:
             reply = llm.ask(FACTS_SYSTEM.format(language=language, max_facts=MAX_FACTS),
                             f"{req}\n\nSearch results:\n\n{_results_block(results)}",
-                            max_tokens=4000)
+                            max_tokens=4000, **llm.effort_kw(effort))
             summary, facts, audience, angle = _sheet(_json_obj(reply), results)
         else:
             reply = llm.ask(FALLBACK_SYSTEM.format(language=language, max_facts=MAX_FACTS),
-                            req, max_tokens=3000)
+                            req, max_tokens=3000, **llm.effort_kw(effort))
             summary, facts, audience, angle = _sheet(_json_obj(reply), None)
     except Exception as e:
         _say(log, f"research: fact sheet failed: {e}")

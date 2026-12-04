@@ -1,0 +1,38 @@
+{
+ "id": "paper-ink",
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 19844,
+ "motifs": [
+  "inkCard",
+  "inkNode",
+  "brushMark",
+  "keyword",
+  "vtext",
+  "mountains"
+ ],
+ "kit_seconds": 228,
+ "cost_usd": 1.094,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 87664,
+ "draw_seconds": 108,
+ "usage": {
+  "kits": {
+   "input_tokens": 6663,
+   "output_tokens": 27773,
+   "calls": 1,
+   "cost_usd": 0.728
+  },
+  "previews": {
+   "input_tokens": 21271,
+   "output_tokens": 10384,
+   "calls": 1,
+   "cost_usd": 0.366
+  }
+ }
+}

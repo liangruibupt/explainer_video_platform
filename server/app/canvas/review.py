@@ -202,13 +202,14 @@ def parse_review(text: str, scene_ids: list[str]) -> tuple[dict | None, str]:
 
 
 def global_review(ctx: "WorkContext", codes: dict, groups: list[list[int]], log=None,
-                  *, rounds: int = 1) -> dict:
+                  *, rounds: int = 1, effort: str | None = None) -> dict:
     """Writes review/sheet.jpg (all stills; review/sheet_<k>.jpg are the parts sent when the
     stills need more than one image) and review/global.json, and returns that object:
     {issues, summary, rounds, stills, groups, render_errors, parse_error}.
     draw() errors become `empty` error issues (the frame showed the title-card fallback).
     A vision answer that is not JSON is retried once; if it fails again, issues holds only
-    the render-error issues and parse_error says why. Never raises for model/parse failures."""
+    the render-error issues and parse_error says why. Never raises for model/parse failures.
+    effort: Bedrock output_config.effort of the vision call (fast mode "low"); None = default."""
     from .. import llm
     say = log or (lambda *_: None)
     d = Path(ctx.d)
@@ -239,12 +240,13 @@ def global_review(ctx: "WorkContext", codes: dict, groups: list[list[int]], log=
     prompt = build_prompt(ctx, groups, stills, len(sheets), errors or [])
     parsed, perr = None, ""
     try:
-        text = llm.ask_images(SYSTEM, prompt, sheets, max_tokens=4000, long_side=1568)
+        eff = llm.effort_kw(effort)
+        text = llm.ask_images(SYSTEM, prompt, sheets, max_tokens=4000, long_side=1568, **eff)
         parsed, perr = parse_review(text, ids)
         if parsed is None:
             say(f"统一检查：返回的不是 JSON（{perr}），重试一次")
             text = llm.ask_images(SYSTEM, prompt + "\n\n" + RETRY, sheets, max_tokens=4000,
-                                  long_side=1568)
+                                  long_side=1568, **eff)
             parsed, perr = parse_review(text, ids)
     except Exception as e:  # noqa: BLE001 - a failed review must not fail the job
         perr = f"vision call failed: {e}"[:300]

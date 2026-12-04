@@ -1,0 +1,195 @@
+{
+ "theme": {
+  "bg": "#111418",
+  "ink": "#ece9e1",
+  "dim": "#7d8590",
+  "accent": "#f7c548",
+  "accent2": "#58c4dd",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.06,
+  "subtitle": 0.044,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 14,
+  "out_frames": 12,
+  "enter": "线条描出 / 公式逐项淡入",
+  "exit": "fade",
+  "rule": "每段从空白深色背景开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeInOutCubic",
+  "beat_lead_frames": 5,
+  "rhythm": "图形做真实的变换（移动、拼合、伸缩）而不是淡入淡出替换；公式一项一项出现，最后定格"
+ },
+ "motifs": [
+  {
+   "name": "几何节点",
+   "helper": "node",
+   "desc": "蓝色描边圆角块，边框按 t 逐步描出，内部淡蓝填充，标签居中自动换行；表示一个对象、模块、概念或步骤。opts.hi=true 时变黄，表示当前正在讲的那一个"
+  },
+  {
+   "name": "步骤标记",
+   "helper": "marker",
+   "desc": "带序号的圆圈，圆弧按 t 画出；on=true 时填黄色，表示当前步骤，其余为灰色描边。用于步骤、列表序号、时间线节点"
+  },
+  {
+   "name": "花括号",
+   "helper": "brace",
+   "desc": "按 t 描出的横向花括号，可带黄色说明文字；用来把几个元素归为一组或标注一段跨度。up=true 时开口朝下（括号位于元素上方）"
+  },
+  {
+   "name": "高亮下划线",
+   "helper": "underline",
+   "desc": "从左向右扫出的黄色粗线，标出当前讲到的词、数字或公式项"
+  },
+  {
+   "name": "大数字",
+   "helper": "counter",
+   "desc": "从 from 计数到 to 的大号数字，默认黄色；由 t 控制计数进度，结束后定格。用于关键数字和百分比"
+  },
+  {
+   "name": "数值条",
+   "helper": "bar",
+   "desc": "灰色细框轨道加蓝色填充，按 t 伸长（vertical 时自下而上）；用于比例、进度和柱状对比"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的场景标题；opts {f, sub, align, color, alpha}；传入 f 时按 enter 淡入并上浮"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "按 measureText 定尺寸的文字块，按 maxW（总宽）换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}；fill/stroke 为 null 时不画，默认极淡填充加灰色细边"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行短文字；opts {size, weight, color, align, baseline, alpha, maxW}；超出 maxW 时缩小字号，但不低于 H*0.03"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头，画到 opts.t；opts {t, color, width, head, dash, alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，默认 easeInOutCubic；kind 可取 linear|easeOutCubic|easeInCubic|easeInOutCubic|easeOutQuad"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "元素从第 at 帧开始、经 dur 帧（默认 24）完成的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧号"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames；该词没有时间信息时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 帧内从 0 到 1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，最后 out_frames 帧内降到 0；所有元素都乘以它"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "带种子的伪随机数生成器"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "用当前 ctx.font 换行：中文按字、拉丁文按词，'\\n' 强制换行，不丢字符"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight) -> css font string",
+   "desc": "kind 为 title|subtitle|label|small（H 的比例）或像素数字"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h, W, H}",
+   "desc": "可用区域：去掉左右和顶部边距，y1 在字幕区之上"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "几何节点，(x,y) 为中心；opts {t, alpha, label, hi, color, size, radius}"
+  },
+  {
+   "name": "marker",
+   "sig": "marker(ctx, x, y, size, opts)",
+   "desc": "序号圆圈，size 为直径；opts {t, alpha, n, on}"
+  },
+  {
+   "name": "brace",
+   "sig": "brace(ctx, x, y, w, opts)",
+   "desc": "从 x 到 x+w、位于 y 处的花括号；opts {t, alpha, depth, up, color, label}"
+  },
+  {
+   "name": "underline",
+   "sig": "underline(ctx, x, y, w, opts)",
+   "desc": "黄色高亮下划线，从左扫到 w*t；opts {t, alpha, color, width}"
+  },
+  {
+   "name": "counter",
+   "sig": "counter(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "大数字，size 为像素字号；opts {from, to, t, dec, prefix, suffix, color, align, alpha}"
+  },
+  {
+   "name": "bar",
+   "sig": "bar(ctx, x, y, w, h, opts)",
+   "desc": "数值条，(x,y) 为左上角；opts {t, vertical, color, alpha, track}"
+  },
+  {
+   "name": "grid",
+   "sig": "grid(ctx, step, opts)",
+   "desc": "安全区内的极淡坐标网格（dim，默认 6%）；opts {t, alpha}；只在有坐标图的场景使用"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "axes",
+   "sig": "axes(ctx, x0, y0, w, h, n, o)",
+   "desc": "画风预置 math-dark：axes with ticks: origin (x0,y0) bottom-left, size w,h, n ticks; o {t, color, xLabel, yLabel}"
+  },
+  {
+   "name": "plotFn",
+   "sig": "plotFn(ctx, fn, x0, y0, w, h, o)",
+   "desc": "画风预置 math-dark：plot fn(u) for u in [0,1] -> v in [0,1] inside the axes box, drawn up to t; o {color, width, t}"
+  },
+  {
+   "name": "formula",
+   "sig": "formula(ctx, parts, cx, y, o)",
+   "desc": "画风预置 math-dark：formula: parts [{s, hi}] in serif italic, centred at cx, highlighted parts in accent; o {size, alpha, upto}"
+  }
+ ],
+ "notes": "画风预置 math-dark（深色数学动画）：深灰黑底、蓝黄两色、坐标轴与函数曲线逐步画出、公式逐项出现，3Blue1Brown 式，适合数学、物理与算法原理\n颜色含义：蓝 accent2 = 对象、几何体、模块、数据本身；黄 accent = 当前正在讲的量、项或步骤（同一时刻只高亮一处）；ink = 正文和标题；dim = 坐标轴、轨道、未激活的元素和说明小字。背景为纯色平涂，不画纹理、发光、图标或装饰面板；panel 只作为极淡的文字托底使用，优先用 label 加几何图形。布局：标题位于左上安全边距（safe().x0, y0）；主图放在标题下方到 safe().y1 之间并水平居中；横向排列 3-4 个元素时等分 safe().w，元素间距不小于 H*0.05；说明小字放在元素下方 H*0.06 处。底部 16% 只留给字幕。节奏：一次只变换一件东西；节点用 t 描边入场（20-40 帧，easeInOutCubic），箭头随后从起点画到终点，文字在 p=0.6 前全部出现并保持到结束；节拍元素从 beatAt(word, 回退帧) 开始；高亮用位移、伸缩或颜色过渡表现，不要瞬间切换；最后 out_frames 帧内所有元素乘以 exit(f,n) 一起淡出。密度：每屏不超过 6 个主元素，每个元素的文字不超过两行。",
+ "preset": "math-dark"
+}

@@ -6,7 +6,7 @@
 
 | 能力 | 怎么做 | 入口 |
 |---|---|---|
-| 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间设计画面 → 样张与设计约定 → 多个 sub-agent 并行写绘制代码并自查 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[Canvas sub-agent 流程](docs/CANVAS_AGENTS.md) |
+| 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间让画面卡点 → 写绘制代码 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。Canvas 有快速（约 2 分钟、$1）和精细（样张 + 并行 sub-agent，约 11 分钟、$3.6）两种模式，12 个画风可选。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[两种模式](docs/CANVAS_AGENTS.md#两种模式)、[画风预置](docs/CANVAS_PRESETS.md) |
 | 动效编辑 | Remotion 作品可以在剪映式编辑器里改文案、镜头和配音，Opus 助手按一句话改参数或重写一段画面 | [动效编辑器](#动效编辑器) |
 | 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
 | 编排 | 节点图工作流：缓存、人工审核、候选数、拖拽编辑器，一句话让 Agent 生成或修改工作流 | [工作流](#工作流) |
@@ -31,6 +31,7 @@
 | ![对话创作](docs/media/screens/chat.png)<br>对话创作：说一句话生成插画，再说「改成夜景」只重跑需要的节点 | ![工作流](docs/media/screens/workflow_candidates.png)<br>工作流运行：节点状态、缓存命中和图像候选 |
 | ![编辑器](docs/media/screens/editor.png)<br>拖拽编辑器：节点库、连线和参数面板 | ![数字人](docs/media/screens/avatar.png)<br>数字人：场景预设、模型选择和生成记录 |
 | ![反馈与改进](docs/media/screens/feedback_proposal.png)<br>改进提案：diff、改前改后 QC 对比和 PR 链接 | ![设置](docs/media/screens/settings.png)<br>设置：各 GPU 模块的实例状态和自动关机 |
+| ![Canvas 快速模式和画风](docs/media/canvas-agents/workbench-modes-fast.jpg)<br>Canvas 快速 / 精细切换和画风卡片（[两种模式](docs/CANVAS_AGENTS.md#两种模式)、[画风预置](docs/CANVAS_PRESETS.md)） | ![Canvas 精细模式](docs/media/canvas-agents/workbench-modes-fine.jpg)<br>精细模式多一个「样张需人工确认」 |
 
 ## 快速开始
 
@@ -91,13 +92,16 @@ flowchart LR
 1. 写一句主题，选时长（30–120 秒）、横屏或竖屏。
 2. 理解需求并联网检索（Amazon Bedrock AgentCore Web Search）：Opus 写检索词，只保留有出处的事实，作品页列出资料来源。
 3. Opus 5.5 写旁白和分镜，每段标出关键词（beat）和这时画面上要出现什么。
-4. Polly 合成旁白：多音字按拼音读（如调优），英文词按英语读，缩写逐个字母读。每段时长由真实语音长度决定；Whisper 的字级时间把每个关键词换算成帧，画面在说到这个词时变化。
-5. Canvas 渲染时，画面由多个 sub-agent 并行完成（[docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）：
-   - **样张与设计约定**：Opus 挑信息最密的一段写样张，同时写出 `style.json`（配色、字号、安全区、转场）和共用画法库 `kit.js`，自己截图检查最多 2 轮。勾选「样张需人工确认」时，任务停下等你通过或带意见重做。
+4. Polly 合成旁白：多音字按拼音读（如调优），英文词按英语读，缩写逐个字母读。每段时长由真实语音长度决定；Polly 的词级时间把每个关键词换算成帧，画面在说到这个词时变化。
+5. Canvas 渲染时选模式和画风（[docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md#两种模式)）：
+   - **画风**：12 个预置（暗场发布会、宣纸白描、黑板粉笔、白板马克笔、工程蓝图、3B1B 式数学……）或「自动」按主题挑，工作台里是带预览图的卡片（[docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md)）。每个预置的设计约定和画法库预先生成好，配色和字号固定。
+   - **快速**（默认）：每段一次 Opus 调用，全部段落同时写，一次统一检查自动修 error，4 路并行渲染。实测 60 秒横屏 129–147 秒、Bedrock $0.88–1.20；45 秒竖屏 128 秒、$1.02。
+   - **精细**：画面由多个 sub-agent 并行完成，实测 60 秒横屏 646 秒（约 11 分钟）、$3.64：
+   - **样张**：Opus 挑信息最密的一段，在画风的 `style.json` 和共用画法库 `kit.js` 上写样张，自己截图检查，第一轮没问题就不跑第二轮；分镜写好就开始，和配音并行。勾选「样张需人工确认」时，任务停下等你通过或带意见重做。
    - **并行分镜**：每个 sub-agent 负责相邻 2–3 段，循环执行写代码 → 静态检查 → 渲染截图 → 自己看 → 改，满意了再提交。
    - **统一检查**：全片总览图 + 组与组交界的帧，一次视觉调用找风格不一致、重叠、出界、压字幕，问题交回原来的 sub-agent 改。
-   - **评估**：音画时长、帧数、标题卡兜底、旁白和音乐电平、长时间静止、关键词时刻画面是否变化、字幕覆盖率，写成评估报告。
-   - 实测 60 秒横屏一支约 15–17 分钟、Bedrock 约 $3.3；设 `EVP_CANVAS_AGENTS=0` 可回到旧流程（每段一次 Opus 调用，约 3 分钟、$0.6）。
+   - **评估**（两种模式都跑）：音画时长、帧数、标题卡兜底、旁白和音乐电平、长时间静止、关键词时刻画面是否变化、字幕覆盖率，写成评估报告。
+   - 5 个题目的盲评里，人的打分新旧流程持平（2:2:1），新流程贵 5 倍、慢 3 倍，所以两种都留。设 `EVP_FAST_EXTRAS=0` 回到最早的单次调用流程（不检索、不用画风、不检查）。
 6. Whisper 生成逐字高亮字幕。音效按帧放置，背景音乐在人声出现时自动压低。
 7. 可选背景：例如北宋地图，地点按经纬度标在正确位置（见 [苏轼示例](examples/sushi-8-places/)）。
 8. 可选 AI 素材，和配音同时生成：
@@ -110,7 +114,7 @@ flowchart LR
 
 | 渲染方式 | 画面 | 检查 | 说明 |
 |---|---|---|---|
-| Canvas（默认） | 每段一个 Canvas 2D `draw()` 函数，共用同一份设计约定和 `kit.js`，由并行的 sub-agent 写成；Playwright 逐帧截图 | sub-agent 自己截图检查；全片统一检查；评估报告。写坏的段落换成标题卡 | [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) |
+| Canvas（默认） | 每段一个 Canvas 2D `draw()` 函数，共用画风预置的设计约定和 `kit.js`；快速模式每段一次 Opus 调用，精细模式由并行的 sub-agent 写成；Playwright 4 路并行逐帧截图 | 全片统一检查（精细模式另有样张和 sub-agent 自查）；评估报告。写坏的段落换成标题卡 | [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)、[docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md) |
 | Remotion 动效卡 | Opus 从 [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) 的 122 张镜头配方卡里给每段挑一张，写成 React 组件 | 版面检查：每段 5 张截图，一次视觉调用找出裁切、重叠、侵入字幕区等问题，有明显问题就带着清单重写一次（`EVP_LAYOUT_CHECK=0` 关闭） | [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md) |
 | 3D 白模预演 | Opus 规划带真实尺寸（米）的 3D 资产、布景和每段的镜头，时间点写成旁白里的字（例如「点火」）；Remotion + three.js 在 CPU 上渲染 | 镜头编译器把字换算成帧，逐帧检查相机穿模、目标出画、跳变；有 error 的镜头让 Opus 重写，最多 2 轮，还不行换成自动环绕镜头 | [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md) |
 
@@ -215,7 +219,7 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | 4 | 进阶界面：对话创作、引导创作、拖拽工作流编辑器 + 候选数、素材库与项目、任务中心与通知、设置 | 已完成（[PR #19](https://github.com/liangruibupt/explainer_video_platform/pull/19)，真实 GPU 验收：对话出图、模板出 MV 并选候选、编辑器改参数重跑）。还没做：深色主题的样式；按模块统计成本要先在付款账户激活 `project` / `module` 成本分配标签 |
 | 5 | 差评驱动的 skill 自动改进（以 PR 形式提交，人工批准） | 已完成：不满意按钮、快照与质检、Opus 分析、聚类、起草 PR、改前改后对比（实测见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节） |
 | 6 | 3D 白模预演：参数化 / 图生 3D 资产、按旁白卡点的镜头、逐镜头检查和渲染 | 已完成，见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、图生 3D 实测见 [docs/MESH.md](docs/MESH.md) |
-| 7 | Canvas sub-agent 流程：联网检索、按词级时间设计分镜、样张与设计约定（可人工确认）、并行自查 sub-agent、统一检查、自动评估 | 已完成（[PR #57](https://github.com/liangruibupt/explainer_video_platform/pull/57)，见 [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）。进行中：5 个题目的新旧流程盲评；Canvas 画风预置（来自 awesome-opus5-5-videos 和 video-shotcraft）；设计步骤提速 |
+| 7 | Canvas sub-agent 流程：联网检索、按词级时间设计分镜、样张与设计约定（可人工确认）、并行自查 sub-agent、统一检查、自动评估 | 已完成（[PR #57](https://github.com/liangruibupt/explainer_video_platform/pull/57)，见 [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）。5 个题目的新旧流程盲评已完成（[结果](docs/CANVAS_AGENTS.md#为什么分成两种盲评2026-12-04)）；据此分成快速 / 精细两种模式、12 个画风预置（来自 awesome-opus5-5-videos 和 video-shotcraft，[docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md)）、精细模式设计步骤提速，见 feat/canvas-modes 的 PR |
 
 ## 目录
 
@@ -223,7 +227,8 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 |---|---|
 | [skills/explainer-video-pipeline/](skills/explainer-video-pipeline/) | 基础版 skill：`SKILL.md`、脚本、示例 |
 | [server/](server/)、[web/](web/) | 工作室：FastAPI 后端，React 前端 |
-| [server/app/canvas/](server/app/canvas/) | Canvas sub-agent 流程：检索、分镜与关键词、样张与设计约定、并行 sub-agent、统一检查、评估 |
+| [server/app/canvas/](server/app/canvas/) | Canvas 两种模式：检索、分镜与关键词、快速模式（`fast.py`）、样张与设计约定、并行 sub-agent、统一检查、评估 |
+| [server/app/canvas/presets/](server/app/canvas/presets/) | 12 个画风预置：预置定义、缓存的 `style.json` + `kit.js`、预览图、生成脚本 `build_kits.py` |
 | [server/app/previs/](server/app/previs/) | 3D 白模预演：规划、参数化资产构建、镜头编译和检查、Remotion 工程 |
 | [infra/gpu_ec2/](infra/gpu_ec2/) | EC2 GPU 后端：模块配置、worker、控制脚本、最小权限角色脚本 |
 | [infra/image/](infra/image/)、[infra/video/](infra/video/)、[infra/music/](infra/music/) | 三个模块的推理容器；SageMaker 部署脚本作为 g5/g4dn 的备用方案 |
@@ -235,10 +240,11 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | [examples/](examples/) | 样例作品和数字人测试结果 |
 | [docs/STUDIO.md](docs/STUDIO.md) | 工作室的功能、制作步骤、接口和运行方式 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 平台总体设计：架构、GPU 后端选择、工作流、对话创作、自我改进、阶段与验收 |
-| [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) | Canvas sub-agent 流程：为什么这样设计、步骤、工具循环、人工确认、检索、评估、实测和新旧对比 |
+| [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) | Canvas 两种模式：盲评结果、快速 / 精细的做法和实测；sub-agent 流程的设计、步骤、工具循环、人工确认、检索、评估 |
+| [docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md) | 画风预置：12 个预置的预览、来源与许可、怎么选、缓存 kit 的格式和生成 |
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 工作流：格式、节点、编排器、缓存、审核、候选数、Agent 生成、接口和实测 |
 | [docs/IMAGE.md](docs/IMAGE.md)、[docs/VIDEO.md](docs/VIDEO.md)、[docs/MUSIC.md](docs/MUSIC.md)、[docs/AVATAR.md](docs/AVATAR.md)、[docs/MESH.md](docs/MESH.md) | 各生成模块的设计和实测数据 |
-| [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)、[docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)、[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)、[docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)、[docs/PHASE4_CONTRACTS.md](docs/PHASE4_CONTRACTS.md)、[docs/PHASE5_CONTRACTS.md](docs/PHASE5_CONTRACTS.md)、[docs/CANVAS_AGENTS_CONTRACT.md](docs/CANVAS_AGENTS_CONTRACT.md) | 各功能并行开发时的接口约定 |
+| [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)、[docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)、[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)、[docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)、[docs/PHASE4_CONTRACTS.md](docs/PHASE4_CONTRACTS.md)、[docs/PHASE5_CONTRACTS.md](docs/PHASE5_CONTRACTS.md)、[docs/CANVAS_AGENTS_CONTRACT.md](docs/CANVAS_AGENTS_CONTRACT.md)、[docs/CANVAS_MODES_CONTRACT.md](docs/CANVAS_MODES_CONTRACT.md) | 各功能并行开发时的接口约定 |
 
 ## 来源
 

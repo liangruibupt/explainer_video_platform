@@ -1,0 +1,195 @@
+{
+ "theme": {
+  "bg": "#090f1a",
+  "ink": "#f0f5ff",
+  "dim": "#9babbe",
+  "accent": "#61d9ef",
+  "accent2": "#ffa23a",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.085,
+  "subtitle": 0.058,
+  "label": 0.04,
+  "small": 0.032
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 6,
+  "out_frames": 6,
+  "enter": "硬切入 + 4 帧白闪衰减",
+  "exit": "快速淡出（近似硬切）",
+  "rule": "每段从空白背景开始，结尾 out_frames 内淡出全部元素；整画面白闪全片 ≤3 次，只放在最强的节拍上"
+ },
+ "motion": {
+  "reveal_by": 0.45,
+  "ease": "easeOutExpo",
+  "beat_lead_frames": 2,
+  "rhythm": "每个关键词卡在一个 beat 上砸入（scale 1.25→1），落定后 hold ≥30 帧；批量元素越来越快地入场，满板后静止 15 帧"
+ },
+ "motifs": [
+  {
+   "name": "功能卡",
+   "helper": "card",
+   "desc": "深色圆角 12px 卡片（#111c2c，1px #293b52 边），带标题和正文；模块、步骤、对比栏、要点都用它；active 时青色描边加微光，表示当前焦点"
+  },
+  {
+   "name": "标签胶囊",
+   "helper": "chip",
+   "desc": "圆角胶囊小标签，用于关键词、分类、VS、单位；描边款是普通标签，solid 款是强调"
+  },
+  {
+   "name": "编号徽章",
+   "helper": "badge",
+   "desc": "圆形编号或节点，用于步骤序号、流程节点、要点圆点；active 为青色实心，done 为青色描边，未到为暗色"
+  },
+  {
+   "name": "大数字",
+   "helper": "bigNumber",
+   "desc": "超大粗体计数数字，可带前后缀，由 t 驱动从 from 计数到 to；用于关键数据定格"
+  },
+  {
+   "name": "青色下划线",
+   "helper": "underline",
+   "desc": "细青色线按 t 从左向右画出，用于强调大字或标题下方"
+  },
+  {
+   "name": "进度条/柱",
+   "helper": "bar",
+   "desc": "圆角轨道 + 填充，横向进度或竖向柱状图；value 是比例，t 是生长进度"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全区标题（超宽自动缩小），下方带短青色下划线；opts {f, n, sub, align, color}；传 f 时快速入场，同时传 n 还会退场"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "带圆角底板的文字，按 measureText 定尺寸，并在 opts.maxW（总宽）内换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行无底板文字；opts {size, weight, color, align, baseline, alpha, maxW}；给 maxW 时缩字到能放下（最小 0.03H）"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头，画到 opts.t 的进度；opts {t, color, width, head, dash, alpha}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，结果夹在 0..1；kind 可选 linear|easeOutQuad|easeOutCubic|easeInOutCubic|easeOutExpo（默认 easeOutExpo）"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame|null",
+   "desc": "当前场景 T.sceneBeats 里这个词所在的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) 减去 beat_lead_frames；这个词没有 beat 时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 帧内从 0 到 1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，最后 out_frames 帧内降到 0"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "种子伪随机数生成器"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文逐字、拉丁逐词，超长词按字符拆开；'\\n' 视为换行；不丢任何字符"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css",
+   "desc": "字体串；kind 取 title|subtitle|label|small（H 的比例）或直接给像素数；H 默认 T.H 或 1080"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：去掉左右和顶部边距，y1 在字幕区之上"
+  },
+  {
+   "name": "card",
+   "sig": "card(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "功能卡母题；opts {t, alpha, title, body, active, color, align, center, pad, radius}；文字超出卡高时自动缩小（不低于 0.03H）"
+  },
+  {
+   "name": "chip",
+   "sig": "chip(ctx, x, y, text, opts) -> {x, y, w, h}",
+   "desc": "标签胶囊；opts {t, alpha, color, solid, size, anchor:'tl'|'center'}"
+  },
+  {
+   "name": "badge",
+   "sig": "badge(ctx, x, y, r, opts)",
+   "desc": "以 (x,y) 为圆心的编号徽章；opts {text, t, active, done, color, alpha}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "大数字计数，y 为基线；opts {from, to, t, decimals, prefix, suffix, color, align, alpha}"
+  },
+  {
+   "name": "underline",
+   "sig": "underline(ctx, x, y, w, opts)",
+   "desc": "青色细下划线，从左向右画到 opts.t；opts {t, color, width, alpha}"
+  },
+  {
+   "name": "bar",
+   "sig": "bar(ctx, x, y, w, h, opts)",
+   "desc": "进度条或柱；opts {t, value, color, alpha, vertical}"
+  },
+  {
+   "name": "stagger",
+   "sig": "stagger(i, count, at, span) -> frame",
+   "desc": "批量元素第 i 个的入场帧；从 at 开始，在 span 帧内间隔越来越短（错峰加速）"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "flash",
+   "sig": "flash(ctx, W, H, f, at, o)",
+   "desc": "画风预置 shotcraft-promo：full-frame white flash at frame `at`: alpha 0.9 decaying to 0 over o.len (default 4) frames"
+  },
+  {
+   "name": "slamWord",
+   "sig": "slamWord(ctx, text, x, y, f, at, o)",
+   "desc": "画风预置 shotcraft-promo：a big word that lands at frame `at` (scale from o.from=1.25 to 1 over o.dur=10 frames, easeOutExpo); returns its width; o {size(px), color, weight, align, from, dur}"
+  },
+  {
+   "name": "promoBackdrop",
+   "sig": "promoBackdrop(ctx, W, H)",
+   "desc": "画风预置 shotcraft-promo：bottom glow backdrop"
+  }
+ ],
+ "notes": "画风预置 shotcraft-promo（电影感产品宣传）：午夜蓝底、超大粗体字、硬切 + 白闪、每个词卡在节拍上，产品发布片的节奏，适合产品功能介绍与开场/收尾\n颜色含义固定：accent 青色 = 产品、主角、当前焦点、正向结论；accent2 橙色 = 痛点、代价、对立面，一屏最多一处；ink 用于正文和大字，dim 用于副标、说明和未激活元素；卡片一律 #111c2c 底、#293b52 边。\n布局：内容只放在 safe(ctx) 内，底部 16% 留给字幕；标题在左上，主体居中偏下，左右对称留白；一屏最多一个大字（slamWord）加一行副标，卡片不超过 4–6 张。\n节奏：draw 开头先调 T.k.promoBackdrop，再设 ctx.globalAlpha = k.exit(f,n)；所有 kit 辅助函数都会乘上当前 globalAlpha。关键元素在 k.beatAt(词, 兜底帧) 处入场，兜底帧按场景进度取值；所有文字在 p=0.45 前完全显示。批量元素用 k.stagger 加速错峰，满板后静止至少 15 帧；静止期间只允许极小的动作（下划线、计数、高亮移动），不要晃动整个画面。\n动效：一律缓动（easeOutExpo），不做匀速直线运动；不给每张卡加扫光。\n白闪预算：片头主标题、全片最关键的数字或结论、片尾强调标记，各最多一次；其余场景禁用 flash。\n文字：必须读的字 ≥ 0.04H（label），副标或说明 ≥ 0.032H（small）；任何文字不得小于 0.03H。",
+ "preset": "shotcraft-promo"
+}

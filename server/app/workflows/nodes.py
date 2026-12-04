@@ -301,8 +301,12 @@ def _music_yue2(inputs, p, ctx):
                            "enum": ["html", "remotion", "previs3d"],
                            "label": "html=Canvas 绘制；remotion=动效卡，可在动效编辑器里改；"
                                     "previs3d=3D 白模预演"},
+              "mode": {"type": "string", "default": "fast", "enum": ["fast", "fine"],
+                       "label": "仅 html：fast=快速（约 3 分钟）；fine=精细（sub-agent 并行，可人工确认样张）"},
+              "style_preset": {"type": "string", "default": "auto",
+                               "label": "仅 html：画风，auto=按主题挑，或预置 id（如 dark-keynote）"},
               "sample_review": {"type": "boolean", "default": False,
-                                "label": "样张需人工确认（仅 html；在子任务页面确认）"}},
+                                "label": "样张需人工确认（仅 html 精细模式；在子任务页面确认）"}},
       doc="把现有的讲解视频任务作为子任务运行（data/jobs/<id>），返回成片 MP4。"
           "插图、视频镜头、AI 音乐会用到对应 GPU。sample_review 打开时，子任务在样张处"
           "停下等人在任务页（/jobs/<id>）点通过或带意见重做；工作流本身没有这一步的审核，"
@@ -315,7 +319,8 @@ def _explainer(inputs, p, ctx):
                         p["ratio"], p["captions"], p["music"], p["voice"],
                         brief=p["brief"], illustrations=p["illustrations"], clips=p["clips"],
                         renderer=p.get("renderer", "html"),
-                        sample_review=bool(p.get("sample_review", False)))
+                        sample_review=bool(p.get("sample_review", False)),
+                        mode=p.get("mode") or None, style_preset=p.get("style_preset") or "auto")
     ctx.meta["job_id"] = job_id
     t0 = time.time()
     while True:

@@ -14,16 +14,27 @@ Any error -> one rewrite with the problems (2 rounds at most); the round with fe
 kept. Human notes from sample_review (`feedback`) go into the prompt with top priority, next to
 the previous version they were written about.
 
-make_design(ctx, log, feedback) writes design/style.json, design/kit.js, design/sample.json,
-design/sample_<frame>.png, design/sample_sheet.jpg and scenes_code/<sample_id>.js, and sets
-ctx.style / ctx.kit_js to the kept round.
+A round with no error ends the design (no second round for warnings).
+
+make_design(ctx, log, feedback, preset, cached) writes design/style.json, design/kit.js,
+design/sample.json, design/sample_<frame>.png, design/sample_sheet.jpg and
+scenes_code/<sample_id>.js, and sets ctx.style / ctx.kit_js to the kept round. With
+cached=(style, kit_js) from the preset cache (docs/CANVAS_MODES_CONTRACT.md §3) round 1 skips
+STEP 1 and only writes the sample draw(); the kit is rewritten only when the checks blame it.
+make_kit(ctx, preset) runs STEP 1 alone (style.json + kit.js, checked) for the preset cache.
+A preset's kit_extras are merged into kit.js by code (merge_extras), not copied by the model.
+
+estimate_frames / estimate_beats give scene frames and beat frames from the narration text
+before Polly runs (fine mode designs in parallel with narration); estimate_error compares them
+with durations.json.
 """
 from __future__ import annotations
 
 import json
 import re
 import shutil
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -97,6 +108,7 @@ class Design:
     sample_code: str
     rounds: int
     issues: list
+    timings: dict = field(default_factory=dict)   # {round<k>: {stage: s}, total: s}
 
 
 # ---- prompt --------------------------------------------------------------------------------
@@ -195,7 +207,8 @@ function draw(ctx, f, n, W, H, T) { ... }
 (the sample draw() at most __DRAW_LINES__ lines). Each section starts with its marker line; no
 prose outside the sections, no code fences."""
 
-KIT_LINES, KIT_CHARS = 320, 15000      # kit.js size budget given to the model
+KIT_LINES, KIT_CHARS = 240, 12000      # kit.js size budget given to the model (the 12 cached
+                                        # preset kits were built with it; a generic kit fits)
 DRAW_LINES = 200                        # sample draw() size budget
 STEP_TOKENS = 32000                     # max_tokens of each design call
 TERSE = ("\n\n## LENGTH LIMIT\nYour previous answer to this request ran past the output limit "
@@ -241,10 +254,178 @@ def _facts_text(facts: dict) -> str:
     return "\n".join(x for x in [head] + lines if x)
 
 
+EXTRAS_HEAD = "Texture / motif helpers of this preset"   # where presets.design_note lists kit_extras
+EXTRAS_NOTE = ("These helpers of the preset are ADDED TO THE KIT BY CODE after you write "
+               "kit.js and are callable as T.k.<name> with exactly these signatures. Do NOT "
+               "write them in kit.js and do not list them in kit_api; call them from draw() for "
+               "the preset's background, texture and motifs:\n")
+MERGE_MARK = "// preset-extras:"
+MERGE_SEP = "\n\n// helpers of the style preset (kit_extras), merged by code\n"
+# Full-frame background helpers of the presets whose drawing depends only on their arguments
+# (static for a seed). Redrawing them every frame is most of the capture time (paper-ink's
+# paperFiber: ~1600 strokes and dots, 3x slower capture), so merge_extras wraps them: the first
+# call with given arguments draws into an OffscreenCanvas, later calls drawImage it (same
+# transform; the helper's own alphas, not the caller's globalAlpha, as when drawn directly).
+STATIC_BG = ("paperFiber", "grain", "chalkDust", "flatBackdrop", "bgGrid", "vignette",
+             "scanlines", "promoBackdrop")
+MEMO_JS = r"""
+  // cache of the static background helpers (design.STATIC_BG), keyed by their arguments
+  function __memoBg(fn) {
+    const cache = new Map();
+    return function (ctx, W, H, ...rest) {
+      if (typeof OffscreenCanvas === 'undefined' || !(W > 0) || !(H > 0)) return fn(ctx, W, H, ...rest);
+      let key;
+      try { key = JSON.stringify([W, H, rest]); } catch (e) { return fn(ctx, W, H, ...rest); }
+      let c = cache.get(key);
+      if (!c) {
+        if (cache.size >= 8) return fn(ctx, W, H, ...rest);
+        c = new OffscreenCanvas(Math.ceil(W), Math.ceil(H));
+        fn(c.getContext('2d'), W, H, ...rest);
+        cache.set(key, c);
+      }
+      ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(c, 0, 0, Math.ceil(W), Math.ceil(H)); ctx.restore();
+    };
+  }"""
+LEGACY_MARK = "// preset kit_extras merged by build_kits"   # older cache format (unmerged on load)
+CACHE_NOTE = ("CACHED KIT: this style.json + kit.js are generated ONCE for the style preset and "
+              "reused unchanged for videos on ANY topic (history, AI, math, business ...). So the "
+              "motifs are the preset's generic visual vocabulary drawn in its look (e.g. a card, a "
+              "tag/chip, a node, a bracket, a highlight mark, a step marker, a big-number callout); "
+              "no topic-specific objects (no GPU, token, dynasty ...). The storyboard below is only "
+              "a layout catalogue to design against. Each motif's helper field is ONE function "
+              "name that kit.js returns.")
+
+
+def _presets():
+    from . import presets  # presets imports design: import lazily
+    return presets
+
+
+def _full_preset(preset: dict | None) -> bool:
+    return bool(preset) and all(k in preset for k in _presets().REQUIRED)
+
+
 def _preset_text(preset: dict) -> str:
+    """The prompt block of a style preset: presets.design_note for a full preset (its kit_extras
+    paragraph replaced by EXTRAS_NOTE, since merge_extras adds those helpers by code), else a
+    JSON dump of the known fields (an ad-hoc partial preset)."""
+    if _full_preset(preset):
+        P = _presets()
+        note = P.design_note(preset)
+        i = note.find(EXTRAS_HEAD)
+        if i >= 0:
+            note = note[:i].rstrip()
+        if (preset.get("kit_extras") or "").strip():
+            note += "\n" + EXTRAS_NOTE + P.extras_summary(preset)
+        return note
     keep = {k: preset[k] for k in ("name", "label", "desc", "theme", "type", "transition",
                                    "motion", "notes", "motifs") if k in preset}
-    return json.dumps(keep or preset, ensure_ascii=False, indent=1)[:4000]
+    return "## Style preset (follow it: palette, type scale, transitions and mood; the human " \
+        "notes above win where they disagree)\n" + json.dumps(keep or preset, ensure_ascii=False,
+                                                             indent=1)[:4000]
+
+
+def extras_api(preset: dict | None) -> list[dict]:
+    """kit_api rows of a preset's kit_extras helpers (rng excluded): name, sig, desc."""
+    src = (preset or {}).get("kit_extras") or ""
+    if not src.strip():
+        return []
+    rows, last = [], ""
+    for line in src.splitlines():
+        s = line.strip()
+        m = re.match(r"function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)", s)
+        if m and m.group(1) != "rng":
+            rows.append({"name": m.group(1), "sig": f"{m.group(1)}({m.group(2)})",
+                         "desc": ("画风预置 " + str(preset.get("id") or "") + "：" + last)[:300]})
+        last = ((last + " " if last else "") + s[2:].strip()) if s.startswith("//") else ""
+    return rows
+
+
+def merge_extras(kit_js: str, preset: dict | None) -> str:
+    """kit.js with the preset's kit_extras merged in by code: the model's makeKit is renamed
+    __modelKit, the extras become __presetKit, and a new makeKit returns both objects merged
+    (missing helpers added, a name clash -> the preset's helper). Idempotent: an already merged
+    kit (this format or the older build_kits one, LEGACY_MARK) is unmerged first, so the
+    extras are in the result exactly once; kit_js unchanged without extras or without a
+    makeKit(T)."""
+    src = (preset or {}).get("kit_extras") or ""
+    if not src.strip() or not kit_js:
+        return kit_js
+    kit_js = unmerge_extras(kit_js)
+    names = _presets().extras_names(src)
+    base, hit = re.subn(r"function\s+makeKit\s*\(\s*T\s*\)", "function __modelKit(T)", kit_js,
+                        count=1)
+    if not names or not hit:
+        return kit_js
+    pid = re.sub(r"[^\w-]", "", str(preset.get("id") or "preset"))
+    memo = [n for n in names if n in STATIC_BG]
+    ret = ", ".join(f"{n}: __memoBg({n})" if n in memo else n for n in names)
+    return (base.rstrip() + MERGE_SEP + "function __presetKit(T) {\n" + src.rstrip()
+            + (MEMO_JS if memo else "")
+            + "\n  return { " + ret
+            + " };\n}\n\nfunction makeKit(T) {\n  " + MERGE_MARK + " " + pid
+            + " (preset helpers win on a name clash)\n"
+            "  return Object.assign({}, __modelKit(T), __presetKit(T));\n}\n")
+
+
+def _unmerge_legacy(kit_js: str) -> str:
+    """The model's kit of the older build_kits merge: `function makeKit(T) {` + the indented
+    `function __baseKit(T)` + LEGACY_MARK + the extras + `return Object.assign(...)`."""
+    head = "function makeKit(T) {\n"
+    i = kit_js.find(LEGACY_MARK)
+    if not kit_js.startswith(head) or i < 0:
+        return kit_js
+    body = kit_js[len(head): kit_js.rfind("\n", 0, i)]
+    body = "\n".join(x[2:] if x.startswith("  ") else x for x in body.splitlines())
+    return re.sub(r"function __baseKit\(T\)", "function makeKit(T)", body, count=1).strip() + "\n"
+
+
+def unmerge_extras(kit_js: str) -> str:
+    """The model's own kit.js of a merge_extras result (what a rewrite prompt shows); also
+    undoes the older build_kits merge (LEGACY_MARK). Anything else is returned unchanged."""
+    kit_js = kit_js or ""
+    if LEGACY_MARK in kit_js:
+        kit_js = _unmerge_legacy(kit_js)
+    i = kit_js.find(MERGE_SEP)
+    if MERGE_MARK not in kit_js or i < 0:
+        return kit_js
+    return re.sub(r"function __modelKit\(T\)", "function makeKit(T)", kit_js[:i], count=1)
+
+
+def finish_style(raw: dict | None, base: dict | None, preset: dict | None,
+                 kit_names: list[str] | None = None) -> dict:
+    """normalize_style + the preset's kit_extras helpers in kit_api + style["preset"] = id.
+    With a full preset its theme, type and the clamped transition / motion values (and the
+    ease) are pinned: the model's values never win, so every job's style.json uses the
+    preset's colours and type scale. kit_extras helpers and the REQUIRED functions are never
+    motifs (their signatures are not (ctx, x, y, size, opts)). With kit_names (the function
+    names T.k has at runtime, see kit_names()) motif and kit_api names the kit does not
+    return are dropped (REQUIRED stay: the probe reports them)."""
+    st = normalize_style(raw, base)
+    ex = extras_api(preset)
+    mine = {a["name"] for a in ex}   # the preset's helper wins a clash: list its signature
+    st["motifs"] = [m for m in st["motifs"] if m["helper"] not in mine
+                    and m["helper"] not in REQUIRED]
+    st["kit_api"] = [a for a in st["kit_api"] if a["name"] not in mine] + ex
+    if _full_preset(preset):
+        seed = seed_style(preset)
+        for grp in ("theme", "type"):
+            st[grp] = dict(seed[grp])
+        for grp in ("transition", "motion"):
+            for k in CLAMP[grp]:
+                st[grp][k] = seed[grp][k]
+        st["motion"]["ease"] = seed["motion"].get("ease", st["motion"].get("ease"))
+        head = f"画风预置 {preset['id']}（{preset['name']}）"
+        if head not in st["notes"]:
+            st["notes"] = (head + "：" + str(preset.get("summary") or "") + "\n"
+                           + st["notes"])[:2000]
+    if kit_names is not None:
+        have = set(kit_names)
+        st["motifs"] = [m for m in st["motifs"] if m["helper"] in have]
+        st["kit_api"] = [a for a in st["kit_api"] if a["name"] in have or a["name"] in REQUIRED]
+    if (preset or {}).get("id"):
+        st["preset"] = str(preset["id"])
+    return st
 
 
 def design_user(ctx, feedback: list[str] | None = None, previous: dict | None = None,
@@ -263,8 +444,7 @@ def design_user(ctx, feedback: list[str] | None = None, previous: dict | None = 
                      "other guidance in this prompt except the hard draw()/kit restrictions:\n"
                      + "\n".join(f"- {x}" for x in feedback))
     if preset:
-        parts.append("## Style preset (follow it: palette, type scale, transitions and mood; "
-                     "the human notes above win where they disagree)\n" + _preset_text(preset))
+        parts.append(_preset_text(preset))
     parts.append(f"## Canvas\nW={W} H={H} ({'portrait 9:16' if H > W else 'landscape 16:9'}), "
                  f"{page.FPS} fps.")
     parts.append("## Storyboard (all scenes, in order; beats frames are inside the scene)\n"
@@ -395,10 +575,27 @@ def seed_style(preset: dict | None) -> dict:
     return base
 
 
+IDENT = re.compile(r"^[A-Za-z_$][\w$]{0,39}$")
+
+
+def helper_names(raw) -> list[str]:
+    """JS identifiers in a motif helper / kit_api name as models write them: "chip/gpuBlock",
+    "a, b", "T.k.bar(ctx, x)" -> ["chip", "gpuBlock"], ["a", "b"], ["bar"]; anything that is
+    not an identifier is dropped (the kit probe would look up T.k["a/b"] and fail)."""
+    s = re.sub(r"\([^)]*\)?", " ", str(raw or "")).replace("T.k.", " ")
+    out = []
+    for p in re.split(r"[/,|;\s]+", s):
+        if IDENT.match(p) and p not in out:
+            out.append(p)
+    return out
+
+
 def normalize_style(raw: dict | None, base: dict | None = None) -> dict:
     """style.json with every key of §7: missing keys get defaults (base, e.g. seed_style of a
     preset, else DEFAULT_STYLE), colours must be hex, type / safe / timing numbers are clamped
-    to sane ranges, every required kit function and every motif helper is listed in kit_api."""
+    to sane ranges, every required kit function and every motif helper is listed in kit_api.
+    Motif helper and kit_api names holding several names ("a/b", "a, b") are split into one
+    entry each; parts that are not JS identifiers are dropped."""
     raw = raw if isinstance(raw, dict) else {}
     st = json.loads(json.dumps(base or DEFAULT_STYLE))
     th = raw.get("theme") if isinstance(raw.get("theme"), dict) else {}
@@ -422,15 +619,26 @@ def normalize_style(raw: dict | None, base: dict | None = None) -> dict:
         for k, v in src.items():
             if k not in CLAMP.get(grp, {}) and isinstance(v, (str, int, float)):
                 st[grp][k] = str(v)[:200] if isinstance(v, str) else v
-    st["motifs"] = [{"name": str(m.get("name") or m.get("helper"))[:40],
-                     "helper": str(m["helper"])[:40], "desc": str(m.get("desc", ""))[:200]}
-                    for m in raw.get("motifs") or [] if isinstance(m, dict) and m.get("helper")]
+    st["motifs"], seen_m = [], set()
+    for m in raw.get("motifs") or []:
+        if not isinstance(m, dict) or not m.get("helper"):
+            continue
+        names = helper_names(m["helper"])
+        for h in names:
+            if h not in seen_m:
+                seen_m.add(h)
+                name = str(m.get("name") or h)[:40] if len(names) == 1 else h
+                st["motifs"].append({"name": name, "helper": h,
+                                     "desc": str(m.get("desc", ""))[:200]})
     api, seen = [], set()
     for a in raw.get("kit_api") or []:
-        if isinstance(a, dict) and a.get("name") and str(a["name"]) not in seen:
-            seen.add(str(a["name"]))
-            api.append({"name": str(a["name"])[:40], "sig": str(a.get("sig", ""))[:200],
-                        "desc": str(a.get("desc", ""))[:300]})
+        if not isinstance(a, dict) or not a.get("name"):
+            continue
+        for name in helper_names(a["name"]):
+            if name not in seen:
+                seen.add(name)
+                api.append({"name": name, "sig": str(a.get("sig", ""))[:200],
+                            "desc": str(a.get("desc", ""))[:300]})
     for a in REQUIRED_API:
         if a["name"] not in seen:
             seen.add(a["name"])
@@ -527,6 +735,30 @@ def probe_kit(d: Path, kit_js: str, style: dict, width: int, height: int) -> lis
     finally:
         p.unlink(missing_ok=True)
     return [str(e.get("error"))[:1200] for e in errors]
+
+
+NAMES_DRAW = """function draw(ctx, f, n, W, H, T) {
+  throw new Error('KITNAMES:' + JSON.stringify(Object.keys(T.k || {}).filter((x) => typeof T.k[x] === 'function')));
+}"""
+
+
+def kit_names(d: Path, kit_js: str, style: dict) -> list[str]:
+    """Function names T.k has at runtime (Object.keys of the kit, read by a probe page whose
+    draw() throws them). Raises RuntimeError when the kit does not load."""
+    Path(d).mkdir(parents=True, exist_ok=True)
+    html = page.build_page([{"id": "names", "title": "n"}], [10], {"names": NAMES_DRAW}, 320, 180,
+                           kit_js=kit_js, style=style)
+    p = page.write_page(d, html)
+    try:
+        _, errors = page.render_stills(p, [2], Path(d) / "stills" / "kit_names", 320, 180,
+                                       prefix="names")
+    finally:
+        p.unlink(missing_ok=True)
+    for e in errors:
+        m = re.search(r"KITNAMES:(\[.*\])", str(e.get("error")))
+        if m:
+            return json.loads(m.group(1))
+    raise RuntimeError("kit names probe failed: " + json.dumps(errors, ensure_ascii=False)[:400])
 
 
 def still_frames(n: int, beats: list[dict]) -> list[int]:
@@ -630,8 +862,12 @@ def _evaluate(ctx, rnd: dict, sid: str, stills_dir: Path, previous_errors: list 
     issues = [{"severity": "error", "kind": "code", "detail": p, "fix": ""}
               for p in rnd["problems"]]
     kit, code, style = rnd["kit_js"], rnd["sample_code"], rnd["style"]
-    issues += [{"severity": "error", "kind": "kit", "detail": f"kit.js: {p}", "fix": ""}
-               for p in (page.check_js(kit, "kit") if kit else [])]
+    if "kit_issues" not in rnd:
+        rnd["kit_issues"] = kit_checks(ctx, kit, style)
+    issues += rnd["kit_issues"]
+    if not code and not issues:
+        issues.append({"severity": "error", "kind": "code", "detail": "no sample draw()",
+                       "fix": ""})
     issues += [{"severity": "error", "kind": "code", "detail": f"sample draw(): {p}", "fix": ""}
                for p in (page.check_js(code, "draw") if code else [])]
     if code and not re.search(r"\bT\.k\b", code):
@@ -642,9 +878,6 @@ def _evaluate(ctx, rnd: dict, sid: str, stills_dir: Path, previous_errors: list 
     if issues:  # cannot render broken code
         rnd["issues"], rnd["code_ok"] = issues, False
         return rnd
-    issues += [{"severity": "error", "kind": "kit", "detail": p,
-                "fix": "make the kit function exist and behave as its signature says"}
-               for p in probe_kit(ctx.d, kit, style, ctx.width, ctx.height)]
     n = _ctx_frames(ctx, sid)
     sbeats = page.beats_by_scene(ctx.beats).get(sid, [])
     frames = still_frames(n, sbeats)
@@ -673,6 +906,7 @@ def _evaluate(ctx, rnd: dict, sid: str, stills_dir: Path, previous_errors: list 
     rnd["stills"], rnd["labels"], rnd["frames"] = paths, labels, frames
     if rnd["code_ok"]:
         scene = next(s for s in ctx.scenes if s["id"] == sid)
+        t = time.monotonic()
         try:
             text = llm.ask_images(REVIEW_SYSTEM, review_user(
                 scene, n, sbeats, style, labels, ctx.width, ctx.height, previous_errors),
@@ -683,6 +917,7 @@ def _evaluate(ctx, rnd: dict, sid: str, stills_dir: Path, previous_errors: list 
             rnd["summary"] = ""
             if log:
                 log(f"design: vision review failed ({e})"[:300])
+        rnd["review_s"] = time.monotonic() - t
     rnd["issues"] = issues
     return rnd
 
@@ -700,7 +935,7 @@ def _previous_design(dd: Path) -> dict | None:
         sid = sample["scene"]
         return {"sample_id": sid, "reason": sample.get("reason", ""),
                 "style": json.loads((dd / "style.json").read_text()),
-                "kit_js": (dd / "kit.js").read_text(),
+                "kit_js": unmerge_extras((dd / "kit.js").read_text()),
                 "sample_code": (dd.parent / "scenes_code" / f"{sid}.js").read_text(),
                 "feedback": sample.get("feedback") or []}
     except (OSError, ValueError, KeyError):
@@ -720,23 +955,119 @@ def _ask(system: str, user: str, what: str, log) -> str:
     return llm.ask(system, user + TERSE, max_tokens=STEP_TOKENS)
 
 
+
+
 def _kit_broken(rnd: dict) -> bool:
     """True when a round's errors point at style/kit (rewrite STEP 1), not only at draw()."""
     return any(x["severity"] == "error" and (x["kind"] == "kit" or "kit.js" in x["detail"])
                and not x["detail"].startswith("the sample draw()") for x in rnd["issues"])
 
 
-def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None,
-                preset: dict | None = None) -> Design:
-    """Pick the sample scene and write style.json + kit.js + its draw() (≤2 rounds, the round
-    with fewer errors is kept). Each round is two Opus calls: STEP 1 style.json + kit.js (+ the
-    sample pick), STEP 2 the sample draw() against the frozen kit; a rewrite round redoes STEP 1
-    only when the kit was at fault. preset (optional style preset: theme / type / transition /
-    motion / notes) goes into the prompt below the human feedback and seeds style.json.
-    Writes design/style.json, design/kit.js, design/sample.json, design/sample_<frame>.png,
-    design/sample_sheet.jpg, scenes_code/<sample_id>.js; sets ctx.style / ctx.kit_js. Raises
-    ValueError when no round produced a loadable kit and a draw() that runs."""
+def kit_checks(ctx, kit_js: str, style: dict) -> list[dict]:
+    """Errors of a kit as issues (kind 'kit'): page.check_js(kind='kit'), then, only when it
+    passes, the probe page (probe_kit). [] = the kit loads and behaves."""
+    if not kit_js:
+        return [{"severity": "error", "kind": "kit", "detail": "kit.js: no function makeKit(T)",
+                 "fix": ""}]
+    bad = [{"severity": "error", "kind": "kit", "detail": f"kit.js: {p}", "fix": ""}
+           for p in page.check_js(kit_js, "kit")]
+    if bad:
+        return bad
+    return [{"severity": "error", "kind": "kit", "detail": p,
+             "fix": "make the kit function exist and behave as its signature says"}
+            for p in probe_kit(ctx.d, kit_js, style, ctx.width, ctx.height)]
+
+
+def _kit_step(ctx, system: str, *, notes, previous, issues, sid, preset, base, log,
+              tag: str, tm: dict) -> dict:
+    """One STEP 1 call (SAMPLE + STYLE + KIT) and its checks: style through finish_style, the
+    preset's kit_extras merged into kit.js, rnd['kit_issues'] = parse problems of STYLE / KIT +
+    kit_checks. A missing SAMPLE section is only logged (the sample falls back)."""
+    log(f"design: {tag} -> Opus (style + kit)")
+    t = time.monotonic()
+    text = _ask(system, design_user(ctx, notes, previous, issues, sid, stage="kit",
+                                    preset=preset), "step 1", log)
+    tm["kit"] = tm.get("kit", 0.0) + time.monotonic() - t
+    rnd = parse_sections(text, ("SAMPLE", "STYLE", "KIT"))
+    rnd["style"] = finish_style(rnd["style"], base, preset)
+    rnd["model_kit_js"] = rnd["kit_js"]
+    rnd["kit_js"] = merge_extras(rnd["kit_js"], preset)
+    t = time.monotonic()
+    ki = [{"severity": "error", "kind": "kit", "detail": p, "fix": ""}
+          for p in rnd["problems"] if "SAMPLE" not in p]
+    for p in rnd["problems"]:
+        if "SAMPLE" in p:
+            log(f"design: {p}")
+    if rnd["kit_js"] and not page.check_js(rnd["kit_js"], "kit"):
+        try:  # drop motif / kit_api names the kit does not return (Object.keys(T.k))
+            names = kit_names(Path(ctx.d), rnd["kit_js"], rnd["style"])
+            rnd["style"] = finish_style(rnd["style"], None, preset, names)
+        except RuntimeError as e:
+            log(f"design: kit names probe failed ({e})"[:300])
+    if rnd["kit_js"] or not ki:
+        ki += kit_checks(ctx, rnd["kit_js"], rnd["style"])
+    rnd["kit_issues"], rnd["problems"] = ki, []
+    tm["kit_check"] = tm.get("kit_check", 0.0) + time.monotonic() - t
+    return rnd
+
+
+def _make_kit(ctx, preset: dict | None, log, *, notes=None, previous=None, issues=None,
+              sid: str = "", attempts: int = MAX_ROUNDS, tm: dict | None = None) -> dict:
+    """STEP 1 with up to `attempts` calls: a kit that fails check_js or the probe is rewritten
+    with its problems (each call also retries once shorter when cut off). Returns the last
+    attempt's round dict (kit_issues [] = usable)."""
+    system = design_system()
+    base = seed_style(preset) if preset else None
+    tm = {} if tm is None else tm
+    rnd, a = None, 0
+    for a in range(1, attempts + 1):
+        if rnd is not None:
+            previous = {"sample_id": sid or str(rnd["sample"].get("scene") or ""),
+                        "reason": str(rnd["sample"].get("reason") or ""), "style": rnd["style"],
+                        "kit_js": rnd["model_kit_js"],
+                        "sample_code": (previous or {}).get("sample_code") or ""}
+            issues = rnd["kit_issues"]
+        rnd = _kit_step(ctx, system, notes=notes, previous=previous, issues=issues, sid=sid,
+                        preset=preset, base=base, log=log, tag=f"kit attempt {a}", tm=tm)
+        if not rnd["kit_issues"]:
+            break
+        log(f"design: kit attempt {a}: {len(rnd['kit_issues'])} problems")
+    rnd["kit_attempts"] = a
+    return rnd
+
+
+def make_kit(ctx: "WorkContext", preset: dict | None, log=None) -> tuple[dict, str]:
+    """Only the kit stage: style.json + kit.js for the storyboard in ctx (a fixed one when
+    building the preset cache), with check_js + probe and one rewrite on problems, cut-off
+    retries included; the preset's kit_extras merged into kit.js by code, style["preset"] =
+    its id. No sample draw(). Writes nothing but scratch probe pages/stills under ctx.d.
+    Returns (style, kit_js); raises ValueError when no attempt produced a usable kit."""
     log = log or (lambda m: None)
+    Path(ctx.d).mkdir(parents=True, exist_ok=True)
+    rnd = _make_kit(ctx, preset, log)
+    if rnd["kit_issues"]:
+        raise ValueError("kit failed: " + "; ".join(x["detail"] for x in rnd["kit_issues"])[:800])
+    return rnd["style"], rnd["kit_js"]
+
+
+def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None,
+                preset: dict | None = None,
+                cached: tuple[dict, str] | None = None) -> Design:
+    """Pick the sample scene and write style.json + kit.js + its draw() (≤2 rounds; the round
+    with fewer errors is kept; a first round with no error ends it). Round 1 gets its kit from
+    `cached` = (style, kit_js) of the preset cache when given (no Opus call: only the probe),
+    else from STEP 1 (make_kit's stage: style.json + kit.js + the sample pick, rewritten once
+    when check_js / the probe fail); then STEP 2 writes the sample draw() against the frozen
+    kit. A rewrite round redoes STEP 1 only when the kit was at fault, else only STEP 2.
+    With human feedback the cache is not used: the notes may be about the look, so STEP 1
+    rewrites the previous version. preset goes into the prompt below the human feedback,
+    seeds style.json and its kit_extras are merged into kit.js by code.
+    Writes design/style.json, design/kit.js, design/sample.json (with per-stage timings),
+    design/sample_<frame>.png, design/sample_sheet.jpg, scenes_code/<sample_id>.js; sets
+    ctx.style / ctx.kit_js. Raises ValueError when no round produced a loadable kit and a
+    draw() that runs."""
+    log = log or (lambda m: None)
+    t_all = time.monotonic()
     d = Path(ctx.d)
     dd = d / "design"
     dd.mkdir(parents=True, exist_ok=True)
@@ -745,53 +1076,73 @@ def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None,
     notes = list(dict.fromkeys([str(x).strip()[:2000] for x in
                                 ((prev or {}).get("feedback") or []) + list(feedback or [])
                                 if str(x).strip()]))
+    use_cache = bool(cached and cached[1]) and not notes
+    if cached and not use_cache:
+        log("design: human notes given: rewriting the kit instead of using the cached one")
     system = design_system()
     rounds: list[dict] = []
+    timings: dict = {}
     sid = (prev or {}).get("sample_id") if (prev or {}).get("sample_id") in ids else ""
     reason = ""
-    base = seed_style(preset) if preset else None
     for k in range(1, MAX_ROUNDS + 1):
+        tm: dict = {}
         last = rounds[-1] if rounds else None
         if last:
             previous = {"sample_id": sid, "reason": reason, "style": last["style"],
-                        "kit_js": last["kit_js"], "sample_code": last["sample_code"]}
+                        "kit_js": unmerge_extras(last["kit_js"]),
+                        "sample_code": last["sample_code"]}
             issues = last["issues"]
         else:
             previous, issues = prev, None
-        redo_kit = last is None or _kit_broken(last) or not last["kit_js"]
-        if redo_kit:
-            log(f"design: round {k} step 1 -> Opus (style + kit)")
-            text = _ask(system, design_user(ctx, notes, previous, issues, sid, stage="kit",
-                                            preset=preset), "step 1", log)
-            rnd = parse_sections(text, ("SAMPLE", "STYLE", "KIT"))
-            rnd["style"] = normalize_style(rnd["style"], base)
+        if last is None and use_cache:
+            t = time.monotonic()
+            st = finish_style(cached[0], None, preset)
+            if not preset and (cached[0] or {}).get("preset"):
+                st["preset"] = str(cached[0]["preset"])
+            kit = merge_extras(cached[1], preset)
+            rnd = {"sample": {}, "style": st, "kit_js": kit, "sample_code": "", "problems": [],
+                   "kit_issues": kit_checks(ctx, kit, st), "kit_rewritten": False}
+            tm["kit_check"] = time.monotonic() - t
+            log(f"design: round 1 uses the cached style + kit ({st.get('preset') or 'no preset'})")
+        elif last is None or _kit_broken(last) or not last["kit_js"]:
+            rnd = _make_kit(ctx, preset, log, notes=notes, previous=previous, issues=issues,
+                            sid=sid, attempts=MAX_ROUNDS if last is None else 1, tm=tm)
+            rnd["kit_rewritten"] = True
         else:  # the kit was fine: keep it, rewrite only the sample draw()
             rnd = {"sample": {}, "style": last["style"], "kit_js": last["kit_js"],
-                   "sample_code": "", "problems": []}
+                   "sample_code": "", "problems": [], "kit_issues": [], "kit_rewritten": False}
         if not sid:
             pick = str(rnd["sample"].get("scene") or "")
             sid = pick if pick in ids else _fallback_sample(ctx)
             reason = str(rnd["sample"].get("reason") or "")[:300]
             if pick not in ids:
-                log(f"design: model picked unknown sample {pick!r}; using {sid}")
+                if pick:
+                    log(f"design: model picked unknown sample {pick!r}; using {sid}")
                 reason = reason or "按信息密度自动选择"
         elif not reason:
             reason = str(rnd["sample"].get("reason") or (prev or {}).get("reason") or "")[:300]
-        if rnd["kit_js"] and not page.check_js(rnd["kit_js"], "kit"):
+        if rnd["kit_js"] and not rnd["kit_issues"]:
             log(f"design: round {k} step 2 -> Opus (sample draw of {sid})")
+            t = time.monotonic()
             text = _ask(system, design_user(ctx, notes, previous, issues, sid, stage="draw",
                                             frozen=rnd, preset=preset), "step 2", log)
+            tm["draw"] = time.monotonic() - t
             drw = parse_sections(text, ("DRAW",))
             rnd["sample_code"] = drw["sample_code"]
             rnd["problems"] = rnd["problems"] + drw["problems"]
-        else:  # no loadable kit: _evaluate reports it; a draw() against it would be wasted
+        else:  # no usable kit: _evaluate reports it; a draw() against it would be wasted
             rnd["sample_code"] = (previous or {}).get("sample_code") or ""
-        rnd["round"], rnd["kit_rewritten"] = k, redo_kit
+        rnd["round"] = k
         prev_errors = [x for x in last["issues"] if x["severity"] == "error"] if last else None
+        t = time.monotonic()
         _evaluate(ctx, rnd, sid, d / "stills" / f"design_r{k}", prev_errors, log)
+        tm["review"] = rnd.get("review_s", 0.0)
+        tm["render"] = time.monotonic() - t - tm["review"]
+        timings[f"round{k}"] = {x: round(v, 1) for x, v in tm.items()}
         rounds.append(rnd)
         errs = [x for x in rnd["issues"] if x["severity"] == "error"]
-        log(f"design: round {k}: {len(errs)} errors, {len(rnd['issues']) - len(errs)} warnings")
+        log(f"design: round {k}: {len(errs)} errors, {len(rnd['issues']) - len(errs)} warnings "
+            f"({', '.join(f'{x} {v:.0f}s' for x, v in tm.items())})")
         if not errs:
             break
     best = min(reversed(rounds), key=_score)  # ties -> the later round
@@ -810,14 +1161,103 @@ def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None,
     if best["stills"]:
         (dd / "sample_sheet.jpg").write_bytes(page.contact_sheet(
             best["stills"], cols=3, cell_w=640, labels=best["labels"]))
+    timings["total"] = round(time.monotonic() - t_all, 1)
     (dd / "sample.json").write_text(json.dumps({
         "scene": sid, "reason": reason, "rounds": len(rounds), "kept_round": best["round"],
         "issues": best["issues"], "summary": best.get("summary", ""), "feedback": notes,
         "history": [{"round": r["round"], "errors": _score(r)[1], "warnings": _score(r)[2],
                      "kit_rewritten": r.get("kit_rewritten", True)} for r in rounds],
-        "preset": (preset or {}).get("name")},
+        "preset": (preset or {}).get("name"), "cached_kit": use_cache, "timings": timings},
         ensure_ascii=False, indent=1))
     ctx.style, ctx.kit_js = best["style"], best["kit_js"]
-    log(f"design: sample {sid}, kept round {best['round']} of {len(rounds)}")
+    log(f"design: sample {sid}, kept round {best['round']} of {len(rounds)} "
+        f"in {timings['total']:.0f}s")
     return Design(style=best["style"], kit_js=best["kit_js"], sample_id=sid,
-                  sample_code=best["sample_code"], rounds=len(rounds), issues=best["issues"])
+                  sample_code=best["sample_code"], rounds=len(rounds), issues=best["issues"],
+                  timings=timings)
+
+
+# ---- timing estimates (design runs before Polly) ---------------------------------------------
+
+# skills/explainer-video-pipeline/scripts/narrate.py: each scene = LEAD + voice + TAIL (ms)
+LEAD_MS, TAIL_MS = 450, 850
+# Seconds of Polly Zhiyu speech per unit, fitted on the 30 scenes of the 2026-12-04 blind eval
+# (data-new/jobs/*: scenes.json narration vs durations.json). With pauses a Chinese sentence
+# reads at ~4.2 characters/s; latin words at ~2.6 words/s; short all-caps words are spelled.
+SPEECH_S = {"cjk": 0.18, "word": 0.385, "letter": 0.26, "digit": 0.25, "pause": 0.45}
+_CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_LATIN = re.compile(r"[A-Za-z]+")
+_DIGIT = re.compile(r"\d")
+_PAUSE = re.compile(r"[，。！？；：、,.!?;:…—]+")
+
+
+def speech_seconds(text: str) -> float:
+    """Estimated Polly speaking time of a narration text (no lead/tail)."""
+    t = str(text or "")
+    s = len(_CJK.findall(t)) * SPEECH_S["cjk"]
+    for w in _LATIN.findall(t):
+        s += SPEECH_S["letter"] * len(w) if w.isupper() and len(w) <= 5 else SPEECH_S["word"]
+    s += len(_DIGIT.findall(t)) * SPEECH_S["digit"]
+    s += len(_PAUSE.findall(t)) * SPEECH_S["pause"]
+    return s
+
+
+def estimate_frames(scenes: list[dict], fps: int = page.FPS) -> list[int]:
+    """Frames per scene without waiting for Polly: LEAD + speech_seconds(narration) + TAIL,
+    rounded like narrate.scene_frames. Only for the design step's stills; the sample draw()
+    times itself with f / n and T.k.beatAt, so real frames need no rewrite."""
+    return [max(1, round((LEAD_MS + speech_seconds(s.get("narration", "")) * 1000 + TAIL_MS)
+                         / 1000 * fps)) for s in scenes]
+
+
+def _find(narration: str, word: str) -> int:
+    """Character index of word in narration (exact, then ignoring case / spaces / punctuation
+    in both), -1 when absent."""
+    k = narration.find(word)
+    if k >= 0 or not word:
+        return k
+    keep = [(i, c.lower()) for i, c in enumerate(narration) if not (c.isspace() or _PAUSE.match(c))]
+    hay = "".join(c for _, c in keep)
+    needle = "".join(c.lower() for c in word if not (c.isspace() or _PAUSE.match(c)))
+    j = hay.find(needle) if needle else -1
+    return keep[j][0] if j >= 0 else -1
+
+
+def estimate_beats(scenes: list[dict], frames: list[int], fps: int = page.FPS) -> list[dict]:
+    """beats.json rows [{scene, word, cue, frame, t}] estimated from where each beat word sits
+    in the narration: frame = lead + (speech time of the text before it / speech time of the
+    whole narration) * the scene's voice frames. Same format as storyboard.compute_beats
+    (frame inside the scene, clamped to [0, n-1]; t = global seconds); beat words not in the
+    narration are dropped."""
+    out, start = [], 0
+    lead = LEAD_MS / 1000 * fps
+    for s, n in zip(scenes, frames):
+        n = int(n)
+        nar = str(s.get("narration") or "")
+        total = speech_seconds(nar)
+        voice = max(0.0, n - (LEAD_MS + TAIL_MS) / 1000 * fps)
+        for b in s.get("beats") or []:
+            word = str(b.get("word") or "")
+            k = _find(nar, word)
+            if k < 0:
+                continue
+            frac = speech_seconds(nar[:k]) / total if total > 0 else 0.0
+            frame = max(0, min(max(n - 1, 0), round(lead + frac * voice)))
+            out.append({"scene": s.get("id"), "word": word, "cue": b.get("cue", ""),
+                        "frame": frame, "t": round((start + frame) / fps, 3)})
+        start += n
+    return out
+
+
+def estimate_error(est: list[int], real: list[int]) -> dict:
+    """How far estimate_frames was from durations.json: per-scene mean / max absolute error in
+    frames, mean relative error and both totals (for the pipeline log)."""
+    pairs = [(int(a), int(b)) for a, b in zip(est, real)]
+    if not pairs:
+        return {"scenes": 0, "mae_frames": 0.0, "max_frames": 0, "mean_rel": 0.0,
+                "total_est": 0, "total_real": 0}
+    errs = [abs(a - b) for a, b in pairs]
+    return {"scenes": len(pairs), "mae_frames": round(sum(errs) / len(errs), 1),
+            "max_frames": max(errs),
+            "mean_rel": round(sum(e / max(1, b) for e, (_, b) in zip(errs, pairs)) / len(pairs), 3),
+            "total_est": sum(a for a, _ in pairs), "total_real": sum(b for _, b in pairs)}

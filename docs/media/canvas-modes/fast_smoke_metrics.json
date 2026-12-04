@@ -1,0 +1,83 @@
+{
+ "scenes": 6,
+ "write_codes_s": 21.1,
+ "review_and_fix_s": 37.6,
+ "review_seconds": {
+  "review": 37.6,
+  "rewrite": 0.0,
+  "total": 37.6
+ },
+ "fallbacks": [],
+ "draw_errors_before": 0,
+ "draw_errors_after": 0,
+ "errors_before": 0,
+ "errors_left": 0,
+ "warns": 9,
+ "kept": {},
+ "calls": 7,
+ "usage": {
+  "inputTokens": 93106,
+  "outputTokens": 15700,
+  "cacheWriteInputTokens": 0,
+  "cacheReadInputTokens": 0
+ },
+ "cost_write": 0.738,
+ "cost_total": 0.858,
+ "review_summary": "各段之间的边界都按规则淡出到空白背景，整体配色统一。主要问题是多处小字低于 label 字号、个别标注压在线条上，以及 pow_cost 的钱币落坑、etc_attack 的“更长分支”与分镜不符，都属于打磨级别。",
+ "issues": [
+  [
+   "title_card",
+   "warn",
+   "style_drift",
+   "标题、链条和两行副标题都挤在画面上部约 0.15H–0.40H，下半屏基本是空的。分镜要求“标题居中”，风格约定也要求主图解垂直中心约在 0.45H，现在整体偏上。"
+  ],
+  [
+   "title_card",
+   "warn",
+   "overlap",
+   "链条下方、区块1 和区块2 之间偏下的位置有一个孤立的蓝色小圆点，0.50 和 0.95 两帧都能看到，没有任何含义，像是残留的动画粒子或光点。"
+  ],
+  [
+   "hash_fingerprint",
+   "warn",
+   "overlap",
+   "0.95 帧里，红色标注“改 1 个字节”直接压在从交易2 通往哈希12 的红色树枝线上，没有背景面板，文字和线条重叠，不好认。"
+  ],
+  [
+   "hash_fingerprint",
+   "warn",
+   "unreadable",
+   "右侧说明面板里的“任意长度输入 → 固定长度哈希 且不可逆”，以及“哈希值”“文件”等标注，字号明显小于 label 规定的 0.032H。面板文字三行挤在一起，偏小偏密。"
+  ],
+  [
+   "chain_link",
+   "warn",
+   "unreadable",
+   "每个区块卡片内的“前块指纹”“本块指纹”是灰色小字，指纹值（0000 / 3fa9 / 7c21 等）也很小，明显小于 label 字号，在区块卡片里很难看清。"
+  ],
+  [
+   "pow_cost",
+   "warn",
+   "wrong_content",
+   "0.95 帧只看到一个黑色椭圆“深坑”和下方的“不可收回”字样，看不到分镜要求的钱币图标掉进深坑。“收不回来”这一拍没有演出来。另外“算力消耗”“电费”“区块 #5 重做哈希计算”等文字也偏小。"
+  ],
+  [
+   "etc_attack",
+   "warn",
+   "overlap",
+   "0.95 帧里，案例卡片直接盖在饼图正中，饼图里的“攻击者 >50%”标签被遮住，只在卡片右缘漏出一点残字。"
+  ],
+  [
+   "etc_attack",
+   "warn",
+   "wrong_content",
+   "红色分支标注为“攻击者分支（更长）”，但画面上 #5'–#7' 和原链 #5–#7 一样长，都是 3 块，并没有比原链长。"
+  ],
+  [
+   "recap",
+   "warn",
+   "style_drift",
+   "左侧“改动会暴露”面板里，指纹图标下方横穿一条橙色（accent2）横线，没有任何文字说明，不符合约定中“橙色元素必须带文字说明”。"
+  ]
+ ]
+}

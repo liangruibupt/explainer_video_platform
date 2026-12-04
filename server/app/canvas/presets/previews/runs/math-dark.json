@@ -1,0 +1,39 @@
+{
+ "id": "math-dark",
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 15573,
+ "motifs": [
+  "node",
+  "marker",
+  "brace",
+  "underline",
+  "counter",
+  "bar"
+ ],
+ "kit_seconds": 162,
+ "cost_usd": 1.187,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 73587,
+ "draw_seconds": 101,
+ "draw_note": "rerun once with a note asking for axes / plotFn / formula (first cached-kit preview read as a generic dark keynote; first run cost 0.307)",
+ "usage": {
+  "kits": {
+   "input_tokens": 6585,
+   "output_tokens": 19913,
+   "calls": 1,
+   "cost_usd": 0.531
+  },
+  "previews": {
+   "input_tokens": 37466,
+   "output_tokens": 18745,
+   "calls": 2,
+   "cost_usd": 0.656
+  }
+ }
+}

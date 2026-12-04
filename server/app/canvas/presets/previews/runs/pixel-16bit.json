@@ -1,0 +1,29 @@
+{
+ "id": "pixel-16bit",
+ "kind": "cached-kit",
+ "live_kit_failed": "Bedrock budget $0.8 used up (0.834)",
+ "cost_usd": 1.668,
+ "kit_ok": true,
+ "kit_problems": [],
+ "kit_source": "hand",
+ "kit_chars": 15440,
+ "motifs": [
+  "chip",
+  "node",
+  "stepMark",
+  "bigNumber",
+  "meter"
+ ],
+ "preview_ok": true,
+ "draw_problems": [],
+ "draw_source": "hand",
+ "usage": {
+  "kits": {
+   "input_tokens": 13470,
+   "output_tokens": 64000,
+   "calls": 2,
+   "cost_usd": 1.668,
+   "note": "two live kit runs, each cut off at 32000 output tokens ($0.834 each) before a usable kit; the cached kit is the hand-written _hand/pixel-16bit.kit.js (kit_source=hand)"
+  }
+ }
+}

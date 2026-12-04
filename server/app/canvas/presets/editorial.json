@@ -1,0 +1,67 @@
+{
+ "id": "editorial",
+ "name": "杂志社论",
+ "summary": "深墨绿底、纸白高反差衬线大字、琥珀黄结构色与细栏线，像一本严肃杂志的跨页，适合观点、商业与文化评论",
+ "best_for": [
+  "opinion",
+  "business",
+  "culture",
+  "story"
+ ],
+ "layout_hints": [
+  "title",
+  "quote",
+  "compare",
+  "chart",
+  "end"
+ ],
+ "source": {
+  "repo": "yihui-dev/awesome-opus5-5-videos",
+  "item": "https://x.com/Gdgtify/status/2103458245213929495",
+  "author": "@Gdgtify",
+  "license": "MIT (list) / prompt by its author",
+  "derived": "原作三色（底 #102820、纸 #F4E9D5、结构强调 #F2B544）与“高反差衬线 + 粗黑体承重词 + 克制等宽小字”的文学编辑排版思路"
+ },
+ "theme": {
+  "bg": "#102820",
+  "ink": "#f4e9d5",
+  "dim": "#93a596",
+  "accent": "#f2b544",
+  "accent2": "#e58a6b",
+  "font": "\"Noto Serif CJK SC\",\"Noto Sans CJK SC\",serif"
+ },
+ "type": {
+  "title": 0.076,
+  "subtitle": 0.05,
+  "label": 0.034,
+  "small": 0.026
+ },
+ "transition": {
+  "in_frames": 14,
+  "out_frames": 12,
+  "enter": "按词组淡入 + 遮罩上移",
+  "exit": "fade",
+  "rule": "每段从空白版面开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "ease": "easeOutQuart",
+  "reveal_by": 0.6,
+  "beat_lead_frames": 4,
+  "rhythm": "文字按口播词组出现；栏线先划出再落字；不弹跳"
+ },
+ "background": "深墨绿平涂 + 极淡纸纹颗粒；版面用细栏线（columnRules）分成 12 栏网格，留白大",
+ "motifs": "超大衬线引语与琥珀色大引号（quoteMark）、细横竖栏线、等宽小号 kicker 标签（kicker）、粗体承重词",
+ "do": [
+  "一屏一句话或一个数字，衬线大字压住版面",
+  "琥珀黄 = 结构线与承重词，珊瑚色只给反方/风险",
+  "小字标签用等宽感、字距拉开"
+ ],
+ "dont": [
+  "不要圆角卡片和图标堆叠",
+  "不要渐变、发光和弹跳动画",
+  "不要居中对称的 PPT 版式"
+ ],
+ "prompt": "Literary magazine-spread look. Deep ink-green background with faint paper grain; a 12-column grid made visible by a few thin hairline rules (columnRules). Typography carries the scene: one large high-contrast serif sentence or number per scene, set flush left, with the load-bearing word heavier and in amber (accent); small letter-spaced kicker labels above headings (kicker). Quotes get a big amber quote mark (quoteMark). Charts are minimal: hairline axes, amber bars, labels in small type. Coral (accent2) only for the opposing view or the risk. Motion: hairlines draw first, then words appear phrase by phrase on the narration (easeOutQuart, a short masked rise), nothing bounces. No rounded cards, icons or centred slide layouts.",
+ "kit_extras": "\n  // seeded PRNG (mulberry32): rng(seed)() -> [0, 1)\n  function rng(seed) { let a = (seed | 0) ^ 0x9e3779b9;\n    return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);\n      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }\n  // film grain: n tiny dots of colour c at alpha a, seeded (static per seed)\n  function grain(ctx, W, H, seed, o) { o = o || {}; const r = rng(seed || 1);\n    const n = o.n || Math.round(W * H / 900); ctx.save(); ctx.fillStyle = o.color || T.ink;\n    ctx.globalAlpha *= (o.alpha == null ? 0.05 : o.alpha);\n    for (let i = 0; i < n; i++) { const s = r() < 0.8 ? 1 : 2; ctx.fillRect(r() * W, r() * H, s, s); }\n    ctx.restore(); }\n  // hairline column rules: cols columns inside the margins, drawn up to t; o {color, alpha, t, top, bottom}\n  function columnRules(ctx, W, H, cols, o) { o = o || {}; const t = o.t == null ? 1 : Math.max(0, Math.min(1, o.t));\n    const x0 = W * 0.06, x1 = W * 0.94, y0 = H * (o.top == null ? 0.07 : o.top), y1 = H * (o.bottom == null ? 0.84 : o.bottom);\n    ctx.save(); ctx.strokeStyle = o.color || T.dim; ctx.globalAlpha *= (o.alpha == null ? 0.35 : o.alpha); ctx.lineWidth = 1;\n    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * t, y0); ctx.moveTo(x0, y1); ctx.lineTo(x0 + (x1 - x0) * t, y1);\n    for (let i = 1; i < cols; i++) { if (i % (o.every || 4)) continue; const x = x0 + (x1 - x0) * i / cols; ctx.moveTo(x + 0.5, y0); ctx.lineTo(x + 0.5, y0 + (y1 - y0) * t); }\n    ctx.stroke(); ctx.restore(); }\n  // big opening quote mark at x,y (top-left) of height size; o {color, alpha}\n  function quoteMark(ctx, x, y, size, o) { o = o || {}; ctx.save(); ctx.fillStyle = o.color || T.accent; ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha);\n    ctx.font = '900 ' + Math.round(size * 1.6) + 'px ' + T.font; ctx.textBaseline = 'top'; ctx.fillText('\\u201C', x, y - size * 0.25); ctx.restore(); }\n  // small letter-spaced kicker label; returns its width; o {color, size}\n  function kicker(ctx, text, x, y, o) { o = o || {}; const H = ctx.canvas.height; ctx.save();\n    ctx.font = '600 ' + Math.round(H * (o.size || 0.026)) + 'px ' + T.font; ctx.fillStyle = o.color || T.accent; ctx.textBaseline = 'top';\n    let cx = x; for (const ch of String(text).toUpperCase()) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + H * 0.006; }\n    ctx.restore(); return cx - x; }",
+ "kit_extras_demo": "k.grain(ctx, W, H, 2, {alpha: 0.04}); k.columnRules(ctx, W, H, 12); k.kicker(ctx, 'Opinion 观点', W*0.06, H*0.4); k.quoteMark(ctx, W*0.06, H*0.5, H*0.12); ctx.save(); ctx.fillStyle = T.ink; ctx.font = `400 ${Math.round(H*0.05)}px ${T.font}`; ctx.fillText('地板属于我们', W*0.16, H*0.6); ctx.restore();"
+}

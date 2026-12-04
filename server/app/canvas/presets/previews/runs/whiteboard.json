@@ -1,0 +1,38 @@
+{
+ "id": "whiteboard",
+ "kind": "cached-kit",
+ "kit_attempts": 1,
+ "kit_problems": [],
+ "dropped": [],
+ "kit_ok": true,
+ "kit_chars": 16508,
+ "motifs": [
+  "circleMark",
+  "underlineMark",
+  "stepMarker",
+  "bigNumber",
+  "stickFigure",
+  "tick"
+ ],
+ "kit_seconds": 185,
+ "cost_usd": 0.887,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 74553,
+ "draw_seconds": 91,
+ "usage": {
+  "kits": {
+   "input_tokens": 6513,
+   "output_tokens": 21733,
+   "calls": 1,
+   "cost_usd": 0.576
+  },
+  "previews": {
+   "input_tokens": 19291,
+   "output_tokens": 8599,
+   "calls": 1,
+   "cost_usd": 0.311
+  }
+ }
+}

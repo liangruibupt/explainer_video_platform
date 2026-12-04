@@ -1,0 +1,195 @@
+{
+ "theme": {
+  "bg": "#1e2a24",
+  "ink": "#eeeee4",
+  "dim": "#9aa79e",
+  "accent": "#ffd166",
+  "accent2": "#80c8f5",
+  "font": "\"Noto Sans CJK SC\",\"Noto Sans CJK JP\",sans-serif"
+ },
+ "type": {
+  "title": 0.064,
+  "subtitle": 0.045,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 12,
+  "out_frames": 12,
+  "enter": "粉笔描出 + 淡入",
+  "exit": "擦除式淡出",
+  "rule": "每段从擦干净的黑板开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeOutCubic",
+  "beat_lead_frames": 5,
+  "rhythm": "像老师边讲边写：先写标题，再一笔笔画图，最后圈出重点"
+ },
+ "motifs": [
+  {
+   "name": "粉笔节点",
+   "helper": "node",
+   "desc": "粉笔画的圆圈，里面写一个词；表示概念、模块、人物或实体，opts.on 时外加一道黄色圈表示当前重点"
+  },
+  {
+   "name": "步骤编号",
+   "helper": "stepMark",
+   "desc": "圆圈里的数字 1/2/3…；用于步骤、顺序、要点编号，on=当前步骤（黄色），其余为灰白"
+  },
+  {
+   "name": "黄色下划线",
+   "helper": "underline",
+   "desc": "略带抖动的黄色粉笔下划线；划在结论、关键词、公式下面，常在最后一个节拍画出"
+  },
+  {
+   "name": "括号归纳",
+   "helper": "bracket",
+   "desc": "方括号把几个元素括在一起并在中点引出说明文字；表示“合起来是…”、分组、区间"
+  },
+  {
+   "name": "大数字",
+   "helper": "bigNumber",
+   "desc": "从 from 计数到 to 的大号黄色粉笔数字；用于关键数据、百分比、年份"
+  },
+  {
+   "name": "粉笔进度条",
+   "helper": "meter",
+   "desc": "粉笔描边的长条，内部用斜线排线填充到 v；表示比例、进度、对比数值，不用实心色块"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的大标题；opts {f, sub, align:'left'|'center', color, alpha, underline:false}；给 f 时按粉笔书写从左到右写出 + 淡入，随后黄色下划线，副标题灰色"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "粉笔描边圆角框内的文字，按 measureText 自动定尺寸并按 opts.maxW（总宽）换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill(仅极淡底色), stroke(颜色或 false), color, alpha, radius, t(描框进度), seed}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "无框的一段短文字；opts {size, weight, color, align, baseline(默认 middle), alpha, maxW(超宽时缩字，不低于 H*0.03)}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "手写感粉笔箭头，画到 opts.t；opts {t, color, width, head, dash, alpha, seed}"
+  },
+  {
+   "name": "outline",
+   "sig": "outline(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "粉笔圆角矩形描边（分栏、分组框），画到 opts.t；opts {t, color, width, radius, fill, alpha, seed}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，kind: linear|easeInCubic|easeOutCubic|easeInOutCubic|easeOutBack，默认 motion.ease，结果夹在 0..1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧号"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames；无时间时返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 内 0→1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景退场透明度，最后 out_frames 内 1→0，末帧为 0"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "种子伪随机数（禁止 Math.random）"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "用当前 ctx.font 换行：中文逐字、英文按词、'\\n' 强制换行，超长单词按字符拆，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight) -> css font",
+   "desc": "kind = title|subtitle|label|small（H 的比例，H 取 T.H 或 1080）或像素数"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：左右/上边距，y1 在字幕区之上"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, x, y, r, opts) -> {x, y, w, h}",
+   "desc": "粉笔圆圈节点，opts {t, text, size, weight, color, textColor, on, width, alpha, seed}"
+  },
+  {
+   "name": "stepMark",
+   "sig": "stepMark(ctx, x, y, r, opts) -> {x, y, w, h}",
+   "desc": "编号圆圈，opts {n, on, t, color, alpha}"
+  },
+  {
+   "name": "underline",
+   "sig": "underline(ctx, x, y, w, opts) -> {x, y, w, h}",
+   "desc": "黄色粉笔下划线，从左往右画到 opts.t；opts {t, color, width, alpha, seed}"
+  },
+  {
+   "name": "bracket",
+   "sig": "bracket(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "横向方括号（h<0 朝上），中点引出 opts.text；opts {t, color, text, size, alpha}"
+  },
+  {
+   "name": "bigNumber",
+   "sig": "bigNumber(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "计数大数字，size 为像素或 kind；opts {from, to, t, dec, prefix, suffix, text, color, align, baseline, alpha}"
+  },
+  {
+   "name": "meter",
+   "sig": "meter(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "粉笔进度条，斜线排线填到 opts.v(0..1)；opts {v, t, color, frameColor, alpha, seed}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "chalkDust",
+   "sig": "chalkDust(ctx, W, H, seed, o)",
+   "desc": "画风预置 chalkboard：chalk dust: big faint smudges + fine specks, static for a seed"
+  },
+  {
+   "name": "chalkLine",
+   "sig": "chalkLine(ctx, x1, y1, x2, y2, o)",
+   "desc": "画风预置 chalkboard：chalk stroke from (x1,y1) to (x2,y2): offset translucent passes + dry gaps; o {t, color, width, seed}"
+  },
+  {
+   "name": "chalkCircle",
+   "sig": "chalkCircle(ctx, cx, cy, rx, ry, o)",
+   "desc": "画风预置 chalkboard：chalk circle / ellipse around a point, drawn up to t; o {t, color, width, seed}"
+  }
+ ],
+ "notes": "画风预置 chalkboard（黑板粉笔）：墨绿黑板底、粉笔质感线条与手写感标注、黄蓝两色粉笔，适合课堂式原理讲解、数学与科学\n颜色含义：白粉笔 ink = 普通文字与图示；黄粉笔 accent = 重点、结论、圈画、下划线、关键数字；蓝粉笔 accent2 = 第二个概念或对比的一方；dim = 次要说明、未激活的步骤。同屏最多这三种粉笔色。每个场景 draw() 第一步画背景：T.k.chalkDust(ctx, W, H, 7, {})（所有场景同一 seed，不随退场淡出），然后 ctx.globalAlpha = T.k.exit(f, n)，所有 kit 助手都把自己的透明度乘到当前 globalAlpha 上，所以整个画面一起淡出。节奏：标题 title(ctx, 文本, {f}) 先写出（约 18 帧），图示在各节拍用 reveal(f, beatAt(词, 兜底帧), 18~24) 一笔笔画出，最后一个节拍用 underline / chalkCircle 圈出黄色重点；所有文字在 p=0.6 前完整出现。布局：内容放在 safe(ctx) 内，标题下方留 H*0.04 再开始图示；横向排列 3-4 个元素时等分 safe 宽度，元素间距 >= H*0.05；每屏 1 个标题 + 不超过 6-8 个文字块，字要大、图要简单，像老师能在黑板上画出来。禁止实心色块与阴影，面板一律是粉笔描边；比例用 meter 的斜线排线表示。",
+ "preset": "chalkboard"
+}

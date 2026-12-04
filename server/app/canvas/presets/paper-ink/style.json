@@ -1,0 +1,200 @@
+{
+ "theme": {
+  "bg": "#efe6d2",
+  "ink": "#2b2622",
+  "dim": "#8c7f6d",
+  "accent": "#b8322a",
+  "accent2": "#3d5a6c",
+  "font": "\"Noto Serif CJK SC\",\"Noto Sans CJK SC\",serif"
+ },
+ "type": {
+  "title": 0.068,
+  "subtitle": 0.046,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 16,
+  "out_frames": 12,
+  "enter": "墨线描出 + 淡入",
+  "exit": "fade",
+  "rule": "每段从空白宣纸开始，结尾 out_frames 内淡出全部元素；卷与卷之间可用朱印盖下作为节点"
+ },
+ "motion": {
+  "reveal_by": 0.6,
+  "ease": "easeInOutSine",
+  "beat_lead_frames": 5,
+  "rhythm": "线稿按笔画顺序描出（t 从 0 到 1，单条线 20-40 帧），文字逐字出现，节奏舒缓"
+ },
+ "motifs": [
+  {
+   "name": "墨线卡片",
+   "helper": "inkCard",
+   "desc": "手绘圆角线框，可带极淡墨色晕染；模块、要点卡、对比栏都用它（panel 内部也用它）"
+  },
+  {
+   "name": "墨圈节点",
+   "helper": "inkNode",
+   "desc": "一笔画出的墨圈，内含 1-3 个字或编号；用作步骤编号、流程节点、图例点"
+  },
+  {
+   "name": "朱红笔触",
+   "helper": "brushMark",
+   "desc": "粗而干的一笔横扫，默认朱红；只用于强调本镜唯一关键词下方或当前步骤"
+  },
+  {
+   "name": "书法大字",
+   "helper": "keyword",
+   "desc": "每镜一个大号衬线关键词，逐字淡入；大数字（如 68%）也用它"
+  },
+  {
+   "name": "竖排注释",
+   "helper": "vtext",
+   "desc": "竖排小字，自上而下逐字出现；用于年代、出处、旁注，放在线稿边上"
+  },
+  {
+   "name": "淡墨远山",
+   "helper": "mountains",
+   "desc": "两层淡墨山脊线 + 极淡晕染，放在画面下部字幕区之上作氛围底景，不承载信息"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的标题 + 一道墨色短笔触 + 可选副标题；opts {f, sub, align, color, alpha}，给 f 时按入场规则淡入上浮"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h}",
+   "desc": "文字放进手绘线框卡，宽度取最长行 measureText + pad，按 maxW 换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill(false 关闭晕染), stroke, color, alpha, radius, t(描线进度), seed}"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行文字无框；opts {size, weight, color, align, baseline, alpha, maxW(超宽则缩字，不低于 0.03H)}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "手绘直箭头，描到 opts.t；opts {t, color, width, head, dash(true 或数组), alpha, seed, wobble}；朱红虚线即路线"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动并截断到 0..1；kind: easeInOutSine(默认)|easeOutCubic|easeInOutCubic|easeOutSine|linear"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧开始、持续 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word, beats?) -> frame|null",
+   "desc": "当前场景 T.sceneBeats 中该词的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback, beats?) -> frame",
+   "desc": "beat(word) - beat_lead_frames；无时间则返回 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "场景入场透明度，in_frames 内 0→1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "场景出场透明度，最后 out_frames 内 1→0，末帧为 0"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "种子伪随机数"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文逐字、拉丁逐词，\\n 强制换行，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight, H?) -> css font",
+   "desc": "kind = title|subtitle|label|small 或像素数；H 缺省取 T.H 或 1080，draw 里请传 H"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "可用区域：左右/上边距，y1 在字幕区之上"
+  },
+  {
+   "name": "rgba",
+   "sig": "rgba(hex, a) -> css color",
+   "desc": "把主题色加透明度，用于淡墨晕染"
+  },
+  {
+   "name": "countText",
+   "sig": "countText(a, b, t, dec, suffix) -> string",
+   "desc": "数字从 a 计到 b 的文本（t 0..1），配合 keyword 做大数字"
+  },
+  {
+   "name": "inkCard",
+   "sig": "inkCard(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "手绘圆角线框；opts {t, alpha, color, width, wash(true|颜色), seed, radius}"
+  },
+  {
+   "name": "inkNode",
+   "sig": "inkNode(ctx, x, y, r, opts) -> {x, y, w, h}",
+   "desc": "墨圈节点；opts {t, alpha, color, text, size, textColor, fill(true|颜色), width, seed}"
+  },
+  {
+   "name": "brushMark",
+   "sig": "brushMark(ctx, x, y, w, opts)",
+   "desc": "朱红干笔横扫（y 为笔触中线）；opts {t, alpha, color, width, seed}"
+  },
+  {
+   "name": "keyword",
+   "sig": "keyword(ctx, text, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "书法大字逐字出现，y 为字中线；size 像素(缺省 0.13H)；opts {t, alpha, color, align, maxW}"
+  },
+  {
+   "name": "vtext",
+   "sig": "vtext(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "竖排小字，x 为列中心、y 为顶端；opts {t, alpha, color, size, weight, gap}"
+  },
+  {
+   "name": "mountains",
+   "sig": "mountains(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "淡墨远山，y 为山脚基线、h 为最高峰；opts {t, alpha, color, seed}"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "paperFiber",
+   "sig": "paperFiber(ctx, W, H, seed, o)",
+   "desc": "画风预置 paper-ink：rice-paper texture: fibres + grain + edge shading, static for a seed"
+  },
+  {
+   "name": "wobblyLine",
+   "sig": "wobblyLine(ctx, pts, o)",
+   "desc": "画风预置 paper-ink：hand-drawn polyline: pts [[x,y]..] resampled, pushed off true by seeded wobble px, drawn up to progress t (0..1); o {t, color, width, wobble, seed, alpha, cap}"
+  },
+  {
+   "name": "seal",
+   "sig": "seal(ctx, x, y, size, text, o)",
+   "desc": "画风预置 paper-ink：vermilion seal stamp (always vermilion unless o.color): square of size with 1-4 characters; o {t, color, ink, rot}"
+  }
+ ],
+ "notes": "画风预置 paper-ink（宣纸白描）：米色宣纸底、墨色白描线稿、朱红印章与路线，适合中国历史、文化、古地图和人物故事\n颜色含义：ink 墨色＝所有线稿与正文；dim 淡墨＝说明小字、注释、次要线条、远山；accent 朱红＝只给印章、主路线/主流向和本镜唯一关键词（每镜最多一处朱红文字+一道 brushMark）；accent2 靛青＝水、次要路线、对比中的另一方。不用彩色填充与渐变，晕染只用 rgba(ink, ≤0.1)。每帧顺序：先 T.k.paperFiber(ctx, W, H, 7) 全不透明（所有场景同一种子，背景不随转场闪动），再 ctx.save(); ctx.globalAlpha = k.exit(f, n)，之后所有 helper 都乘以当前 globalAlpha。布局：标题在左上 safe 边距；主图居中占 safe 区约 60-70% 宽；每镜一个 keyword 大字 + 一幅线稿；模块之间留白≥0.04W；远山只放在 y1 之上的低处且 alpha≤0.6。文字：正文与关键标签 ≥ label(0.034H)，small(0.028H) 只用于竖排注释与年代旁注。节奏：线框 t 用 reveal(f, at, 24~36)，文字随线框后半段淡入，所有文字在 p=0.6 前完全出现；p>0.6 后仍要有轻微运动（远山缓慢描完、brushMark 扫出、seal 盖下或箭头上的朱红点流动）。节拍：每个 cue 的起点用 k.beatAt(word, Math.round(n*比例))。font() 在 draw 中请传第三个参数 H。",
+ "preset": "paper-ink"
+}

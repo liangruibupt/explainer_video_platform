@@ -1,0 +1,215 @@
+{
+ "theme": {
+  "bg": "#15110d",
+  "ink": "#eadbb4",
+  "dim": "#8f7d5a",
+  "accent": "#d4a64a",
+  "accent2": "#b8402e",
+  "font": "\"Noto Serif CJK SC\",\"Noto Sans CJK SC\",serif"
+ },
+ "type": {
+  "title": 0.072,
+  "subtitle": 0.048,
+  "label": 0.034,
+  "small": 0.028
+ },
+ "safe": {
+  "caption_bottom": 0.16,
+  "margin_x": 0.06,
+  "margin_top": 0.07
+ },
+ "transition": {
+  "in_frames": 14,
+  "out_frames": 12,
+  "enter": "金线描出 + 淡入",
+  "exit": "fade",
+  "rule": "每段从空白玄色背景开始，结尾 out_frames 内淡出全部元素"
+ },
+ "motion": {
+  "reveal_by": 0.55,
+  "ease": "easeOutQuart",
+  "beat_lead_frames": 4,
+  "rhythm": "金线 20-30 帧描出，大字随拍落下后静止；节点处朱印盖下"
+ },
+ "motifs": [
+  {
+   "name": "金线卡",
+   "helper": "card",
+   "desc": "任何模块/要点/对比栏的容器：只描金线不实心填充，按 t 顺时针描出，四角回纹小角饰；active 时金色加粗，否则暗金"
+  },
+  {
+   "name": "朱砂节点",
+   "helper": "node",
+   "desc": "时间尺上的年代点、流程中的关键节点；朱砂实心小圆 + 金环描出，只此处与印章可用朱砂"
+  },
+  {
+   "name": "卷轴时间尺",
+   "helper": "ruler",
+   "desc": "横向时间线/进度/数轴：金线描出、刻度依次出现、两端卷轴轴头"
+  },
+  {
+   "name": "竖排字",
+   "helper": "vtext",
+   "desc": "竖排的主题名/朝代名/章节名，放在右侧边缘，逐字浮现"
+  },
+  {
+   "name": "步骤菱标",
+   "helper": "stepMark",
+   "desc": "编号步骤、序号、要点前的标记：金线菱形内写序号，当前步骤 active"
+  },
+  {
+   "name": "大字数字",
+   "helper": "bigNum",
+   "desc": "关键数字/关键词的大字强调：随拍落下后静止，下方金线描出"
+  }
+ ],
+ "kit_api": [
+  {
+   "name": "title",
+   "sig": "title(ctx, text, opts) -> {x, y, w, h}",
+   "desc": "左上安全边距处的标题，opts {f, n, sub, align:'left'|'center', color, alpha}；给 f 时淡入上浮并描出金色下划线，给 n 时同时乘 exit；过宽自动缩字"
+  },
+  {
+   "name": "panel",
+   "sig": "panel(ctx, text|lines, x, y, opts) -> {x, y, w, h, lines}",
+   "desc": "圆角框内文字，按 measureText 定尺寸，按 opts.maxW（总宽）换行；opts {size, weight, maxW, pad, align, anchor:'tl'|'center', fill, stroke, color, alpha, radius}；fill 默认玄色底，fill:'none' 不填"
+  },
+  {
+   "name": "label",
+   "sig": "label(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "单行短文字，opts {size, weight, color, align, baseline, alpha}"
+  },
+  {
+   "name": "arrow",
+   "sig": "arrow(ctx, x1, y1, x2, y2, opts)",
+   "desc": "直线箭头画到 opts.t，opts {t, color, width, head, dash, alpha}，默认泥金色"
+  },
+  {
+   "name": "trace",
+   "sig": "trace(ctx, pts, opts) -> [x, y]",
+   "desc": "折线按长度描到 opts.t（金线描出的基础），opts {t, color, width, alpha, dash}；默认金色渐变；返回笔尖位置"
+  },
+  {
+   "name": "rule",
+   "sig": "rule(ctx, x, y, w, opts)",
+   "desc": "金色强调下划线/分隔线，两端小菱点，opts {t, alpha, color, width}"
+  },
+  {
+   "name": "card",
+   "sig": "card(ctx, x, y, w, h, opts) -> {x, y, w, h}",
+   "desc": "金线卡，opts {t, alpha, active, color, width, radius}"
+  },
+  {
+   "name": "node",
+   "sig": "node(ctx, x, y, r, opts)",
+   "desc": "朱砂节点，opts {t, alpha, ring}"
+  },
+  {
+   "name": "ruler",
+   "sig": "ruler(ctx, x, y, w, opts) -> {x, y, w, h}",
+   "desc": "卷轴时间尺，opts {t, alpha, ticks, color}；刻度 i 位于 x + w*i/ticks"
+  },
+  {
+   "name": "vtext",
+   "sig": "vtext(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "竖排文字，x 为列中心、y 为顶端，opts {size, t, alpha, color, weight}"
+  },
+  {
+   "name": "stepMark",
+   "sig": "stepMark(ctx, x, y, size, opts) -> {x, y, w, h}",
+   "desc": "步骤菱标，中心 (x,y)，opts {t, alpha, active, text}"
+  },
+  {
+   "name": "bigNum",
+   "sig": "bigNum(ctx, text, x, y, opts) -> {x, y, w, h}",
+   "desc": "大字数字，(x,y) 为基线位置，opts {size(H 比例或 px，默认 0.16), t, alpha, color, align, maxW}"
+  },
+  {
+   "name": "ease",
+   "sig": "ease(t, kind) -> 0..1",
+   "desc": "缓动，kind: linear|easeOutCubic|easeOutQuart|easeInOutCubic，默认 easeOutQuart，钳制 0..1"
+  },
+  {
+   "name": "reveal",
+   "sig": "reveal(f, at, dur) -> 0..1",
+   "desc": "从第 at 帧起 dur 帧的缓动进度"
+  },
+  {
+   "name": "beat",
+   "sig": "beat(word) -> frame | null",
+   "desc": "当前段节拍词的帧"
+  },
+  {
+   "name": "beatAt",
+   "sig": "beatAt(word, fallback) -> frame",
+   "desc": "beat(word) - beat_lead_frames，无节拍时用 fallback"
+  },
+  {
+   "name": "enter",
+   "sig": "enter(f) -> 0..1",
+   "desc": "段落入场透明度，in_frames 内 0→1"
+  },
+  {
+   "name": "exit",
+   "sig": "exit(f, n) -> 0..1",
+   "desc": "段落退场透明度，最后 out_frames 内 1→0"
+  },
+  {
+   "name": "rand",
+   "sig": "rand(seed) -> () => [0,1)",
+   "desc": "种子伪随机"
+  },
+  {
+   "name": "wrap",
+   "sig": "wrap(ctx, text, maxW) -> [lines]",
+   "desc": "按当前 ctx.font 换行：中文按字、拉丁按词，'\\n' 强制换行，不丢字"
+  },
+  {
+   "name": "font",
+   "sig": "font(kind, weight) -> css",
+   "desc": "kind = title|subtitle|label|small 或 px 数字"
+  },
+  {
+   "name": "safe",
+   "sig": "safe(ctx) -> {x0, y0, x1, y1, w, h}",
+   "desc": "安全区，y1 在字幕区之上"
+  },
+  {
+   "name": "clamp",
+   "sig": "clamp(v) -> 0..1",
+   "desc": "钳制到 0..1"
+  },
+  {
+   "name": "rng",
+   "sig": "rng(seed)",
+   "desc": "[画风预置] seeded PRNG (mulberry32): rng(seed)() -> [0, 1)"
+  },
+  {
+   "name": "grain",
+   "sig": "grain(ctx, W, H, seed, o)",
+   "desc": "画风预置 lacquer-gold：film grain: n tiny dots of colour c at alpha a, seeded (static per seed)"
+  },
+  {
+   "name": "goldStroke",
+   "sig": "goldStroke(ctx, pts, o)",
+   "desc": "画风预置 lacquer-gold：gold line with a soft gold gradient along its bounding box; pts [[x,y]..], o {t, width}"
+  },
+  {
+   "name": "fretBorder",
+   "sig": "fretBorder(ctx, x0, x1, y, s, o)",
+   "desc": "画风预置 lacquer-gold：meander (hui-wen) border band from x0 to x1 at y, cell size s; o {color, alpha, t}"
+  },
+  {
+   "name": "seal",
+   "sig": "seal(ctx, x, y, size, text, o)",
+   "desc": "画风预置 lacquer-gold：vermilion seal stamp (always vermilion unless o.color): square of size with 1-4 characters; o {t, color, ink, rot}"
+  },
+  {
+   "name": "vignette",
+   "sig": "vignette(ctx, W, H, strength, color)",
+   "desc": "画风预置 lacquer-gold：radial vignette darkening the corners by strength (0..1)"
+  }
+ ],
+ "notes": "画风预置 lacquer-gold（玄底泥金）：深墨黑底、泥金线描与朱砂点缀、回纹边饰，庄重的史诗编年感，适合朝代更替与文明史\n颜色含义：ink 浅金墨=正文与标题文字；dim 暗金=次要说明、未激活的卡与刻度；accent 泥金=线描、边饰、标题下划线、当前/重点元素、大字数字；accent2 朱砂=只用于年代节点(node)与印章(seal)，也可作为“对比的另一方”的唯一标记点。禁止蓝紫科技色、禁止实心大色块、禁止发光、禁止密集小字表格。每段 draw() 先画背景：k.vignette(ctx,W,H,0.55,'#000')、k.grain(ctx,W,H,种子,{n:900,c:T.ink,a:0.05})，再用 a=k.exit(f,n) 作为全局透明度画上下回纹带 k.fretBorder(ctx,W*0.06,W*0.94,H*0.035,H*0.014,{t:k.reveal(f,0,26),alpha:0.7*a}) 与 y=H*0.972 一条（只做装饰）。版式：标题在安全区左上（k.title 带 f 与 n）；内容区在标题下方到 safe.y1 之间，横向按 2/3/4 等分列排布，列间距 ≥ W*0.03；右边缘可放竖排主题字（vtext，x≈W*0.965）。密度：一屏一件事，正文 ≤ 4 块，每块 ≤ 2 行；大字少而重。节奏：金线 20-30 帧描出，关键词随节拍落下后静止，所有文字在 p=0.55 前完全出现；每段末 out_frames 帧全部淡出。",
+ "preset": "lacquer-gold"
+}

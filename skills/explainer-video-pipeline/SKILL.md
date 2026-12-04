@@ -59,9 +59,33 @@ Keep tools in a stable cache dir (e.g. `~/.cache/explainer-video/`), never in
   formulas fail there. Write formulas with `Text()` (Unicode: F = m·a, x², √, →),
   or install a system TeX Live where the user can.
 
-## Steps for `renderer=html`: the Canvas sub-agent flow
-This is how the studio builds a Canvas video (`server/app/canvas/`, design in
-`docs/CANVAS_AGENTS.md`); follow the same order when you build one by hand.
+## Canvas modes and style presets (`renderer=html`)
+The studio has two Canvas modes (`docs/CANVAS_AGENTS.md`, section 两种模式) and 12 style
+presets (`docs/CANVAS_PRESETS.md`). Pick before you start:
+- **fast** (default, about 2-2.5 minutes and $0.9-1.6 for a 45-60 s video): research,
+  storyboard, Polly voice with word timings for the beats, then ONE model call per scene
+  (all scenes at once) against the preset's cached `style.json` + `kit.js`, one global
+  review with one rewrite per scene that has an error, parallel capture. Use it by
+  default and for quick drafts.
+- **fine**: the sub-agent flow below with a design sample (optionally approved by a
+  person). Use it when a person wants to approve the look first.
+- **Preset**: `style_preset` = `auto` (keyword match on the topic, default) or one id of
+  `server/app/canvas/presets/*.json` (dark-keynote, paper-ink, lacquer-gold, blueprint,
+  chalkboard, whiteboard, flat-infographic, editorial, neon-timeline, pixel-16bit,
+  math-dark, shotcraft-promo). By hand: load `presets/<id>/style.json` + `kit.js` with
+  `presets.load_kit(id)` and write each scene's `draw()` with `T.k`; the preset's theme
+  colours and type scale are fixed in code.
+- Scene rules that matter most in fast mode: the main diagram fills at least 60 % of the
+  band between the title and the caption zone, names inside the main shapes use
+  `T.k.font('subtitle')`, other text at least `T.k.font('label')` (>= 0.032 H), and the
+  title plus the diagram skeleton are on screen by frame 20 of the scene.
+
+## Steps for `renderer=html`, mode fine: the Canvas sub-agent flow
+This is how the studio builds a fine-mode Canvas video (`server/app/canvas/`, design in
+`docs/CANVAS_AGENTS.md`); follow the same order when you build one by hand. With a style
+preset, step 4 starts from the preset's cached style.json + kit.js and only writes the
+sample `draw()`, and it can start right after the storyboard with estimated frames
+(`design.estimate_frames`), in parallel with the voice.
 
 1. **Understand and research.** Write 3–4 web-search queries from the topic and brief,
    run them (the studio uses AgentCore Web Search), and keep at most 12 facts that a
@@ -80,7 +104,7 @@ This is how the studio builds a Canvas video (`server/app/canvas/`, design in
    transition rule, motifs, kit API) and `design/kit.js` (`function makeKit(T)` with
    title, panel, label, arrow, ease, reveal, beat, beatAt, enter, exit, rand, wrap,
    font, safe and 3–6 topic motifs), then the sample's `draw()` using only the kit.
-   Keep kit.js under about 320 lines. Render 5 stills plus one after each beat, look
+   Keep kit.js under about 240 lines. Render 5 stills plus one after each beat, look
    at them, fix errors (at most 2 rounds). When a person must approve the look, show
    them the stills and wait; apply their notes before anything else.
 5. **Parallel scene sub-agents.** Split the other scenes into contiguous groups of 2–3
