@@ -15,8 +15,13 @@
   "tick"
  ],
  "kit_seconds": 185,
- "input_tokens": 6513,
- "output_tokens": 21733,
+ "input_tokens": 19291,
+ "output_tokens": 8599,
  "calls": 1,
- "cost_usd": 0.576
+ "cost_usd": 0.311,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 74553,
+ "draw_seconds": 91
 }

@@ -15,8 +15,13 @@
   "bar"
  ],
  "kit_seconds": 162,
- "input_tokens": 6585,
- "output_tokens": 19913,
+ "input_tokens": 18658,
+ "output_tokens": 8556,
  "calls": 1,
- "cost_usd": 0.531
+ "cost_usd": 0.307,
+ "draw_attempts": 1,
+ "draw_problems": [],
+ "preview_ok": true,
+ "preview_bytes": 56397,
+ "draw_seconds": 89
 }

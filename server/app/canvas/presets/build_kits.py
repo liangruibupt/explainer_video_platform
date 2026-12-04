@@ -542,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--budget", type=float, default=12.0)
     ap.add_argument("--parallel", type=int, default=4)
     ap.add_argument("--render", action="store_true", help="check: re-render previews too")
+    ap.add_argument("--kit-lines", type=int, default=CACHE_KIT_LINES)
+    ap.add_argument("--kit-chars", type=int, default=CACHE_KIT_CHARS)
     ap.add_argument("--note", action="append", default=[], help="extra note for the draw stage")
     a = ap.parse_args(argv)
     want = a.ids or ids()
@@ -563,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     BUDGET["usd"] = a.budget
     # a generic cached kit needs less than a topic kit: tighter size budget = less output
-    design.KIT_LINES, design.KIT_CHARS = CACHE_KIT_LINES, CACHE_KIT_CHARS
+    design.KIT_LINES, design.KIT_CHARS = a.kit_lines, a.kit_chars
     llm._client = _Counting(llm._bedrock())
     with ThreadPoolExecutor(max_workers=max(1, a.parallel)) as ex:
         recs = list(ex.map(lambda pid: run_one(pid, a.stage, work, notes=a.note), want))
