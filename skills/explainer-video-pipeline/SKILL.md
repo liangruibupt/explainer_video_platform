@@ -59,8 +59,55 @@ Keep tools in a stable cache dir (e.g. `~/.cache/explainer-video/`), never in
   formulas fail there. Write formulas with `Text()` (Unicode: F = m·a, x², √, →),
   or install a system TeX Live where the user can.
 
+## Steps for `renderer=html`: the Canvas sub-agent flow
+This is how the studio builds a Canvas video (`server/app/canvas/`, design in
+`docs/CANVAS_AGENTS.md`); follow the same order when you build one by hand.
+
+1. **Understand and research.** Write 3–4 web-search queries from the topic and brief,
+   run them (the studio uses AgentCore Web Search), and keep at most 12 facts that a
+   result actually states, each with its URL, in `research/facts.json`. Numbers in the
+   narration come only from these facts or common knowledge.
+2. **Narration and storyboard first.** `scenes.json`: per scene `id`, `title`,
+   `narration`, `visual`, `layout_hint`, `facts` (ids) and 1–4 `beats`
+   `[{word, cue}]`, where `word` is an exact substring of the narration and `cue` is
+   what appears on screen at that word.
+3. **Voice, then word timing.** `narrate.py` (frames per scene from the real voice) and
+   `captions.py` (per-character times in `words.json`). Turn each beat into a frame
+   inside its scene (`beats.json`), so animations are timed to the spoken word before
+   any drawing code exists.
+4. **Design sample + kit.** Pick the most information-dense middle scene. Write
+   `design/style.json` (palette, type scale as fractions of H, caption safe area,
+   transition rule, motifs, kit API) and `design/kit.js` (`function makeKit(T)` with
+   title, panel, label, arrow, ease, reveal, beat, beatAt, enter, exit, rand, wrap,
+   font, safe and 3–6 topic motifs), then the sample's `draw()` using only the kit.
+   Keep kit.js under about 320 lines. Render 5 stills plus one after each beat, look
+   at them, fix errors (at most 2 rounds). When a person must approve the look, show
+   them the stills and wait; apply their notes before anything else.
+5. **Parallel scene sub-agents.** Split the other scenes into contiguous groups of 2–3
+   (balanced by frames). Spawn one sub-agent per group with `spawn_run(tasks=[...],
+   keep=true)`. Each gets style.json, kit.js and its API, the sample code as the
+   reference, the whole storyboard, and its own scenes with beats (frames) and facts.
+   Each writes one `draw(ctx, f, n, W, H, T)` per scene, renders its own stills
+   (`page.render_stills` of a page holding only that scene), checks them for overlap,
+   clipping, empty areas and text in the caption zone, fixes, and returns the code.
+   Tell it to send at most two scenes' code per reply.
+6. **Cross-group review.** Render every scene at p = 0.5 and 0.95 plus the frames on
+   both sides of each group boundary into one contact sheet; one vision pass lists
+   errors (style drift, overlap, clipping, empty, boundary jumps). Send each group's
+   errors back to the SAME sub-agent with `spawn_continue`; keep, per scene, the
+   version with fewer errors.
+7. **Render, mix, compose** as in steps 7–10 below, building `index.html` from all
+   kept codes (`page.build_page`) and capturing with
+   `capture_html.py ... --errors-out capture_errors.json`.
+8. **Evaluate.** Check: video vs audio length within 0.1 s, frame count equals the sum
+   of `durations.json`, no scene fell back (`capture_errors.json` empty), narration
+   RMS −30..−14 dBFS, music-only gaps −45..−20 dBFS, no still run over 3 s, picture
+   changes at ≥ 70 % of beats, captions cover ≥ 95 % of the narration. Then pull 6–8
+   frames from `final.mp4` into one sheet and look at it yourself.
+
 ## Steps
-Helpers are in this skill's `scripts/` folder.
+Helpers are in this skill's `scripts/` folder. For `renderer=html`, steps 2, 5 and 6 are
+replaced by the Canvas sub-agent flow above.
 
 1. **Project.** Make a project folder in a git repo under the user's workplace.
    For `renderer=remotion`, scaffold `package.json`, `tsconfig.json`

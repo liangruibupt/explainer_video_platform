@@ -327,3 +327,51 @@ Testing rule (AI-DLC): each part commits unit tests with mocked LLM / search / P
 where needed, and at least one test that really renders stills through `page.render_stills`
 (Chromium is installed in the venv). Run `~/.cache/explainer-video/venv/bin/python -m pytest
 -q server/tests/<your tests>` from the repo root, capture the exit code, push only when 0.
+
+## 10. As built (integration, 2026-12-04)
+
+Where the code differs from the sections above, the code and this list win.
+
+- §1/§2 steps: beats are computed inside the `captions` step (no `beats` key). Fixed scenes
+  skip research and write an empty `beats.json` when they have no beats. `pipeline.recover()`
+  runs in the FastAPI startup hook (never at import) and marks queued / running /
+  waiting_review jobs of every renderer failed ("服务重启时…").
+- §2 API: also `GET /api/jobs/{id}/canvas` (file list per folder); `agents/` is readable too.
+- §3 files: `capture_errors.json` (written by `capture_html.py --errors-out`:
+  `[{scene, frame, f, error, count}]`, one row per scene + message), `review/final.json`
+  (`issues` of the kept version of each scene, `errors_before`, `errors_left`, `fixed`,
+  `warns`, `kept: {sid: original|revised}`), `review/global_1.json` (first review when a second
+  one ran), `design/sample_sheet.jpg`, scratch stills under `stills/`.
+- §4 page.py: `contact_sheet` labels use a CJK font (`cjk_font_path()` / `label_font()`:
+  env `EVP_CJK_FONT`, Noto Sans CJK / WenQuanYi paths, `fc-match :lang=zh`, else PIL default).
+- §5 websearch: `settings.store.DEFAULTS["websearch"] = {"websearch_url": ""}` is the second
+  lookup step. Up to 3 URLs in the brief are extra queries. A partial search failure keeps
+  `searched=true` with `error` set.
+- §6 storyboard: the scene normaliser is `llm.normalise_scenes(scenes, illustrations, clips)
+  -> [(scene, raw)]`, shared by `llm.storyboard` and `canvas/storyboard.py`. Both public
+  functions take an optional `log=`.
+- §7 design: `make_design(ctx, log=None, feedback=None, preset=None)`. Each round is two Opus
+  calls: STEP 1 SAMPLE + STYLE + KIT (kit.js budget 320 lines / 15000 chars), STEP 2 the sample
+  `draw()` against the frozen kit. A rewrite round redoes STEP 1 only when a kit error was
+  found. Each call has `max_tokens` 32000; a cut-off is retried once with a much shorter
+  budget (`TERSE`), a second cut-off raises. `preset` (theme / type / transition / motion /
+  notes …) goes into the prompt below the human notes and seeds style.json (`seed_style`,
+  same clamps); `sample.json` records `preset` (its name) and per round `kit_rewritten`.
+  Required kit API = §7 list + `beatAt(word, fallback)`, `font(kind, weight)`, `safe(ctx)`;
+  `wrap` returns an array of lines (`design.REQUIRED_API`).
+- §8.0 `llm.converse_tools(system, messages, tools, max_tokens=12000, cache=True)` also returns
+  `usage`; it places cachePoints after the system prompt and on the last user message. A
+  reply cut off at `max_tokens` raises `llm.CutOff` (a ValueError; `llm.ask` raises it too,
+  with `.text`).
+- §8.1 workers: one model turn may use 32000 tokens (`TURN_TOKENS`); a cut-off turn is
+  counted, the model is told to send one scene per turn, and the loop goes on (`cutoffs` in
+  `agents/g<k>.json`). The prompt lists the kit API from `style.kit_api` (else
+  `design.REQUIRED_API`). `submit` without `code` submits the last rendered code. `k` is the
+  0-based group index. `revise()` works on a worker that never ran: it starts from
+  `scenes_code/<sid>.js` and keeps that code when nothing is resubmitted. `run_workers`
+  returns workers in `groups` order.
+- §8.2 review/evaluate: sheet labels `sid@0.50`, `sid@0.95`, `sid@end`, `sid@f14`; up to 12
+  stills per image. `evaluate` returns `{passed, failed, soft_failed, skipped, checks}`.
+  `music_bed` measures the music-only gaps between sentences (narration.wav silent, outside
+  the first 1.5 s and the last 3 s), falling back to the 450 ms lead-in. `review_errors_left`
+  reads `review/final.json`. `no_fallback` also reads `capture_errors.json`.
