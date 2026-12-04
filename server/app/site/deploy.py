@@ -186,8 +186,9 @@ def upload(s3, bucket: str, site_id: str, dist: Path, log) -> tuple[int, int, in
     Returns (files, bytes, removed)."""
     prefix = f"{site_id}/"
     keys, n, size = set(), 0, 0
+    base = dist.resolve()
     for p in sorted(dist.rglob("*")):
-        if not p.is_file() or p.is_symlink():
+        if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(base):
             continue
         key = prefix + p.relative_to(dist).as_posix()
         body = p.read_bytes()
