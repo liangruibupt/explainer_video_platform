@@ -282,6 +282,70 @@ def test_revise_without_resubmit_keeps_old_code_and_budget(tmp_path, monkeypatch
     assert w.revise([]) == {"a": GOOD} and w.turns == 1 + workers.REVISE_TURNS
 
 
+def test_revise_on_fresh_worker_starts_from_code_on_disk(tmp_path, monkeypatch, fake_render):
+    """The pipeline creates a one-scene worker for the design sample and only calls revise():
+    the model sees the current code, and an unsubmitted revision keeps it (no fallback)."""
+    (tmp_path / "scenes_code").mkdir()
+    (tmp_path / "scenes_code" / "b.js").write_text(GOOD)
+    s = Script([[use("check_code", scene_id="b", code=GOOD2)]] * 10)
+    monkeypatch.setattr(llm, "converse_tools", s)
+    w = SceneWorker(make_ctx(tmp_path), 3, [1], GOOD)
+    out = w.revise([{"scene": "b", "severity": "error", "kind": "clipped", "detail": "标题出界"}])
+    assert out == {"b": GOOD}
+    first = s.calls[0]["messages"][0]["content"]
+    assert "Current code of b" in first[0]["text"] and GOOD in first[0]["text"]
+    assert "标题出界" in first[-1]["text"] and len(s.calls[0]["messages"]) == 1
+    rep = json.loads((tmp_path / "agents" / "g3.json").read_text())
+    assert rep["scenes"]["b"]["fallback"] is False and rep["scenes"]["b"]["status"] == "unchanged"
+    assert (tmp_path / "scenes_code" / "b.js").read_text() == GOOD
+    # a resubmitted revision on a fresh worker is taken
+    s2 = Script([[use("render_stills", scene_id="b", code=GOOD2)], [use("submit", scene_id="b")]])
+    monkeypatch.setattr(llm, "converse_tools", s2)
+    w2 = SceneWorker(make_ctx(tmp_path), 4, [1], GOOD)
+    assert w2.revise([{"scene": "b", "detail": "x"}]) == {"b": GOOD2}
+
+
+def test_system_prompt_quotes_kit_api_and_page_uses_design(tmp_path):
+    """The worker prompt lists the real kit API (style.json kit_api, else design.REQUIRED_API)
+    and ctx.page() builds pages with the style + kit that make_design put on the context."""
+    from app.canvas import design
+    ctx = make_ctx(tmp_path)
+    ctx.style = {"theme": {"accent": "#ff0000"},
+                 "kit_api": [{"name": "tokenChip", "sig": "tokenChip(ctx, x, y, text, opts)",
+                              "desc": "one token"}]}
+    sysp = SceneWorker(ctx, 0, [0], GOOD)._system()
+    assert "- tokenChip(ctx, x, y, text, opts): one token" in sysp
+    assert '"kit_api"' not in sysp                    # listed once, not again inside style.json
+    ctx.style = {"theme": {}}
+    sysp = SceneWorker(ctx, 0, [0], GOOD)._system()
+    for a in design.REQUIRED_API:
+        assert a["sig"] in sysp
+    assert "beatAt(word, fallback) -> frame" in sysp and "wrap(ctx, text, maxW) -> [lines]" in sysp
+    ctx.kit_js = KIT.replace("enter(f)", "marker123(){}, enter(f)")
+    ctx.style = {"theme": {"accent": "#00ff00"}, "type": {"title": 0.07}}
+    html = Path(ctx.page(["a"], {"a": GOOD})).read_text()
+    assert "marker123" in html and "#00ff00" in html and '"title": 0.07' in html.replace(":0.07", ": 0.07")
+
+
+def test_run_workers_returns_workers_in_group_order(tmp_path, monkeypatch, fake_render):
+    import time as _t
+
+    def conv(system, messages, tools, max_tokens=12000, cache=True):
+        text = messages[0]["content"][0]["text"]
+        sid = "a" if "each): a" in text else ("b" if "each): b" in text else "c")
+        if sid == "a":
+            _t.sleep(0.3)  # the first group finishes last
+        return {"message": {"role": "assistant", "content": [
+            {"toolUse": {"toolUseId": "x" + sid, "name": "submit",
+                         "input": {"scene_id": sid, "code": GOOD}}}]},
+                "stopReason": "tool_use", "usage": {}}
+    monkeypatch.setattr(llm, "converse_tools", conv)
+    groups = [[0], [1], [2]]
+    codes, ws = run_workers(make_ctx(tmp_path), groups, "")
+    assert [w.idx for w in ws] == groups and [w.k for w in ws] == [0, 1, 2]
+    assert list(codes) == ["a", "b", "c"]
+
+
 # ---------------------------------------------------------------- real render
 
 def test_render_stills_tool_real_chromium(tmp_path, monkeypatch):

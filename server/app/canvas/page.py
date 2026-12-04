@@ -14,6 +14,7 @@ scene_starts(frames) -> global start frame of every scene
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -233,9 +234,47 @@ def check_js(src: str, kind: str = "draw") -> list[str]:
     return bad
 
 
+CJK_FONTS = (  # first one that exists labels the contact sheets (Chinese beat words)
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+)
+
+
+def cjk_font_path() -> str | None:
+    """A font file that can draw Chinese: env EVP_CJK_FONT, a known CJK file, then
+    `fc-match :lang=zh`; None when the machine has none."""
+    cands = [os.environ.get("EVP_CJK_FONT") or "", *CJK_FONTS]
+    fc = shutil.which("fc-match")
+    if fc:
+        try:
+            cands.append(subprocess.run([fc, "-f", "%{file}", ":lang=zh"], capture_output=True,
+                                        text=True, timeout=5).stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return next((c for c in cands if c and Path(c).is_file()), None)
+
+
+def label_font(size: int = 15):
+    """PIL font for contact-sheet labels: the CJK font of cjk_font_path(), else PIL's default
+    font (Chinese then shows as boxes)."""
+    from PIL import ImageFont
+    p = cjk_font_path()
+    if p:
+        try:
+            return ImageFont.truetype(p, size)
+        except OSError:
+            pass
+    return ImageFont.load_default()
+
+
 def contact_sheet(paths: list[Path], cols: int = 4, cell_w: int = 480,
                   labels: list[str] | None = None) -> bytes:
-    """One JPEG grid of the given stills, each scaled to cell_w wide, optional label above."""
+    """One JPEG grid of the given stills, each scaled to cell_w wide, optional label above
+    (drawn with a CJK font when the machine has one, see label_font)."""
     import io
 
     from PIL import Image, ImageDraw
@@ -247,11 +286,12 @@ def contact_sheet(paths: list[Path], cols: int = 4, cell_w: int = 480,
     rows = (len(ims) + cols - 1) // cols
     sheet = Image.new("RGB", (cols * cell_w, rows * (cell_h + lab)), "#000000")
     dr = ImageDraw.Draw(sheet)
+    font = label_font(15) if labels else None
     for k, im in enumerate(ims):
         x, y = (k % cols) * cell_w, (k // cols) * (cell_h + lab)
         sheet.paste(im.resize((cell_w, cell_h)), (x, y + lab))
         if labels:
-            dr.text((x + 4, y + 4), labels[k][:60], fill="#ffffff")
+            dr.text((x + 4, y + 2), labels[k][:60], fill="#ffffff", font=font)
     buf = io.BytesIO()
     sheet.save(buf, "JPEG", quality=85)
     return buf.getvalue()

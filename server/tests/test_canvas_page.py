@@ -44,3 +44,19 @@ def test_scene_starts_and_beats():
     assert page.scene_starts([3, 4, 5]) == [0, 3, 7]
     assert page.beats_by_scene([{"scene": "a", "word": "w", "frame": 2.0}]) == {
         "a": [{"word": "w", "cue": "", "frame": 2}]}
+
+
+def test_contact_sheet_labels_draw_chinese():
+    """Chinese labels must be real glyphs, not identical 'missing glyph' boxes."""
+    import pytest
+    from PIL import Image, ImageDraw
+    if not page.cjk_font_path():
+        pytest.skip("no CJK font installed")
+    font = page.label_font(20)
+
+    def ink(text):
+        im = Image.new("L", (80, 30), 0)
+        ImageDraw.Draw(im).text((2, 2), text, fill=255, font=font)
+        return im.tobytes()
+    assert ink("预填") != ink("解码")
+    assert any(ink("预"))

@@ -134,15 +134,19 @@ Hard requirements:
 - p = f / n is scene progress. Build the diagram up step by step in sync with the narration;
   something must visibly move on every part of the timeline (no static frames).
 - Beats: every beat of a scene has a cue (what appears or changes on screen when the narrator
-  says that word). Start that cue's animation at T.k.beat(word) (minus style.motion.
-  beat_lead_frames); fall back to a sensible progress value when T.k.beat returns null.
+  says that word). Start that cue's animation at T.k.beatAt(word, fallbackFrame) (the beat
+  frame minus style.motion.beat_lead_frames, or your fallback when the word has no beat).
 - Keep the bottom area (style.safe.caption_bottom of H, default 16%) free of text and key
-  drawing: captions go there.
+  drawing: captions go there. T.k.safe(ctx) gives the usable box (y1 is above captions).
 - Text timing: every piece of text must be fully visible by p = 0.6 and stay visible until
   the scene's exit transition.
-- Text fit: size every panel from ctx.measureText of its longest line plus padding (the kit's
-  panel/wrap helpers do this). Never clip text or let it run past its panel or the canvas.
-- Type sizes from style.type (fractions of H); never below the label size for real text.
+- Text fit: use T.k.panel / T.k.label for text (panel sizes itself from measureText and wraps
+  to opts.maxW). T.k.wrap(ctx, text, maxW) returns an ARRAY of lines measured with the current
+  ctx.font. Never clip text or let it run past its panel or the canvas.
+- Type sizes: T.k.font(kind, weight) with kind title|subtitle|label|small (style.type
+  fractions of H); never below the label size for real text.
+- Call kit helpers exactly with the signatures in "Kit API" below; a helper that is not listed
+  there does not exist.
 - Transitions: follow style.transition (each scene starts from the empty background and fades
   everything out in its last out_frames; use T.k.enter(f) / T.k.exit(f, n)).
 - Use the kit helpers (title, panel, label, arrow, motifs...) instead of re-drawing them, so
@@ -166,6 +170,9 @@ Reply in tool calls; keep any text short.
 
 ## style.json
 __STYLE__
+
+## Kit API (T.k.<name>; the functions kit.js defines)
+__KIT_API__
 
 ## kit.js (T.k = makeKit(T))
 ```js
@@ -264,15 +271,21 @@ class SceneWorker:
             mine = " <- yours" if s["id"] in self.ids else ""
             board.append(f"{i + 1}. [{s['id']}] {s.get('title', '')} ({c.frames[i]} frames){mine}\n"
                          f"   旁白: {s.get('narration', '')}")
-        kit_api = json.dumps((c.style or {}).get("kit_api") or [], ensure_ascii=False)
-        rep = {"__STYLE__": json.dumps(c.style or {}, ensure_ascii=False, indent=1),
-               "__KIT__": (c.kit_js or "function makeKit(T) { return {}; }") +
-               (f"\n// kit_api: {kit_api}" if kit_api != "[]" else ""),
+        style = dict(c.style or {})
+        api = style.pop("kit_api", None) or []
+        if not api and c.kit_js:  # no style.json kit_api: the design part's required set
+            from .design import REQUIRED_API
+            api = REQUIRED_API
+        api_lines = "\n".join(f"- {a.get('sig') or a.get('name')}: {a.get('desc', '')}"
+                              for a in api if isinstance(a, dict)) or "(no kit)"
+        rep = {"__STYLE__": json.dumps(style, ensure_ascii=False, indent=1),
+               "__KIT_API__": api_lines,
+               "__KIT__": c.kit_js or "function makeKit(T) { return {}; }",
                "__SAMPLE_ID__": self._sample_id(),
                "__SAMPLE__": self.sample_code or "// (no reference scene)",
                "__BOARD__": "\n".join(board)}
         out = WORKER_SYSTEM
-        for k in ("__STYLE__", "__SAMPLE_ID__", "__BOARD__"):
+        for k in ("__STYLE__", "__KIT_API__", "__SAMPLE_ID__", "__BOARD__"):
             out = out.replace(k, rep[k])
         # code last, so text inside code is never mistaken for a placeholder
         return out.replace("__KIT__", rep["__KIT__"], 1).replace("__SAMPLE__", rep["__SAMPLE__"], 1)
@@ -309,6 +322,24 @@ class SceneWorker:
                 txt += "\n" + llm.CLIP_SCENE_NOTE
             parts.append(txt)
         parts.append("Write, render and submit every one of your scenes.")
+        return "\n\n".join(parts)
+
+    def _fresh_brief(self) -> str:
+        """Brief for a worker whose first call is revise(): the normal brief plus the current
+        code of every scene (scenes_code/<sid>.js), which also becomes self.codes."""
+        parts = [self._brief().rsplit("\n\n", 1)[0]]
+        for sid in self.ids:
+            f = self.ctx.d / "scenes_code" / f"{sid}.js"
+            code = f.read_text() if f.is_file() else ""
+            if not self.codes.get(sid) and code:
+                self.codes[sid] = code
+                self.scene_status[sid] = "accepted"
+                self.clean.add(code)
+            if code:
+                parts.append(f"### Current code of {sid} (already in the video; revise it)\n"
+                             f"```js\n{code}\n```")
+        parts.append("These scenes already have code. Fix only the review issues below and keep "
+                     "everything else as it is.")
         return "\n\n".join(parts)
 
     def _say(self, text: str):
@@ -548,7 +579,10 @@ class SceneWorker:
         if not self.system:
             self.system = self._system()
         if not self.messages:
-            self.messages = [{"role": "user", "content": [{"text": self._brief()}]}]
+            # A fresh worker (e.g. the pipeline's one-scene worker for the design sample):
+            # start from the scenes' current code on disk, so a revision that is never
+            # submitted keeps it instead of falling back to the title card.
+            self.messages = [{"role": "user", "content": [{"text": self._fresh_brief()}]}]
         lines = [f"- [{x.get('scene')}] {x.get('severity', 'error')} {x.get('kind', '')}: "
                  f"{x.get('detail', '')} -> 建议: {x.get('fix', '')}" for x in mine]
         self._say("统一检查（整片总览图 + 组间交界帧）发现以下问题，请修改这些分镜，"

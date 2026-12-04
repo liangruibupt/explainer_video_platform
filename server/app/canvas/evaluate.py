@@ -10,8 +10,10 @@ Measurements (all with FFMPEG / FFPROBE from pipeline.py, numpy on the decoded d
   narration_level gates the windows on narration.wav (voice only, > -45 dBFS) and measures
   narration_bgm.wav over those windows; without narration.wav it gates the mix itself
   (loudest 95th percentile − 18 dB, at least -45 dBFS).
-  music_bed measures the music-only lead-in = the first LEAD ms (450, narrate.py) of
-  narration_bgm.wav.
+  music_bed measures the music-only gaps between sentences: windows where narration.wav is
+  silent (≤ -45 dBFS), outside the first 1.5 s (library-track fade-in) and the last 3 s
+  (fade-out), measured on narration_bgm.wav. Without narration.wav (or no such gap) it
+  falls back to the first LEAD ms (450, narrate.py) of the mix.
 - video: silent.mp4 sampled at 6 fps, 320 px wide, grey (rawvideo gray).
   static_frames: a run is consecutive samples whose mean abs diff is < 0.5. Runs are cut at
   scene boundaries (a scene change is motion anyway) and are NOT trimmed at the first/last
@@ -37,6 +39,8 @@ if TYPE_CHECKING:  # part D defines WorkContext in canvas/workers.py
 
 FPS = 30
 LEAD_MS = 450          # narrate.py LEAD: music-only time before the first scene's voice
+FADE_IN_S = 1.5        # mix_bgm.py: library tracks fade in over 1.5 s (synth 0.3 s)
+FADE_OUT_S = 3.0       # mix_bgm.py: library tracks fade out over the last 3 s
 SR = 24000
 WIN = 0.05             # 50 ms RMS windows
 GATE_DB = -45.0
@@ -53,7 +57,7 @@ LEVEL = {"av_duration": "hard", "total_frames": "hard", "no_fallback": "hard",
          "narration_level": "soft", "music_bed": "soft", "static_frames": "soft",
          "beat_motion": "soft", "captions": "soft", "review_errors_left": "info"}
 ZH = {"av_duration": "音画时长一致", "total_frames": "总帧数", "no_fallback": "无回退分镜",
-      "narration_level": "旁白响度", "music_bed": "垫乐响度（开头）",
+      "narration_level": "旁白响度", "music_bed": "垫乐响度（句间）",
       "static_frames": "长时间静止画面", "beat_motion": "关键词处有动作",
       "captions": "字幕覆盖率", "review_errors_left": "统一检查剩余错误"}
 PUNCT = re.compile(r"[\s\W_]+", re.U)
@@ -243,15 +247,23 @@ def check_music_bed(job: dict, d: Path) -> dict:
     if not mix.exists():
         return _skip("music_bed", "缺少 narration_bgm.wav", [lo, hi])
     x = pcm(mix)
-    v = round(rms_db(x[: int(SR * LEAD_MS / 1000)]), 1)
-    detail = f"开头 {LEAD_MS}ms 纯音乐 RMS {v} dBFS"
+    lead = round(rms_db(x[: int(SR * LEAD_MS / 1000)]), 1)
     voice = d / "narration.wav"
-    if voice.exists():  # extra context: the music-only gaps between sentences
+    if voice.exists():
+        # Music-only gaps between sentences (narration.wav silent), outside mix_bgm.py's
+        # fade-in (library tracks: 1.5 s) and fade-out (3 s): the lead-in alone reads too
+        # low while a library track is still fading in.
         quiet = window_db(pcm(voice)) <= GATE_DB
-        quiet[: int(0.3 / WIN)] = False  # skip the fade-in
+        quiet = quiet[: len(window_db(x))]
+        quiet[: int(FADE_IN_S / WIN)] = False
+        quiet[max(0, len(quiet) - int(FADE_OUT_S / WIN)):] = False
         if quiet.any():
-            detail += f"；句间纯音乐 {_db_of_windows(x, quiet):.1f} dBFS"
-    return _check("music_bed", lo <= v <= hi, v, [lo, hi], detail)
+            v = round(_db_of_windows(x, quiet), 1)
+            detail = (f"句间纯音乐 RMS {v} dBFS（{int(quiet.sum())} 个 50ms 窗口）；"
+                      f"开头 {LEAD_MS}ms {lead} dBFS")
+            return _check("music_bed", lo <= v <= hi, v, [lo, hi], detail)
+    return _check("music_bed", lo <= lead <= hi, lead, [lo, hi],
+                  f"开头 {LEAD_MS}ms 纯音乐 RMS {lead} dBFS（没有可用的句间空隙）")
 
 
 def _scene_of(frame: int, starts: list[int], frames: list[int]) -> int:
@@ -348,12 +360,18 @@ def check_captions(job: dict, d: Path, scenes: list[dict]) -> dict:
 
 
 def check_review_left(d: Path) -> dict:
-    rv = _json(d / "review" / "global.json")
+    """review/final.json (pipeline: issues of the kept version of every scene, errors_before /
+    errors_left) when present, else review/global.json."""
+    final = _json(d / "review" / "final.json")
+    rv = final if isinstance(final, dict) else _json(d / "review" / "global.json")
     if rv is None:
-        return _skip("review_errors_left", "没有 review/global.json")
+        return _skip("review_errors_left", "没有 review/final.json 或 global.json")
     errs = [i for i in rv.get("issues") or [] if i.get("severity") == "error"]
+    left = int(rv["errors_left"]) if isinstance(final, dict) and "errors_left" in rv else len(errs)
     detail = "；".join(f"{i.get('scene')}：{i.get('kind')}" for i in errs[:8]) or "无"
-    return _check("review_errors_left", not errs, len(errs), 0, detail)
+    if isinstance(final, dict) and "errors_before" in rv:
+        detail = f"检查发现 {rv['errors_before']} 个 error，剩 {left} 个；" + detail
+    return _check("review_errors_left", not left, left, 0, detail)
 
 
 # ---------- entry point

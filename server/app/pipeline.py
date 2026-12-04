@@ -466,6 +466,20 @@ def _canvas_index(cv: dict) -> Path:
     return page.write_page(ctx.d, html, "index.html")
 
 
+def _canvas_capture_note(job: dict, d: Path) -> None:
+    """capture_errors.json (written by capture_html.py --errors-out) → the capture step note.
+    Scenes listed there fell back to the title card on those frames; evaluate's no_fallback
+    reads the same file."""
+    try:
+        errs = json.loads((d / "capture_errors.json").read_text())
+    except (OSError, ValueError):
+        return
+    if errs:
+        bad = sorted({str(e.get("scene")) for e in errs})
+        n = sum(int(e.get("count") or 1) for e in errs)
+        _step_of(job, "capture")["note"] = f"{n} 帧 draw() 报错（{', '.join(bad)}），这些帧用了标题卡"
+
+
 def _canvas_evaluate(job: dict, d: Path, cv: dict, note) -> None:
     """eval/report.* through part E and job['eval']. A failing evaluation does not fail the
     finished video: the step is marked failed and the job stays done."""
@@ -872,10 +886,15 @@ def _run(job_id: str) -> None:
             step("capture", do_render)
         else:
             def do_capture():
+                extra = []
                 if canvas:
                     _canvas_index(cv)
+                    (d / "capture_errors.json").unlink(missing_ok=True)
+                    extra = ["--errors-out", "capture_errors.json"]
                 _sh([PY, SCRIPTS / "capture_html.py", "index.html", "silent.mp4",
-                     "--frames", sum(frames), "--size", f"{w}x{h}"], d, log)
+                     "--frames", sum(frames), "--size", f"{w}x{h}", *extra], d, log)
+                if canvas:
+                    _canvas_capture_note(job, d)
             step("capture", do_capture)
 
         def do_compose():

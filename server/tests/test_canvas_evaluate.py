@@ -161,3 +161,28 @@ def test_uses_ctx_when_given(tmp_path):
     d = _job_dir(tmp_path, static_b=False, durations=[1, 1])  # file ignored: ctx wins
     c = _by_name(ev.evaluate({}, d, Ctx()))
     assert c["total_frames"]["ok"] is True
+
+
+def test_music_bed_uses_sentence_gaps_not_faded_lead_in(tmp_path):
+    """A library track fades in over 1.5 s (mix_bgm.py): the 450 ms lead-in reads far below
+    -45 dBFS, but the gaps between sentences carry the real bed level."""
+    d = _job_dir(tmp_path, static_b=False, durations=[60, 120], audio_secs=8.0)
+    v = "0.14*sin(2*PI*440*t)*gt(mod(t\\,1)\\,0.5)"
+    _ff("-f", "lavfi", "-i", f"aevalsrc={v}+0.025*sin(2*PI*220*t)*min(1\\,t/1.5):s=24000:d=8",
+        "-ac", "2", str(d / "narration_bgm.wav"))
+    c = ev.check_music_bed({"music": "guqin"}, d)
+    assert c["ok"] is True and -40 < c["value"] < -30, c
+    assert "句间纯音乐" in c["detail"]
+    lead = float(c["detail"].split("开头 450ms ")[1].split(" dBFS")[0])
+    assert lead < -45  # the old lead-in measure would have failed this mix
+
+
+def test_review_left_reads_final_json(tmp_path):
+    (tmp_path / "review").mkdir()
+    (tmp_path / "review" / "global.json").write_text(json.dumps({"issues": [
+        {"scene": "a", "severity": "error", "kind": "overlap"}]}))
+    (tmp_path / "review" / "final.json").write_text(json.dumps({
+        "issues": [{"scene": "b", "severity": "warn", "kind": "clipped"}],
+        "errors_before": 3, "errors_left": 0, "fixed": 3}))
+    c = ev.check_review_left(tmp_path)
+    assert c["ok"] is True and c["value"] == 0 and "发现 3 个 error，剩 0 个" in c["detail"]

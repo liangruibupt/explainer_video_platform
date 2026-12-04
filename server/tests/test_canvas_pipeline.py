@@ -244,7 +244,11 @@ class World:
                 html = (cwd / "index.html").read_text()
                 assert "function draw" in html
                 self.index_html = html
+                self.capture_args = [str(a) for a in args]
                 (cwd / "silent.mp4").write_bytes(b"mp4")
+                if "--errors-out" in self.capture_args:
+                    out = self.capture_args[self.capture_args.index("--errors-out") + 1]
+                    (cwd / out).write_text(json.dumps(getattr(self, "capture_errors", [])))
             elif "final.mp4" in args and "-i" in args and args[-1] == "final.mp4":
                 self.calls.append("compose")
                 self.compose_args = args
@@ -323,11 +327,18 @@ def test_step_lists(monkeypatch):
 def test_canvas_flow_end_to_end(monkeypatch):
     monkeypatch.delenv("EVP_CANVAS_AGENTS", raising=False)
     w = World(monkeypatch)
+    w.capture_errors = [{"scene": "s4", "frame": 200, "f": 3, "error": "no draw() for this scene",
+                         "count": 40}]
     jid, _ = _create(monkeypatch)
     REAL_RUN(jid)
     j = pipeline.read_job(jid)
     d = pipeline.job_dir(jid)
     assert j["status"] == "done", j.get("error")
+    # capture records the page's draw() errors for evaluate's no_fallback
+    assert w.capture_args[-2:] == ["--errors-out", "capture_errors.json"]
+    assert json.loads((d / "capture_errors.json").read_text())[0]["scene"] == "s4"
+    assert {s["key"]: s.get("note") for s in j["steps"]}["capture"] == \
+        "40 帧 draw() 报错（s4），这些帧用了标题卡"
     assert w.calls == ["research", "storyboard", "narrate", "captions", "beats", "design",
                        "scene_agents", "review", "review", "sfx", "mix", "capture", "compose",
                        "evaluate"]
@@ -440,6 +451,7 @@ def test_legacy_flow_unchanged(monkeypatch):
     assert _keys(j) == [k for k, _ in pipeline.STEPS]
     assert w.calls == ["narrate", "sfx", "mix", "captions", "capture", "compose"]
     assert seen["frames"] == FRAMES and "research" not in j and "eval" not in j
+    assert "--errors-out" not in w.capture_args  # legacy capture command unchanged
 
 
 # ---------------------------------------------------------------- sample review gate
