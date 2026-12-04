@@ -105,6 +105,15 @@ def test_base_normalisation_matches_llm_storyboard(monkeypatch):
             for k in ("beats", "facts", "layout_hint"):
                 s.pop(k)
         assert new == old
+    # both go through the one shared normaliser (no private copy left in storyboard.py)
+    assert not hasattr(sb, "_base_scenes")
+    seen = []
+    real = llm.normalise_scenes
+    monkeypatch.setattr(llm, "normalise_scenes",
+                        lambda *a, **k: seen.append(a) or real(*a, **k))
+    llm.storyboard("t", "Chinese", 60)
+    sb.write_storyboard("t", "Chinese", 60)
+    assert len(seen) == 2
 
 
 def test_empty_storyboard_raises(monkeypatch):

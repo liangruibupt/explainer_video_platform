@@ -14,6 +14,9 @@ from .. import pipeline
 DEFAULTS = {
     "notifications": {"in_app": True, "browser": False},
     "ui": {"theme": "auto", "density": "comfortable"},
+    # AgentCore Gateway URL for the Canvas flow's web search (canvas/websearch.py); empty =
+    # fall back to data/websearch.json written by infra/websearch/setup_gateway.py
+    "websearch": {"websearch_url": ""},
 }
 _lock = threading.Lock()
 

@@ -229,41 +229,49 @@ def storyboard(topic: str, language: str, seconds: int, brief: str = "",
     scenes, style = parse_storyboard(text)
     if meta is not None:
         meta["music_style"] = _music_style(style)
+    out = [sc for sc, _ in normalise_scenes(scenes, illustrations, clips)]
+    if not out:
+        raise ValueError("storyboard came back empty")
+    return out
+
+
+SFX_KINDS = ("whoosh", "pop", "rise", "thud", "hiss")
+
+
+def normalise_scenes(scenes: list, illustrations: int = 0, clips: int = 0) -> list[tuple[dict, dict]]:
+    """[(normalised scene, raw scene)] of a parsed storyboard: scenes without narration are
+    dropped; id is made safe; title / narration / visual are strings; at most 2 known sfx;
+    illustration / clip only when asked for, never more than asked (first ones win), no clip on
+    the first scene or on a scene with an illustration. Used by storyboard() and by the Canvas
+    flow's canvas/storyboard.py (which reads its extra fields from the raw scene)."""
     out = []
     for i, s in enumerate(scenes):
-        if not s.get("narration"):
+        if not isinstance(s, dict) or not s.get("narration"):
             continue
         sid = re.sub(r"[^a-z0-9_]", "_", str(s.get("id") or f"scene_{i}").lower())[:40]
-        out.append({"id": sid or f"scene_{i}", "title": str(s.get("title", ""))[:80],
-                    "narration": str(s["narration"]), "visual": str(s.get("visual", "")),
-                    "sfx": [e for e in s.get("sfx", []) if isinstance(e, dict)
-                            and e.get("kind") in ("whoosh", "pop", "rise", "thud", "hiss")][:2]})
+        sc = {"id": sid or f"scene_{i}", "title": str(s.get("title", ""))[:80],
+              "narration": str(s["narration"]), "visual": str(s.get("visual", "")),
+              "sfx": [e for e in s.get("sfx", []) or [] if isinstance(e, dict)
+                      and e.get("kind") in SFX_KINDS][:2]}
         ill = s.get("illustration")
         if illustrations and isinstance(ill, dict) and str(ill.get("prompt", "")).strip():
-            out[-1]["illustration"] = {
+            sc["illustration"] = {
                 "prompt": str(ill["prompt"])[:600],
                 "place": ill.get("place") if ill.get("place") in ("background", "left", "right")
                 else "background"}
         clip = s.get("clip")
         if (clips and isinstance(clip, dict) and str(clip.get("prompt", "")).strip()
-                and "illustration" not in out[-1] and i > 0):
-            out[-1]["clip"] = {"prompt": str(clip["prompt"])[:600], "place": "background"}
-    if illustrations:  # never more than asked for, first ones win
-        seen = 0
-        for s in out:
-            if "illustration" in s:
-                seen += 1
-                if seen > illustrations:
-                    del s["illustration"]
-    if clips:
-        seen = 0
-        for s in out:
-            if "clip" in s:
-                seen += 1
-                if seen > clips:
-                    del s["clip"]
-    if not out:
-        raise ValueError("storyboard came back empty")
+                and "illustration" not in sc and i > 0):
+            sc["clip"] = {"prompt": str(clip["prompt"])[:600], "place": "background"}
+        out.append((sc, s))
+    for key, cap in (("illustration", illustrations), ("clip", clips)):
+        if cap:
+            seen = 0
+            for sc, _ in out:
+                if key in sc:
+                    seen += 1
+                    if seen > cap:
+                        del sc[key]
     return out
 
 

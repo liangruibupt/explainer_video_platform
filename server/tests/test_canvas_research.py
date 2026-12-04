@@ -173,6 +173,20 @@ def test_config_lookup_order(monkeypatch, tmp_path):
         websearch.search("x")
 
 
+def test_config_from_settings_store(monkeypatch, tmp_path):
+    """settings key websearch.websearch_url sits between the env var and data/websearch.json."""
+    from app.settings import store
+    monkeypatch.delenv("EVP_WEBSEARCH_URL", raising=False)
+    monkeypatch.setattr(pipeline, "DATA", tmp_path)
+    assert store.get("websearch") == {"websearch_url": ""}
+    (tmp_path / "websearch.json").write_text(json.dumps({"gateway_url": "https://from-file/mcp"}))
+    assert websearch._config_url() == "https://from-file/mcp"
+    store.put("websearch", {"websearch_url": "https://from-settings/mcp"})
+    assert websearch._config_url() == "https://from-settings/mcp"
+    monkeypatch.setenv("EVP_WEBSEARCH_URL", "https://from-env/mcp")
+    assert websearch._config_url() == "https://from-env/mcp"
+
+
 # --- research --------------------------------------------------------------------------------
 
 HITS = {

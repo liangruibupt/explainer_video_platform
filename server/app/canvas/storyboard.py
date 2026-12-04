@@ -14,7 +14,6 @@ from app import llm
 _log = logging.getLogger(__name__)
 
 LAYOUTS = ("title", "diagram", "compare", "steps", "chart", "quote", "end")
-SFX_KINDS = ("whoosh", "pop", "rise", "thud", "hiss")
 MAX_BEATS = 4
 
 # Same character class as skills/explainer-video-pipeline/scripts/captions.py PUNCT: words.json
@@ -90,40 +89,6 @@ def build_prompt(topic: str, language: str, seconds: int, *, brief: str = "",
     return user, ids
 
 
-def _base_scenes(scenes: list, illustrations: int, clips: int) -> list[tuple[dict, dict]]:
-    """[(normalised scene, raw scene)]. Mirrors llm.storyboard's normalisation (id, title,
-    narration, visual, sfx, illustration, clip and their caps); a test checks the two agree."""
-    out = []
-    for i, s in enumerate(scenes):
-        if not isinstance(s, dict) or not s.get("narration"):
-            continue
-        sid = re.sub(r"[^a-z0-9_]", "_", str(s.get("id") or f"scene_{i}").lower())[:40]
-        sc = {"id": sid or f"scene_{i}", "title": str(s.get("title", ""))[:80],
-              "narration": str(s["narration"]), "visual": str(s.get("visual", "")),
-              "sfx": [e for e in s.get("sfx", []) or [] if isinstance(e, dict)
-                      and e.get("kind") in SFX_KINDS][:2]}
-        ill = s.get("illustration")
-        if illustrations and isinstance(ill, dict) and str(ill.get("prompt", "")).strip():
-            sc["illustration"] = {
-                "prompt": str(ill["prompt"])[:600],
-                "place": ill.get("place") if ill.get("place") in ("background", "left", "right")
-                else "background"}
-        clip = s.get("clip")
-        if (clips and isinstance(clip, dict) and str(clip.get("prompt", "")).strip()
-                and "illustration" not in sc and i > 0):
-            sc["clip"] = {"prompt": str(clip["prompt"])[:600], "place": "background"}
-        out.append((sc, s))
-    for key, cap in (("illustration", illustrations), ("clip", clips)):
-        if cap:  # never more than asked for, first ones win
-            seen = 0
-            for sc, _ in out:
-                if key in sc:
-                    seen += 1
-                    if seen > cap:
-                        del sc[key]
-    return out
-
-
 def clean_beats(raw, narration: str, sid: str = "", log=None) -> list[dict]:
     """Beats whose word is an exact substring of the narration, in narration order, distinct,
     at most MAX_BEATS. Others are dropped (logged)."""
@@ -169,7 +134,7 @@ def write_storyboard(topic, language, seconds, *, brief="", facts: dict | None =
     scenes, style = llm.parse_storyboard(text)
     if meta is not None:
         meta["music_style"] = llm._music_style(style)
-    base = _base_scenes(scenes, illustrations, clips)
+    base = llm.normalise_scenes(scenes, illustrations, clips)  # same rules as llm.storyboard
     if not base:
         raise ValueError("storyboard came back empty")
     out = []
