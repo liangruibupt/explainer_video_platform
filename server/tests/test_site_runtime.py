@@ -745,3 +745,116 @@ def test_typography_floors_soft_panel_and_card_backdrop(tmp_path, w, h):
     finally:
         b.close()
         pw.stop()
+
+
+# ------------------------------------------------------------------------------- ambient motion
+SECTION_AMBIENT = r"""
+// ambient probe: the model spins by itself (kit.ambient) and a marker bobs (section export ambient)
+let marker;
+export default {
+  setup(ctx) {
+    const T = ctx.THREE;
+    marker = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.6), new T.MeshStandardMaterial({ color: 0xff8a3d }));
+    ctx.group.add(marker);
+    ctx.kit.ambient((t) => { ctx.assets.rover.root.rotation.y = t * 1.5; });
+  },
+  update(ctx, p) {
+    ctx.kit.camPath([{ p: 0, pos: [8, 3, 8], target: [0, 1, 0], fov: 35 },
+                     { p: 1, pos: [8, 3, 8], target: [0, 1, 0], fov: 35 }], p);
+  },
+  ambient(ctx, t) { marker.position.set(3, 1 + Math.sin(t * 3) * 0.8, 0); },
+};
+"""
+
+
+def _ambient_site(tmp_path):
+    meta = make_rover(tmp_path / "_assets")
+    plan = json.loads(json.dumps(PLAN))
+    plan["sections"] = [dict(plan["sections"][0], id="spin", kind="feature", hotspots=[], camera={},
+                             heading="", body="", length=2),
+                        dict(plan["sections"][3], id="end", length=1)]
+    page.build_page(tmp_path, plan, THEME, {"spin": SECTION_AMBIENT}, [meta])
+
+
+def test_check_section_allows_ambient_export():
+    assert page.check_section(SECTION_AMBIENT) == []
+
+
+def _open_live(tmp_path, w, h, query="", reduced=None):
+    from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    b = pw.chromium.launch(args=page.CHROMIUM_ARGS)
+    kw = {"reduced_motion": reduced} if reduced else {}
+    ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, **kw)
+    ctx.route("**/*", page._route(tmp_path / "dist", []))
+    pg = ctx.new_page()
+    pg.goto(page.ORIGIN + "/index.html" + query)
+    pg.wait_for_function("window.__ready === true", timeout=120000)
+    return pw, b, pg
+
+
+@needs_browser
+def test_ambient_live_loop_moves(tmp_path):
+    _ambient_site(tmp_path)
+    pw, b, pg = _open_live(tmp_path, 480, 270)
+    try:
+        st = pg.evaluate("window.__ambient()")
+        assert st["live"] and st["running"] and not st["capture"] and not st["reduced"] and st["fns"] == 1
+        pg.wait_for_timeout(1000)
+        a = pg.screenshot(type="png")
+        t1 = pg.evaluate("window.__state.t")
+        pg.wait_for_timeout(1000)
+        c = pg.screenshot(type="png")
+        t2 = pg.evaluate("window.__state.t")
+        assert t2 > t1 + 0.3, (t1, t2)                 # wall-clock time drives the live page
+        assert a != c
+        (tmp_path / "a.png").write_bytes(a)
+        (tmp_path / "c.png").write_bytes(c)
+        assert _diff(tmp_path / "a.png", tmp_path / "c.png") > 0.3
+        assert pg.evaluate("window.__errors") == []
+        # the first __seek hands time over to the progress: the loop stops, t = globalP x 2 s x length
+        pg.evaluate("() => window.__seek(0.25)")
+        st = pg.evaluate("window.__ambient()")
+        assert not st["live"] and not st["running"]
+        assert abs(pg.evaluate("window.__state.t") - 0.25 * 3 * 2) < 1e-9
+    finally:
+        b.close()
+        pw.stop()
+
+
+@needs_browser
+def test_ambient_capture_is_reproducible(tmp_path):
+    _ambient_site(tmp_path)
+    pw, b, pg = _open_live(tmp_path, 480, 270, "?capture=1")
+    try:
+        assert not pg.evaluate("window.__ambient()")["running"]
+        shots = []
+        for p in (0.3, 0.7, 0.3):
+            pg.evaluate("p => window.__seekSection('spin', p)", p)
+            pg.wait_for_timeout(300)
+            shots.append((pg.screenshot(type="png"), pg.evaluate("window.__state.t")))
+        assert shots[0][0] == shots[2][0] and shots[0][1] == shots[2][1]
+        # spin section is 2 of 3 length units: p=0.3 -> globalP 0.2 -> t = 0.2 x 3 x 2 s
+        assert abs(shots[0][1] - 1.2) < 1e-9 and abs(shots[1][1] - 2.8) < 1e-9
+        assert shots[0][0] != shots[1][0]
+        assert pg.evaluate("window.__errors") == []
+    finally:
+        b.close()
+        pw.stop()
+
+
+@needs_browser
+def test_ambient_reduced_motion_has_no_loop(tmp_path):
+    _ambient_site(tmp_path)
+    pw, b, pg = _open_live(tmp_path, 480, 270, reduced="reduce")
+    try:
+        st = pg.evaluate("window.__ambient()")
+        assert st["reduced"] and not st["live"] and not st["running"]
+        pg.wait_for_timeout(700)                         # the loading overlay fades out over 0.4 s
+        a = pg.screenshot(type="png")
+        pg.wait_for_timeout(1000)
+        assert pg.screenshot(type="png") == a
+        assert pg.evaluate("window.__state.t") == 0      # pose from the progress (top of the page)
+    finally:
+        b.close()
+        pw.stop()
