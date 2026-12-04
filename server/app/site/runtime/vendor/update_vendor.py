@@ -72,7 +72,7 @@ def main(arg: str | None = None) -> None:
         (DEST / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src / rel, DEST / rel)
     pkg = json.loads((DEST / "package.json").read_text())
-    (DEST / "package.json").write_text(json.dumps({k: pkg[k] for k in ("name", "version", "license", "homepage")},
+    (DEST / "package.json").write_text(json.dumps({k: pkg[k] for k in ("name", "version", "license", "homepage")} | {"type": "module"},
                                                   indent=1) + "\n")
     (DEST / "VENDORED.md").write_text(
         f"three.js {VERSION} (MIT, see LICENSE), copied from the npm package by update_vendor.py.\n"

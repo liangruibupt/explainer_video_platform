@@ -1,0 +1,5 @@
+{
+ "private": true,
+ "type": "module",
+ "description": "Site runtime ES modules (served as-is, no build step)"
+}
