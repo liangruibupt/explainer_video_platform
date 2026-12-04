@@ -15,6 +15,7 @@
 5. 对话方式创作视频、图片、音乐。
 6. 用户差评后，自动找原因并提出 skill 的改进，经人工批准后生效。
 7. 基础版的代码绘制路线（Remotion / HTML / Manim）保留，作为工作流里的一种节点。
+8. 一个主题 + 可选的 3D 模型生成滚动叙事的电影感静态网站（2026-12 加入，见第 14 节）。
 
 参考了 Muse Studio 的三个界面：工作台、模型部署、工作流编辑器（见第 9 节）。
 
@@ -36,11 +37,13 @@
         │
         ├── 讲解视频流水线（pipeline.py）：每个作品一个后台线程，按步骤执行
         │     Canvas：样张与设计约定 → 多个 sub-agent 线程并行写分镜（Bedrock 工具调用循环）→ 统一检查 → 评估
+        ├── 3D 网站（app/site）：规划 ‖ 模型导入优化 → 样张 → sub-agent 并行写节 → 统一检查 → 打包 → 评估
+        │     → dist/ 静态网站；可选录屏、人工部署 ──▶ S3 + CloudFront；导入模型 ──▶ Sketchfab
         ├── 联网检索 ──▶ AgentCore Gateway（Web Search，us-east-1，IAM 签名）
         ├── 工作流引擎：按拓扑序找上游都完成的节点，每个节点一个线程；缓存、人工审核、候选数
         ├── 对话 Agent、动效编辑器的 Opus 助手、反馈分析 ──▶ Bedrock（Claude Opus 5.5）
         ├── 配音 ──▶ Amazon Polly；字幕 ──▶ faster-whisper（本机 CPU）
-        ├── 渲染（本机 CPU）：Playwright（Canvas）、Remotion、three.js（3D 预演）、FFmpeg
+        ├── 渲染（本机 CPU）：Playwright（Canvas、3D 网站截图和录屏）、Remotion、three.js（3D 预演）、FFmpeg
         ├── GPU 客户端（gpu_ec2.py）──▶ S3：jobs/<模块>/in/<id>.json（任务）和结果
         │                                    │
         │                                    ▼
@@ -321,6 +324,8 @@ Opus 起草的改动只改了 `server/app/llm.py` 的分镜提示词（+8/−1 �
 | 4 界面 | 工作台、对话创作、工作流编辑器、作品集、任务中心、设置 | 不写代码就能完成：对话出一张图、模板出一支 MV、在编辑器里改图并重跑 |
 | 5 自我改进 | 差评收集、分析 Agent、PR 起草、复现测试 | 人为制造一个已知问题（例如音乐过响），提交差评后系统起草出正确的修改 PR，合并后重跑问题消失。已实现；实测用真实的超时问题起草出 PR #26（时长比 1.36 → 0.87），合并和合并后重跑等人工审查（见第 8 节） |
 
+| 8 3D 网站 | 模型导入（Sketchfab / 素材库 / 上传，许可证、真实尺寸、减面压缩）、网站规划、运行时和场景 kit、样张与 sub-agent 并行写节、统一检查、评估和许可证页、录屏、S3 + CloudFront 部署（人工） | 进行中。三个类型不同的用例（showcase 带三个 CC 模型、story 无模型、brand 无模型）各出一个网站，评估必须项通过，看过每节的截图；部署只做 mock 测试（见第 14 节、[SITE.md](SITE.md#验收用例)）<!-- TODO(acceptance): 填验收结果 --> |
+
 阶段 2 先做图像模块，跑通部署和缩容到 0 的整条链路，再复制到视频和音乐。图像模块的具体设计见 [IMAGE.md](IMAGE.md)。音乐模块（YuE2-3B，主要用来生成纯音乐背景）见 [MUSIC.md](MUSIC.md)。
 
 ## 12. 3D 白模预演（2026-11-25）
@@ -385,3 +390,30 @@ Opus 起草的改动只改了 `server/app/llm.py` 的分镜提示词（+8/−1 �
 仍待定：
 
 1. 跨区域的区域列表和顺序：先用第 4 节的示例，阶段 2 查完各区域 g7 可用性后再定。
+
+## 14. Cinematic 3D 网站（2026-12-04）
+
+能力说明和实测见 [SITE.md](SITE.md)，接口约定见 [SITE_CONTRACT.md](SITE_CONTRACT.md)。
+
+**为什么做**：讲解视频是线性的；同样的检索、规划、样张和 sub-agent 流程也能产出一个可以滚动浏览的 3D 网站，模型、部件标注和参数表让人自己看。能力是通用的：任意主题、任意来源的模型，或者不用模型；验收用例只是测试。
+
+**架构**：
+
+```
+需求 ─▶ research ─▶ plan（Opus，validate_plan）──┐
+    └─▶ assets（导入、许可证、真实尺寸、减面压缩）┴▶ design（theme.json + 样板节）─▶ [人工确认]
+ ─▶ sections（sub-agent 并行，每个 1–2 节，截图自查）─▶ review（一次视觉调用，error 交回改 1 轮）
+ ─▶ package（dist/）─▶ evaluate（必须项 / 建议项，credits.html）─▶ [record MP4] ─▶ [deploy，人工]
+```
+
+主要决定：
+
+- **纯静态、不需要构建**：ES modules + importmap，three 0.178.0（和 3D 预演同版本）vendored，不依赖 CDN；滚动自己实现，不用 GSAP（许可证）。
+- **确定性渲染**：`window.__seek(p)` 同步渲染一帧，一帧只取决于 p，所以截图、检查和录屏都可复现；section 模块禁用随机数、时间、定时器和网络。
+- **软件 WebGL**：这台机器没有 GPU，截图和录屏用 Chromium 的 SwiftShader（和 3D 预演一样）。
+- **复用 Canvas 精细模式**：检索、sub-agent 循环和统一检查从 `app.canvas` 导入，不复制。
+- **许可证先行**：只导入可以改作的许可证（减面压缩算改作）；不允许部署的模型可以本地预览，部署时被拦；每个网站带许可证与署名页。
+- **部署要人工**：S3 私有桶 + 一个 CloudFront 分发（OAC）服务所有站点，按钮加确认；验收不真实创建 AWS 资源。
+
+<!-- TODO(acceptance): 验收结果摘要（每个用例的用时、成本、评估）和已知问题 -->
+
