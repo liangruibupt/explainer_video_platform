@@ -843,7 +843,7 @@ def label_parts(asset_id: str, log=None, *, ask_images=None, force: bool = False
 
 MOVABLE_KINDS = ("spin", "yaw", "pitch", "roll")
 ROUGH_CROSSING = 0.15    # share of a part's triangles that cross its region boundary
-MIN_PART_TRIS = 24
+MIN_PART_TRIS = 8
 _SPIN_WORDS = {"rotor", "rotors", "propeller", "propellers", "prop", "props", "fan", "fans", "blade", "blades",
                "wheel", "wheels", "tire", "tires", "tyre", "tyres", "axle", "rim", "rims", "impeller", "turbine"}
 _YAW_WORDS = {"turret", "cupola", "turntable", "head"}
@@ -908,23 +908,32 @@ def _region(spec: dict, model_bbox) -> dict:
     b, kind = spec["bbox_m"], spec["kind"]
     e = _ext(b)
     c = [(b[0][i] + b[1][i]) / 2 for i in range(3)]
-    r = {"name": spec["name"], "kind": kind, "parent": spec.get("parent")}
+    r = {"name": spec["name"], "kind": kind, "parent": spec.get("parent"),
+         "outer": [list(b[0]), list(b[1])]}   # crossing is measured against the full box
     if kind != "spin":
         lo, hi = _shrink(b)
         if kind == "yaw":   # a block sitting on something: raise the floor a bit more
             lo[1] = b[0][1] + 0.08 * e[1]
+            top = spec.get("_body_top")
+            if top is not None and b[0][1] < top < b[0][1] + 0.6 * e[1]:
+                # the box reaches down into the body it sits on: start at the body's top
+                lo[1] = max(lo[1], top + 0.02 * e[1])
         r.update(min=lo, max=hi)
         return r
     thin = e.index(min(e))
     others = [i for i in range(3) if i != thin]
-    if thin == 1 or _rotor_like(b, model_bbox) or e[thin] <= 0.5 * min(e[o] for o in others):
+    if _rotor_like(b, model_bbox) or e[thin] <= 0.5 * min(e[o] for o in others):
         # rotor / propeller / fan: a disc about its thinnest extent; for a rotor over a body the
         # bottom of the box is the top of that body, so only a band above it is taken
         lo, hi = [list(x) for x in b]
         lo[thin] = b[0][thin] + 0.15 * e[thin]
         hi[thin] = b[1][thin] + 0.05 * e[thin]
+        # the vision box is approximate: blade tips may poke out of it
         r.update(min=lo, max=hi, cyl={"axis": thin, "c": [c[i] for i in others],
-                                       "r": max(e[i] for i in others) / 2})
+                                       "r": max(e[i] for i in others) / 2 * 1.08})
+        for i in others:
+            lo[i], hi[i] = lo[i] - 0.08 * e[i], hi[i] + 0.08 * e[i]
+            r["outer"][0][i], r["outer"][1][i] = lo[i], hi[i]
         return r
     # wheel-like: the horizontal axis whose extent differs most from the other two
     ax = max((0, 2), key=lambda i: abs(e[i] - sum(e[j] for j in range(3) if j != i) / 2))
@@ -961,7 +970,8 @@ def movable_specs(rec: dict) -> list[dict]:
     for c in out:
         if c["kind"] != "pitch":
             continue
-        grow = [[v - 0.05 for v in c["bbox_m"][0]], [v + 0.05 for v in c["bbox_m"][1]]]
+        g = 0.2 * max(_ext(c["bbox_m"]))   # a gun's rear end sits in or next to its mount
+        grow = [[v - g for v in c["bbox_m"][0]], [v + g for v in c["bbox_m"][1]]]
         touch = [y for y in yaws if _overlap(grow, y["bbox_m"]) > 0]
         if touch:
             c["parent"] = max(touch, key=lambda y: _overlap(grow, y["bbox_m"]))["name"]
@@ -992,12 +1002,19 @@ def _check_specs(specs, rec) -> list[dict]:
         if not name or not bb:
             raise AssetError(f"可动部件 {s.get('name')!r}：没有这个部件，也没有给 bbox_m")
         out.append({"name": name, "kind": s["kind"], "parent": slug(s["parent"]) if s.get("parent") else None,
-                    "bbox_m": bb, "_own_box": bool(s.get("bbox_m")),
+                    "bbox_m": bb,
+                    "_own_box": bool(s.get("bbox_m")) and s["bbox_m"] != (by.get(s.get("name")) or {}).get("bbox_m"),
                     **({"quality": s["quality"]} if s.get("quality") else {})})
     names = {s["name"] for s in out}
+    vis = [p for p in rec.get("parts") or [] if p.get("source") == "vision" and p.get("bbox_m")]
     for s in out:
         if s["parent"] not in names:
             s["parent"] = None
+        if s["kind"] == "yaw":  # the body it sits on: the largest other part under it
+            under = [p for p in vis if p["name"] != s["name"] and p["name"] not in names
+                     and _overlap(p["bbox_m"], s["bbox_m"]) > 0 and p["bbox_m"][0][1] < s["bbox_m"][0][1]]
+            if under:
+                s["_body_top"] = max(under, key=lambda p: _vol(p["bbox_m"]))["bbox_m"][1][1]
     return out
 
 

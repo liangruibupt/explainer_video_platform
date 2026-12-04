@@ -584,7 +584,9 @@ async function splitCmd([inp, out, regionsJson]) {
         const s = stat[r];
         s.triangles++;
         const pad = 0.02 * Math.max(...regions[r].max.map((x, i) => x - regions[r].min[i]));
-        const cross = v.some((i) => !inRegion(regions[r], [W[i * 3], W[i * 3 + 1], W[i * 3 + 2]], pad));
+        // crossing: a vertex outside the part's full (unshrunk) box
+        const ob = regions[r].outer ? { ...regions[r], min: regions[r].outer[0], max: regions[r].outer[1] } : regions[r];
+        const cross = v.some((i) => !inRegion(ob, [W[i * 3], W[i * 3 + 1], W[i * 3 + 2]], pad));
         if (cross) s.crossing++;
         for (const i of v) for (let k = 0; k < 3; k++) { s.min[k] = Math.min(s.min[k], W[i * 3 + k]); s.max[k] = Math.max(s.max[k], W[i * 3 + k]); }
         if (!cross) { // pivots come from the triangles fully inside the region
