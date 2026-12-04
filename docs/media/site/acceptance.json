@@ -1,0 +1,568 @@
+{
+  "generated": "2026-12-04T15:17:58Z",
+  "code": "57b7db8",
+  "note": "dist re-packaged and re-evaluated with the current code; times and costs are from the original run (job.json), re-packaging is not a new run. No Bedrock calls.",
+  "cases": {
+    "t1": {
+      "kind": "showcase (3 models)",
+      "job_id": "20261204-131545-e7adb0",
+      "title": "钢铁三层：中国陆军新一代主战装备",
+      "eval": {
+        "passed": true,
+        "deployable": true,
+        "failed_hard": [],
+        "failed_advisory": [],
+        "skipped": [
+          "vision_hotspot_copy"
+        ],
+        "hard": {
+          "js_errors": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "无"
+          },
+          "stills": {
+            "ok": true,
+            "value": 279.6,
+            "threshold": 25.0,
+            "detail": "27 张截图都不是空白"
+          },
+          "dist_size": {
+            "ok": true,
+            "value": "10.5 MB",
+            "threshold": "40.0 MB",
+            "detail": "43 个文件；最大：assets/chinese-ztz-99a-42manako.glb 4.6 MB、assets/chinese-zlt-11-42manako.glb 2.8 MB、runtime/vendor/three/build/three.core.js 1.3 MB"
+          },
+          "initial_size": {
+            "ok": true,
+            "value": "9.6 MB",
+            "threshold": "15.0 MB",
+            "detail": "首屏 9 个文件"
+          },
+          "triangles": {
+            "ok": true,
+            "value": 384918,
+            "threshold": 400000,
+            "detail": "每帧最多 384918（compare@0.15）；资产 web.glb 合计 163238"
+          },
+          "draw_calls": {
+            "ok": true,
+            "value": 156,
+            "threshold": 300,
+            "detail": "场景 pass（含阴影）最多在 compare@0.15；含后期的整帧最多 170"
+          },
+          "deploy_ok": {
+            "ok": true,
+            "value": 3,
+            "threshold": null,
+            "detail": "3 个资产都允许部署"
+          }
+        },
+        "advisory": {
+          "camera_clip": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "采样 360 点都在包围盒外"
+          },
+          "hotspots": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "18 个标注都在画面内、不压文案（按截图实测）"
+          },
+          "hotspots_shown": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "11 个标注在各自的时刻都显示了"
+          },
+          "text_length": {
+            "ok": true,
+            "value": 0,
+            "threshold": "标题 40 / 正文 120 / 标注 40",
+            "detail": "都不超长"
+          },
+          "fact_sources": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "数字都有出处或标了「约」"
+          },
+          "vision_hotspot_copy": {
+            "ok": null,
+            "value": null,
+            "threshold": null,
+            "detail": "未开启"
+          }
+        }
+      },
+      "dist_bytes": 11016088,
+      "dist_files": 43,
+      "dist_size": "10.5 MB",
+      "first_screen_size": "9.6 MB",
+      "max_frame_triangles": 384918,
+      "max_draw_calls": 156,
+      "credits_page": true,
+      "stills": 27,
+      "original": {
+        "total_seconds": 1022.2,
+        "usage": {
+          "inputTokens": 109736,
+          "outputTokens": 100348,
+          "cacheReadInputTokens": 309883,
+          "cacheWriteInputTokens": 230414,
+          "calls": 36,
+          "usd": 4.6524
+        },
+        "steps": [
+          {
+            "key": "research",
+            "status": "done",
+            "seconds": 26.8,
+            "usd": 0.1186,
+            "calls": 2
+          },
+          {
+            "key": "plan",
+            "status": "done",
+            "seconds": 73.4,
+            "usd": 0.3127,
+            "calls": 2
+          },
+          {
+            "key": "assets",
+            "status": "done",
+            "seconds": 95.4,
+            "usd": 0.2462,
+            "calls": 4
+          },
+          {
+            "key": "design",
+            "status": "done",
+            "seconds": 304.3,
+            "usd": 0.9094,
+            "calls": 4
+          },
+          {
+            "key": "sections",
+            "status": "done",
+            "seconds": 240.2,
+            "usd": 2.1097,
+            "calls": 17
+          },
+          {
+            "key": "review",
+            "status": "done",
+            "seconds": 238.6,
+            "usd": 0.9558,
+            "calls": 7
+          },
+          {
+            "key": "package",
+            "status": "done",
+            "seconds": 0.0,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "evaluate",
+            "status": "done",
+            "seconds": 37.9,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "record",
+            "status": "done",
+            "seconds": 566.7,
+            "usd": 0.0,
+            "calls": 0
+          }
+        ]
+      },
+      "record": {
+        "file": "record.mp4 (stable T1 job dir)",
+        "seconds": 15.0,
+        "fps": 30,
+        "size": "1920x1080",
+        "frames": 450,
+        "wall_seconds": 715.7,
+        "bytes": 16584690,
+        "mb": 16.6,
+        "excerpt": "docs/media/site/t1_record_6s.mp4"
+      }
+    },
+    "t2": {
+      "kind": "story",
+      "job_id": "20261204-131545-008937",
+      "title": "光合作用：叶片里的太阳能工厂",
+      "eval": {
+        "passed": true,
+        "deployable": true,
+        "failed_hard": [],
+        "failed_advisory": [],
+        "skipped": [
+          "camera_clip",
+          "hotspots_shown",
+          "vision_hotspot_copy"
+        ],
+        "hard": {
+          "js_errors": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "无"
+          },
+          "stills": {
+            "ok": true,
+            "value": 226.4,
+            "threshold": 25.0,
+            "detail": "18 张截图都不是空白"
+          },
+          "dist_size": {
+            "ok": true,
+            "value": "2.9 MB",
+            "threshold": "40.0 MB",
+            "detail": "40 个文件；最大：runtime/vendor/three/build/three.core.js 1.3 MB、runtime/vendor/three/build/three.module.js 0.6 MB、runtime/vendor/three/examples/jsm/libs/basis/basis_transcoder.wasm 0.5 MB"
+          },
+          "initial_size": {
+            "ok": true,
+            "value": "2.0 MB",
+            "threshold": "15.0 MB",
+            "detail": "首屏 6 个文件"
+          },
+          "triangles": {
+            "ok": true,
+            "value": 173038,
+            "threshold": 400000,
+            "detail": "每帧最多 173038（outro@0.15）；资产 web.glb 合计 0"
+          },
+          "draw_calls": {
+            "ok": true,
+            "value": 16,
+            "threshold": 300,
+            "detail": "场景 pass（含阴影）最多在 calvin-cycle@0.15；含后期的整帧最多 16"
+          },
+          "deploy_ok": {
+            "ok": true,
+            "value": 0,
+            "threshold": null,
+            "detail": "没有用到模型"
+          }
+        },
+        "advisory": {
+          "camera_clip": {
+            "ok": null,
+            "value": null,
+            "threshold": 0.3,
+            "detail": "没有带模型包围盒的相机路径"
+          },
+          "hotspots": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "17 个标注都在画面内、不压文案（按截图实测）"
+          },
+          "hotspots_shown": {
+            "ok": null,
+            "value": null,
+            "threshold": null,
+            "detail": "没有标注"
+          },
+          "text_length": {
+            "ok": true,
+            "value": 0,
+            "threshold": "标题 40 / 正文 120 / 标注 40",
+            "detail": "都不超长"
+          },
+          "fact_sources": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "数字都有出处或标了「约」"
+          },
+          "vision_hotspot_copy": {
+            "ok": null,
+            "value": null,
+            "threshold": null,
+            "detail": "未开启"
+          }
+        }
+      },
+      "dist_bytes": 3048206,
+      "dist_files": 40,
+      "dist_size": "2.9 MB",
+      "first_screen_size": "2.0 MB",
+      "max_frame_triangles": 173038,
+      "max_draw_calls": 16,
+      "credits_page": true,
+      "stills": 18,
+      "original": {
+        "total_seconds": 598.9,
+        "usage": {
+          "inputTokens": 51959,
+          "outputTokens": 79218,
+          "cacheReadInputTokens": 147046,
+          "cacheWriteInputTokens": 168311,
+          "calls": 20,
+          "usd": 3.3657
+        },
+        "steps": [
+          {
+            "key": "research",
+            "status": "done",
+            "seconds": 14.4,
+            "usd": 0.0883,
+            "calls": 2
+          },
+          {
+            "key": "plan",
+            "status": "done",
+            "seconds": 28.4,
+            "usd": 0.0957,
+            "calls": 1
+          },
+          {
+            "key": "assets",
+            "status": "done",
+            "seconds": 0.0,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "design",
+            "status": "done",
+            "seconds": 226.6,
+            "usd": 0.7301,
+            "calls": 4
+          },
+          {
+            "key": "sections",
+            "status": "done",
+            "seconds": 227.2,
+            "usd": 2.3818,
+            "calls": 12
+          },
+          {
+            "key": "review",
+            "status": "done",
+            "seconds": 41.8,
+            "usd": 0.0698,
+            "calls": 1
+          },
+          {
+            "key": "package",
+            "status": "done",
+            "seconds": 0.1,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "evaluate",
+            "status": "done",
+            "seconds": 35.7,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "record",
+            "status": "skipped",
+            "seconds": null,
+            "usd": null,
+            "calls": null
+          }
+        ]
+      }
+    },
+    "t3": {
+      "kind": "brand",
+      "job_id": "20261204-131545-e985db",
+      "title": "焙光 · 咖啡烘焙工作室",
+      "eval": {
+        "passed": true,
+        "deployable": true,
+        "failed_hard": [],
+        "failed_advisory": [],
+        "skipped": [
+          "camera_clip",
+          "hotspots_shown",
+          "vision_hotspot_copy"
+        ],
+        "hard": {
+          "js_errors": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "无"
+          },
+          "stills": {
+            "ok": true,
+            "value": 423.7,
+            "threshold": 25.0,
+            "detail": "15 张截图都不是空白"
+          },
+          "dist_size": {
+            "ok": true,
+            "value": "2.9 MB",
+            "threshold": "40.0 MB",
+            "detail": "39 个文件；最大：runtime/vendor/three/build/three.core.js 1.3 MB、runtime/vendor/three/build/three.module.js 0.6 MB、runtime/vendor/three/examples/jsm/libs/basis/basis_transcoder.wasm 0.5 MB"
+          },
+          "initial_size": {
+            "ok": true,
+            "value": "2.0 MB",
+            "threshold": "15.0 MB",
+            "detail": "首屏 6 个文件"
+          },
+          "triangles": {
+            "ok": true,
+            "value": 66204,
+            "threshold": 400000,
+            "detail": "每帧最多 66204（roast@0.5）；资产 web.glb 合计 0"
+          },
+          "draw_calls": {
+            "ok": true,
+            "value": 13,
+            "threshold": 300,
+            "detail": "场景 pass（含阴影）最多在 hero@0.15；含后期的整帧最多 27"
+          },
+          "deploy_ok": {
+            "ok": true,
+            "value": 0,
+            "threshold": null,
+            "detail": "没有用到模型"
+          }
+        },
+        "advisory": {
+          "camera_clip": {
+            "ok": null,
+            "value": null,
+            "threshold": 0.3,
+            "detail": "没有带模型包围盒的相机路径"
+          },
+          "hotspots": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "9 个标注都在画面内、不压文案（按截图实测）"
+          },
+          "hotspots_shown": {
+            "ok": null,
+            "value": null,
+            "threshold": null,
+            "detail": "没有标注"
+          },
+          "text_length": {
+            "ok": true,
+            "value": 0,
+            "threshold": "标题 40 / 正文 120 / 标注 40",
+            "detail": "都不超长"
+          },
+          "fact_sources": {
+            "ok": true,
+            "value": 0,
+            "threshold": 0,
+            "detail": "数字都有出处或标了「约」"
+          },
+          "vision_hotspot_copy": {
+            "ok": null,
+            "value": null,
+            "threshold": null,
+            "detail": "未开启"
+          }
+        }
+      },
+      "dist_bytes": 3038141,
+      "dist_files": 39,
+      "dist_size": "2.9 MB",
+      "first_screen_size": "2.0 MB",
+      "max_frame_triangles": 66204,
+      "max_draw_calls": 13,
+      "credits_page": true,
+      "stills": 15,
+      "original": {
+        "total_seconds": 773.2,
+        "usage": {
+          "inputTokens": 57356,
+          "outputTokens": 79472,
+          "cacheReadInputTokens": 215016,
+          "cacheWriteInputTokens": 224485,
+          "calls": 24,
+          "usd": 3.7841
+        },
+        "steps": [
+          {
+            "key": "research",
+            "status": "done",
+            "seconds": 20.6,
+            "usd": 0.1055,
+            "calls": 2
+          },
+          {
+            "key": "plan",
+            "status": "done",
+            "seconds": 26.8,
+            "usd": 0.0847,
+            "calls": 1
+          },
+          {
+            "key": "assets",
+            "status": "done",
+            "seconds": 0.0,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "design",
+            "status": "done",
+            "seconds": 209.0,
+            "usd": 0.6912,
+            "calls": 4
+          },
+          {
+            "key": "sections",
+            "status": "done",
+            "seconds": 210.6,
+            "usd": 1.7217,
+            "calls": 11
+          },
+          {
+            "key": "review",
+            "status": "done",
+            "seconds": 277.1,
+            "usd": 1.181,
+            "calls": 6
+          },
+          {
+            "key": "package",
+            "status": "done",
+            "seconds": 0.1,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "evaluate",
+            "status": "done",
+            "seconds": 33.2,
+            "usd": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "record",
+            "status": "skipped",
+            "seconds": null,
+            "usd": null,
+            "calls": null
+          }
+        ]
+      }
+    }
+  },
+  "sheets": {
+    "t1": "docs/media/site/acc_t1.jpg",
+    "t2": "docs/media/site/acc_t2.jpg",
+    "t3": "docs/media/site/acc_t3.jpg",
+    "before_after_t1": "docs/media/site/before_after_t1.jpg"
+  }
+}
