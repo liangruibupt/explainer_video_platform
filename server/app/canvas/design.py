@@ -157,7 +157,8 @@ whole video consistent. Write:
   Motifs make the scenes look like one video: design them carefully, keep them simple.
 - Optional extra helpers (a progress bar, a bracket, a highlight underline, a step dot list,
   a counter) are welcome when the storyboard needs them several times.
-- Keep kit.js under about 400 lines; comment each function in one line.
+- SIZE BUDGET: kit.js at most __KIT_LINES__ lines and __KIT_CHARS__ characters; one short comment
+  line per function, no examples, no dead code. Compact helpers beat clever ones.
 
 ## style.json format
 {"theme": {"bg": "#rrggbb", "ink": "#rrggbb", "dim": "#rrggbb", "accent": "#rrggbb",
@@ -180,20 +181,33 @@ scene (many elements, beats, a diagram): if the kit can draw that one well, it c
 rest. Give the reason in one Chinese sentence.
 
 ## Output format
-Return exactly these four sections in this order, each starting with its marker line, no
-prose outside them, no code fences:
+The work happens in two steps; the user turn says which one this is.
+STEP 1 (design): return exactly these three sections, in this order:
 === SAMPLE ===
 {"scene": "<scene id>", "reason": "..."}
 === STYLE ===
 { ...style.json... }
 === KIT ===
 function makeKit(T) { ... }
+STEP 2 (sample scene): style.json and kit.js are final and given to you; return only:
 === DRAW ===
-function draw(ctx, f, n, W, H, T) { ... }"""
+function draw(ctx, f, n, W, H, T) { ... }
+(the sample draw() at most __DRAW_LINES__ lines). Each section starts with its marker line; no
+prose outside the sections, no code fences."""
+
+KIT_LINES, KIT_CHARS = 320, 15000      # kit.js size budget given to the model
+DRAW_LINES = 200                        # sample draw() size budget
+STEP_TOKENS = 32000                     # max_tokens of each design call
+TERSE = ("\n\n## LENGTH LIMIT\nYour previous answer to this request ran past the output limit "
+         "and was lost. Write it again MUCH shorter: kit.js at most 220 lines / 10000 "
+         "characters, draw() at most 140 lines, one comment line per function at most, no "
+         "examples, no repeated code.")
 
 
 def design_system() -> str:
-    return DESIGN_SYSTEM.replace("__DRAW_RULES__", _draw_rules()).replace("__API__", _api_text())
+    return (DESIGN_SYSTEM.replace("__DRAW_RULES__", _draw_rules()).replace("__API__", _api_text())
+            .replace("__KIT_LINES__", str(KIT_LINES)).replace("__KIT_CHARS__", str(KIT_CHARS))
+            .replace("__DRAW_LINES__", str(DRAW_LINES)))
 
 
 def _storyboard_text(ctx) -> str:
@@ -227,11 +241,20 @@ def _facts_text(facts: dict) -> str:
     return "\n".join(x for x in [head] + lines if x)
 
 
+def _preset_text(preset: dict) -> str:
+    keep = {k: preset[k] for k in ("name", "label", "desc", "theme", "type", "transition",
+                                   "motion", "notes", "motifs") if k in preset}
+    return json.dumps(keep or preset, ensure_ascii=False, indent=1)[:4000]
+
+
 def design_user(ctx, feedback: list[str] | None = None, previous: dict | None = None,
-                issues: list | None = None, sample_id: str = "") -> str:
-    """The user turn: canvas, storyboard, facts, notes for images/clips/background, the human
-    feedback (top priority) with the version it was written about, and on a rewrite the
-    previous round's problems."""
+                issues: list | None = None, sample_id: str = "", *, stage: str = "kit",
+                frozen: dict | None = None, preset: dict | None = None) -> str:
+    """The user turn of one design step. stage "kit" (STEP 1: SAMPLE + STYLE + KIT) or "draw"
+    (STEP 2: the sample draw() with frozen = {style, kit_js} final). Holds the canvas,
+    storyboard, facts, notes for images/clips/background, the human feedback (top priority)
+    with the version it was written about, a style preset (below the human notes), and on a
+    rewrite the previous round's problems."""
     W, H = ctx.width, ctx.height
     parts = []
     if feedback:
@@ -239,6 +262,9 @@ def design_user(ctx, feedback: list[str] | None = None, previous: dict | None = 
                      "sample and wrote these notes. Apply every one of them; they override any "
                      "other guidance in this prompt except the hard draw()/kit restrictions:\n"
                      + "\n".join(f"- {x}" for x in feedback))
+    if preset:
+        parts.append("## Style preset (follow it: palette, type scale, transitions and mood; "
+                     "the human notes above win where they disagree)\n" + _preset_text(preset))
     parts.append(f"## Canvas\nW={W} H={H} ({'portrait 9:16' if H > W else 'landscape 16:9'}), "
                  f"{page.FPS} fps.")
     parts.append("## Storyboard (all scenes, in order; beats frames are inside the scene)\n"
@@ -262,21 +288,34 @@ def design_user(ctx, feedback: list[str] | None = None, previous: dict | None = 
     if sample_id:
         parts.append(f"## Sample scene\nKeep the sample scene \"{sample_id}\" unless the human "
                      "notes ask for another one.")
+    if stage == "draw" and frozen:
+        parts.append("## The design kit (FINAL: do not change it; call it as T.k / T.style)\n"
+                     "=== STYLE ===\n" + json.dumps(frozen.get("style") or {}, ensure_ascii=False,
+                                                    indent=1)
+                     + "\n=== KIT ===\n" + (frozen.get("kit_js") or ""))
     if previous:
         title = ("## The previous version (the one the notes / problems are about)\n"
                  "Change what the notes and problems ask for and keep what works.")
-        parts.append(title + "\n=== SAMPLE ===\n" + json.dumps(
-            {"scene": previous.get("sample_id"), "reason": previous.get("reason", "")},
-            ensure_ascii=False) + "\n=== STYLE ===\n"
-            + json.dumps(previous.get("style") or {}, ensure_ascii=False, indent=1)
-            + "\n=== KIT ===\n" + (previous.get("kit_js") or "")
-            + "\n=== DRAW ===\n" + (previous.get("sample_code") or ""))
+        body = ""
+        if stage == "kit":
+            body = ("\n=== SAMPLE ===\n" + json.dumps(
+                {"scene": previous.get("sample_id"), "reason": previous.get("reason", "")},
+                ensure_ascii=False) + "\n=== STYLE ===\n"
+                + json.dumps(previous.get("style") or {}, ensure_ascii=False, indent=1)
+                + "\n=== KIT ===\n" + (previous.get("kit_js") or ""))
+        parts.append(title + body + "\n=== DRAW ===\n" + (previous.get("sample_code") or ""))
     if issues:
         parts.append("## Problems found in the previous version (fix every error; warnings when "
                      "cheap)\n" + "\n".join(
                          f"- [{x['severity']}/{x['kind']}] {x['detail']}"
                          + (f" -> fix: {x['fix']}" if x.get("fix") else "") for x in issues))
-    parts.append("Return the four sections now.")
+    if stage == "kit":
+        parts.append(f"This is STEP 1. Return the SAMPLE, STYLE and KIT sections now (kit.js "
+                     f"at most {KIT_LINES} lines / {KIT_CHARS} characters).")
+    else:
+        sid = sample_id or "<sample>"
+        parts.append(f"This is STEP 2. Write the draw() of the sample scene \"{sid}\" with the "
+                     f"kit above and return only the DRAW section (at most {DRAW_LINES} lines).")
     return "\n\n".join(parts)
 
 
@@ -307,16 +346,18 @@ def _func(t: str, head: str) -> str:
     return t[: t.rfind("}") + 1]
 
 
-def parse_sections(text: str) -> dict:
+def parse_sections(text: str, want: tuple = ("SAMPLE", "STYLE", "KIT", "DRAW")) -> dict:
     """Model output -> {sample: {scene, reason}, style: dict, kit_js, sample_code, problems}.
-    Missing or unparsable sections are reported in problems (never raises)."""
+    Missing (among want) or unparsable sections are reported in problems (never raises)."""
     marks = list(SECTION.finditer(text))
     sec = {}
     for k, m in enumerate(marks):
         end = marks[k + 1].start() if k + 1 < len(marks) else len(text)
         sec.setdefault(m.group(1), text[m.end(): end])
     out = {"sample": {}, "style": {}, "kit_js": "", "sample_code": "", "problems": []}
-    for name in ("SAMPLE", "STYLE", "KIT", "DRAW"):
+    if want == ("DRAW",) and "DRAW" not in sec and "function draw(" in text:
+        sec["DRAW"] = text  # a bare function without the marker line
+    for name in want:
         if name not in sec:
             out["problems"].append(f"output has no === {name} === section")
     for name, key in (("SAMPLE", "sample"), ("STYLE", "style")):
@@ -343,12 +384,23 @@ def _num(v, lo, hi, default, as_int=False):
     return int(round(x)) if as_int else round(x, 4)
 
 
-def normalize_style(raw: dict | None) -> dict:
-    """style.json with every key of §7: missing keys get defaults, colours must be hex, type /
-    safe / timing numbers are clamped to sane ranges, every required kit function and every
-    motif helper is listed in kit_api."""
+def seed_style(preset: dict | None) -> dict:
+    """DEFAULT_STYLE with a preset's theme / type / transition / motion values laid over it
+    (same validation and clamps as the model's own values)."""
+    base = normalize_style({}) if not preset else normalize_style(
+        {k: preset.get(k) for k in ("theme", "type", "transition", "motion")
+         if isinstance(preset.get(k), dict)})
+    for k in ("motifs", "kit_api", "notes"):
+        base[k] = json.loads(json.dumps(DEFAULT_STYLE[k]))
+    return base
+
+
+def normalize_style(raw: dict | None, base: dict | None = None) -> dict:
+    """style.json with every key of §7: missing keys get defaults (base, e.g. seed_style of a
+    preset, else DEFAULT_STYLE), colours must be hex, type / safe / timing numbers are clamped
+    to sane ranges, every required kit function and every motif helper is listed in kit_api."""
     raw = raw if isinstance(raw, dict) else {}
-    st = json.loads(json.dumps(DEFAULT_STYLE))
+    st = json.loads(json.dumps(base or DEFAULT_STYLE))
     th = raw.get("theme") if isinstance(raw.get("theme"), dict) else {}
     for k in ("bg", "ink", "dim", "accent", "accent2"):
         v = str(th.get(k) or "").strip()
@@ -655,12 +707,35 @@ def _previous_design(dd: Path) -> dict | None:
         return None
 
 
-def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None) -> Design:
+def _ask(system: str, user: str, what: str, log) -> str:
+    """llm.ask with one retry when the reply hits max_tokens: the retry asks for a much
+    shorter answer (TERSE). A second cut-off raises."""
+    try:
+        return llm.ask(system, user, max_tokens=STEP_TOKENS)
+    except ValueError as e:
+        if "cut off" not in str(e):
+            raise
+        got = len(getattr(e, "text", "") or "")
+        log(f"design: {what} cut off at {STEP_TOKENS} tokens ({got} chars); retrying shorter")
+    return llm.ask(system, user + TERSE, max_tokens=STEP_TOKENS)
+
+
+def _kit_broken(rnd: dict) -> bool:
+    """True when a round's errors point at style/kit (rewrite STEP 1), not only at draw()."""
+    return any(x["severity"] == "error" and (x["kind"] == "kit" or "kit.js" in x["detail"])
+               and not x["detail"].startswith("the sample draw()") for x in rnd["issues"])
+
+
+def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None,
+                preset: dict | None = None) -> Design:
     """Pick the sample scene and write style.json + kit.js + its draw() (≤2 rounds, the round
-    with fewer errors is kept). Writes design/style.json, design/kit.js, design/sample.json,
-    design/sample_<frame>.png, design/sample_sheet.jpg, scenes_code/<sample_id>.js; sets
-    ctx.style / ctx.kit_js. Raises ValueError when no round produced a loadable kit and a
-    draw() that runs."""
+    with fewer errors is kept). Each round is two Opus calls: STEP 1 style.json + kit.js (+ the
+    sample pick), STEP 2 the sample draw() against the frozen kit; a rewrite round redoes STEP 1
+    only when the kit was at fault. preset (optional style preset: theme / type / transition /
+    motion / notes) goes into the prompt below the human feedback and seeds style.json.
+    Writes design/style.json, design/kit.js, design/sample.json, design/sample_<frame>.png,
+    design/sample_sheet.jpg, scenes_code/<sample_id>.js; sets ctx.style / ctx.kit_js. Raises
+    ValueError when no round produced a loadable kit and a draw() that runs."""
     log = log or (lambda m: None)
     d = Path(ctx.d)
     dd = d / "design"
@@ -674,17 +749,25 @@ def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None)
     rounds: list[dict] = []
     sid = (prev or {}).get("sample_id") if (prev or {}).get("sample_id") in ids else ""
     reason = ""
+    base = seed_style(preset) if preset else None
     for k in range(1, MAX_ROUNDS + 1):
         last = rounds[-1] if rounds else None
         if last:
             previous = {"sample_id": sid, "reason": reason, "style": last["style"],
                         "kit_js": last["kit_js"], "sample_code": last["sample_code"]}
-            user = design_user(ctx, notes, previous, last["issues"], sid)
+            issues = last["issues"]
         else:
-            user = design_user(ctx, notes, prev, None, sid)
-        log(f"design: round {k} -> Opus (style + kit + sample)")
-        text = llm.ask(system, user, max_tokens=32000)
-        rnd = parse_sections(text)
+            previous, issues = prev, None
+        redo_kit = last is None or _kit_broken(last) or not last["kit_js"]
+        if redo_kit:
+            log(f"design: round {k} step 1 -> Opus (style + kit)")
+            text = _ask(system, design_user(ctx, notes, previous, issues, sid, stage="kit",
+                                            preset=preset), "step 1", log)
+            rnd = parse_sections(text, ("SAMPLE", "STYLE", "KIT"))
+            rnd["style"] = normalize_style(rnd["style"], base)
+        else:  # the kit was fine: keep it, rewrite only the sample draw()
+            rnd = {"sample": {}, "style": last["style"], "kit_js": last["kit_js"],
+                   "sample_code": "", "problems": []}
         if not sid:
             pick = str(rnd["sample"].get("scene") or "")
             sid = pick if pick in ids else _fallback_sample(ctx)
@@ -694,8 +777,16 @@ def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None)
                 reason = reason or "按信息密度自动选择"
         elif not reason:
             reason = str(rnd["sample"].get("reason") or (prev or {}).get("reason") or "")[:300]
-        rnd["style"] = normalize_style(rnd["style"])
-        rnd["round"] = k
+        if rnd["kit_js"] and not page.check_js(rnd["kit_js"], "kit"):
+            log(f"design: round {k} step 2 -> Opus (sample draw of {sid})")
+            text = _ask(system, design_user(ctx, notes, previous, issues, sid, stage="draw",
+                                            frozen=rnd, preset=preset), "step 2", log)
+            drw = parse_sections(text, ("DRAW",))
+            rnd["sample_code"] = drw["sample_code"]
+            rnd["problems"] = rnd["problems"] + drw["problems"]
+        else:  # no loadable kit: _evaluate reports it; a draw() against it would be wasted
+            rnd["sample_code"] = (previous or {}).get("sample_code") or ""
+        rnd["round"], rnd["kit_rewritten"] = k, redo_kit
         prev_errors = [x for x in last["issues"] if x["severity"] == "error"] if last else None
         _evaluate(ctx, rnd, sid, d / "stills" / f"design_r{k}", prev_errors, log)
         rounds.append(rnd)
@@ -722,8 +813,9 @@ def make_design(ctx: "WorkContext", log=None, feedback: list[str] | None = None)
     (dd / "sample.json").write_text(json.dumps({
         "scene": sid, "reason": reason, "rounds": len(rounds), "kept_round": best["round"],
         "issues": best["issues"], "summary": best.get("summary", ""), "feedback": notes,
-        "history": [{"round": r["round"], "errors": _score(r)[1],
-                     "warnings": _score(r)[2]} for r in rounds]},
+        "history": [{"round": r["round"], "errors": _score(r)[1], "warnings": _score(r)[2],
+                     "kit_rewritten": r.get("kit_rewritten", True)} for r in rounds],
+        "preset": (preset or {}).get("name")},
         ensure_ascii=False, indent=1))
     ctx.style, ctx.kit_js = best["style"], best["kit_js"]
     log(f"design: sample {sid}, kept round {best['round']} of {len(rounds)}")

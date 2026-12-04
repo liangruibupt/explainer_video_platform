@@ -35,8 +35,16 @@ def ask(system: str, user: str, max_tokens: int = 8000) -> str:
             stop = ev["messageStop"].get("stopReason")
     text = "".join(parts)
     if stop == "max_tokens":
-        raise ValueError(f"model output was cut off at {max_tokens} tokens")
+        raise CutOff(f"model output was cut off at {max_tokens} tokens", text)
     return text
+
+
+class CutOff(ValueError):
+    """ask() reply that hit max_tokens; .text holds what the model wrote before the cut."""
+
+    def __init__(self, msg: str, text: str = ""):
+        super().__init__(msg)
+        self.text = text
 
 
 def small_jpeg(data: bytes, long_side: int = 960, quality: int = 85) -> bytes:

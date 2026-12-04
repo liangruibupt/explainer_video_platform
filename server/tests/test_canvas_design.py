@@ -130,6 +130,27 @@ def review(issues):
 ERR = {"severity": "error", "kind": "overlap", "detail": "frame 30 标签压住箭头", "fix": "下移"}
 
 
+class Staged:
+    """Fake llm.ask for the two design steps. outs: one canned() text per round; STEP 1 takes
+    the next one, STEP 2 reuses it (a draw-only round takes the next one itself). Records
+    (step, user) per call."""
+
+    def __init__(self, outs):
+        self.outs = iter(outs)
+        self.cur = None
+        self.calls = []
+
+    def __call__(self, system, user, max_tokens=0):
+        step = 1 if "This is STEP 1" in user else 2
+        if step == 1 or not self.calls or self.calls[-1][0] == 2:
+            self.cur = next(self.outs)
+        self.calls.append((step, user))
+        return self.cur
+
+    def users(self, step):
+        return [u for s, u in self.calls if s == step]
+
+
 def test_normalize_style_fills_and_clamps():
     st = design.normalize_style({"theme": {"accent": "red", "ink": "#abcdef"},
                                  "type": {"title": 0.5, "small": "x"},
@@ -154,8 +175,9 @@ def test_parse_sections_reports_missing():
 
 
 def test_make_design_writes_files_real_render(tmp_path, monkeypatch):
-    calls, shots = [], []
-    monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: calls.append(u) or canned())
+    shots = []
+    fake = Staged([canned()])
+    monkeypatch.setattr(llm, "ask", fake)
     monkeypatch.setattr(llm, "ask_images",
                         lambda s, u, imgs, max_tokens=0, long_side=960: shots.append(imgs) or review([]))
     ctx = make_ctx(tmp_path)
@@ -177,7 +199,12 @@ def test_make_design_writes_files_real_render(tmp_path, monkeypatch):
     assert (dd / "sample_sheet.jpg").read_bytes()[:2] == b"\xff\xd8"
     assert len(shots) == 1 and len(shots[0]) == 6
     assert ctx.kit_js == KIT and ctx.style == st
-    assert len(calls) == 1 and "预填充阶段并行处理整段提示词" in calls[0] and "Prefill 是计算密集" in calls[0]
+    # two calls: style + kit, then the sample draw() against the frozen kit
+    assert [s for s, _ in fake.calls] == [1, 2]
+    u1, u2 = fake.users(1)[0], fake.users(2)[0]
+    assert "预填充阶段并行处理整段提示词" in u1 and "Prefill 是计算密集" in u1
+    assert "FINAL: do not change it" in u2 and KIT in u2 and 'sample scene "prefill"' in u2
+    assert "FINAL" not in u1
 
 
 def test_probe_catches_missing_helper(tmp_path):
@@ -202,9 +229,8 @@ def test_probe_catches_bad_behaviour(tmp_path):
 
 
 def test_rewrite_round_on_errors_and_better_round_kept(tmp_path, monkeypatch):
-    users = []
-    outs = iter([canned(), canned(draw=DRAW.replace("'预填充'", "'预填充 v2'"))])
-    monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: users.append(u) or next(outs))
+    fake = Staged([canned(), canned(draw=DRAW.replace("'预填充'", "'预填充 v2'"))])
+    monkeypatch.setattr(llm, "ask", fake)
     # round 1: one error; round 2: two errors -> round 1 is kept
     reviews = iter([review([ERR]), review([ERR, dict(ERR, kind="clipped")])])
     vis_users = []
@@ -212,7 +238,10 @@ def test_rewrite_round_on_errors_and_better_round_kept(tmp_path, monkeypatch):
                         lambda s, u, imgs, max_tokens=0, long_side=960: vis_users.append(u) or next(reviews))
     dz = design.make_design(make_ctx(tmp_path))
     assert dz.rounds == 2 and "v2" not in dz.sample_code and len(dz.issues) == 1
-    assert "标签压住箭头" in users[1] and "=== KIT ===" in users[1]  # issues + previous version
+    # a visual error with a sound kit: round 2 rewrites only the draw() (3 calls in total)
+    assert [s for s, _ in fake.calls] == [1, 2, 2]
+    u = fake.users(2)[1]
+    assert "标签压住箭头" in u and "FINAL: do not change it" in u and "'预填充'" in u
     assert "REWRITE" in vis_users[1]
     sample = json.loads((tmp_path / "design" / "sample.json").read_text())
     assert sample["kept_round"] == 1 and sample["rounds"] == 2
@@ -221,13 +250,68 @@ def test_rewrite_round_on_errors_and_better_round_kept(tmp_path, monkeypatch):
 
 def test_rewrite_after_broken_kit_keeps_fixed_round(tmp_path, monkeypatch):
     broken = KIT.replace("beatAt, enter", "enter")
-    outs = iter([canned(kit=broken), canned()])
-    users = []
-    monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: users.append(u) or next(outs))
+    fake = Staged([canned(kit=broken), canned()])
+    monkeypatch.setattr(llm, "ask", fake)
     monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
     dz = design.make_design(make_ctx(tmp_path))
     assert dz.rounds == 2 and dz.kit_js == KIT and dz.issues == []
-    assert "beatAt" in users[1]
+    # the kit was at fault: round 2 redoes STEP 1 with the probe's problem, then STEP 2
+    assert [s for s, _ in fake.calls] == [1, 2, 1, 2]
+    assert "beatAt" in fake.users(1)[1] and "This is STEP 1" in fake.users(1)[1]
+
+
+def test_kit_that_does_not_parse_skips_step_2(tmp_path, monkeypatch):
+    fake = Staged([canned(kit="function makeKit(T) { return {"), canned()])
+    monkeypatch.setattr(llm, "ask", fake)
+    monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
+    dz = design.make_design(make_ctx(tmp_path))
+    assert [s for s, _ in fake.calls] == [1, 1, 2] and dz.kit_js == KIT
+
+
+def test_cut_off_retries_shorter_once(tmp_path, monkeypatch):
+    seen = []
+
+    def ask(system, user, max_tokens=0):
+        seen.append((user.endswith(design.TERSE), max_tokens))
+        if len(seen) == 1:
+            raise llm.CutOff(f"model output was cut off at {max_tokens} tokens", "x" * 99)
+        return canned()
+    monkeypatch.setattr(llm, "ask", ask)
+    monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
+    logs = []
+    dz = design.make_design(make_ctx(tmp_path), log=logs.append)
+    assert dz.sample_id == "prefill" and dz.issues == []
+    assert seen == [(False, design.STEP_TOKENS), (True, design.STEP_TOKENS),
+                    (False, design.STEP_TOKENS)]
+    assert any("step 1 cut off" in x and "99 chars" in x for x in logs)
+    # a second cut-off in a row is a real failure
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: (_ for _ in ()).throw(
+        llm.CutOff("model output was cut off at 1 tokens")))
+    with pytest.raises(ValueError, match="cut off"):
+        design.make_design(make_ctx(tmp_path))
+
+
+def test_preset_seeds_style_and_reaches_prompt_below_feedback(tmp_path, monkeypatch):
+    preset = {"name": "chalk", "label": "黑板粉笔", "theme": {"bg": "#203020", "accent": "#ffee88"},
+              "type": {"title": 0.3}, "transition": {"in_frames": 18}}
+    style = {k: v for k, v in STYLE.items() if k != "theme"}   # model gives no theme
+    style["type"] = {"label": 0.04}
+    fake = Staged([canned(style=style)])
+    monkeypatch.setattr(llm, "ask", fake)
+    monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
+    design.make_design(make_ctx(tmp_path), preset=preset)
+    st = json.loads((tmp_path / "design" / "style.json").read_text())
+    assert st["theme"]["bg"] == "#203020" and st["theme"]["accent"] == "#ffee88"
+    assert st["type"]["title"] == 0.09 and st["type"]["label"] == 0.04   # clamped / model wins
+    assert st["transition"]["in_frames"] == 18
+    assert json.loads((tmp_path / "design" / "sample.json").read_text())["preset"] == "chalk"
+    u = fake.users(1)[0]
+    assert "## Style preset" in u and "黑板粉笔" in u
+    fake2 = Staged([canned()])
+    monkeypatch.setattr(llm, "ask", fake2)
+    design.make_design(make_ctx(tmp_path), feedback=["更亮"], preset=preset)
+    u = fake2.users(1)[0]
+    assert u.index("HUMAN REVIEW NOTES") < u.index("## Style preset")
 
 
 def test_both_rounds_broken_raises(tmp_path, monkeypatch):
@@ -240,6 +324,7 @@ def test_both_rounds_broken_raises(tmp_path, monkeypatch):
 def test_feedback_reaches_prompt_with_previous_version(tmp_path, monkeypatch):
     users = []
     monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: users.append(u) or canned(scene="intro"))
+    # (both steps return the same canned text; STEP 1 is users[-2], STEP 2 users[-1])
     monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
     ctx = make_ctx(tmp_path)
     design.make_design(ctx)                       # first version: model picked intro
@@ -256,11 +341,12 @@ def test_feedback_reaches_prompt_with_previous_version(tmp_path, monkeypatch):
 
 def test_unknown_sample_falls_back_and_kit_unused_is_error(tmp_path, monkeypatch):
     plain = "function draw(ctx, f, n, W, H, T) { ctx.fillStyle = T.ink; ctx.fillRect(0, 0, f, 10); }"
-    outs = iter([canned(scene="nope", draw=plain), canned(scene="nope")])
-    monkeypatch.setattr(llm, "ask", lambda *a, **k: next(outs))
+    fake = Staged([canned(scene="nope", draw=plain), canned(scene="nope")])
+    monkeypatch.setattr(llm, "ask", fake)
     monkeypatch.setattr(llm, "ask_images", lambda *a, **k: review([]))
     dz = design.make_design(make_ctx(tmp_path))
     assert dz.sample_id == "prefill" and dz.rounds == 2 and "T.k" in dz.sample_code
+    assert [s for s, _ in fake.calls] == [1, 2, 2]  # a draw() that ignores the kit: draw-only redo
 
 
 def test_design_system_has_contract():
