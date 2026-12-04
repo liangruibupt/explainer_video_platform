@@ -23,9 +23,14 @@ Measurements:
 - camera path: CAM_SAMPLES points per section, linear between keys (the ease only changes speed
   along the path, not the path), tested against each section asset's bbox_m (+ placement offset
   from plan.scene.placements / section.placements, default the origin) grown by CAM_MARGIN m.
-- hotspots: the part centre projected with the camera at p = hotspot.at (vertical fov, aspect
-  W/H); must be inside the frame (|ndc| ≤ 0.95, in front) and outside the copy column (theme.layout
-  left / right / center → COPY_BOX, overridable by theme.copy_box {x0, y0, x1, y1} as fractions).
+- hotspots: measured when the stills carry page.render_stills' DOM rects (each visible hotspot's
+  dot and card, the copy column's text): dot on screen, card not cut by the viewport, neither over
+  the copy text. A plan hotspot no still shows is projected with the measured camera
+  (window.__cameraState) nearest to hotspot.at; without measurements, the part centre projected
+  with the plan camera keys at p = hotspot.at (vertical fov, aspect W/H) must be inside the frame
+  (|ndc| ≤ 0.95, in front) and outside the copy column (theme.layout left / right / center →
+  COPY_BOX, overridable by theme.copy_box {x0, y0, x1, y1} as fractions). shots_for adds one
+  still at each hotspot's `at`.
 - optional vision check (vision=True): one app.llm.ask_images call on the hotspot stills asking
   whether a hotspot label covers the copy column.
 """
@@ -53,6 +58,9 @@ W, H = 1600, 900
 BODY_MAX, HOTSPOT_MAX, HEADING_MAX = 120, 40, 40
 COPY_BOX = {"left": (0.0, 0.0, 0.40, 1.0), "right": (0.60, 0.0, 1.0, 1.0),
             "center": (0.25, 0.55, 0.75, 1.0)}
+MEASURED = ("camera", "hotspots", "copy", "viewport")
+HS_MIN_ALPHA = 0.5               # a measured hotspot counts once it is at least half faded in
+RECT_TOL = 2.0                   # px of slack for measured overlaps / viewport edges
 MODEL_EXT = {".glb", ".gltf", ".bin", ".ktx2", ".webp", ".png", ".jpg", ".jpeg", ".hdr", ".exr"}
 
 LEVEL = {"js_errors": "hard", "stills": "hard", "dist_size": "hard", "initial_size": "hard",
@@ -132,7 +140,20 @@ def _local_only(d: Path, local_only: bool | None) -> bool:
 
 
 def shots_for(plan: dict) -> list[tuple[str, float]]:
-    return [(s["id"], p) for s in plan.get("sections") or [] for p in SHOT_PS]
+    """SHOT_PS per section plus one shot at each hotspot's `at` (so the measured hotspot check
+    sees the label at the moment the plan shows it)."""
+    out = []
+    for s in plan.get("sections") or []:
+        ps = list(SHOT_PS)
+        for h in s.get("hotspots") or []:
+            try:
+                at = round(min(1.0, max(0.0, float(h.get("at", 0.5)))), 3)
+            except (TypeError, ValueError):
+                continue
+            if all(abs(at - q) > 1e-3 for q in ps):
+                ps.append(at)
+        out += [(s["id"], p) for p in sorted(ps)]
+    return out
 
 
 def _norm_infos(paths: list, infos: list, shots: list) -> list[dict]:
@@ -155,9 +176,13 @@ def _norm_infos(paths: list, infos: list, shots: list) -> list[dict]:
         r = info.get("info") if isinstance(info.get("info"), dict) else info
         tri = r.get("triangles")
         calls = r.get("calls")
-        out.append({"path": str(path) if path else None, "section": info.get("section", sec), "p": info.get("p", p),
-                    "errors": errs, "triangles": tri, "calls": calls,
-                    "frame_calls": r.get("frame_calls"), "frame_triangles": r.get("frame_triangles")})
+        row = {"path": str(path) if path else None, "section": info.get("section", sec), "p": info.get("p", p),
+               "errors": errs, "triangles": tri, "calls": calls,
+               "frame_calls": r.get("frame_calls"), "frame_triangles": r.get("frame_triangles")}
+        for k in MEASURED:  # page.render_stills measurements (camera state, DOM rects)
+            if k in info:
+                row[k] = info[k]
+        out.append(row)
     for info in infos[len(paths):]:  # extra dicts: page errors not tied to a still
         if isinstance(info, dict):
             out.extend(_norm_infos([None], [info], [(None, None)]))
@@ -429,25 +454,153 @@ def copy_box(theme: dict) -> tuple[float, float, float, float]:
     return COPY_BOX.get(theme.get("layout") or "left", COPY_BOX["left"])
 
 
-def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict]) -> tuple[int, list[tuple[str, str]]]:
-    """(number of hotspots, [(section id, problem)]): each plan hotspot's part centre projected
-    with the section camera at hotspot.at must be on screen, in front of the camera and outside
-    the copy column (theme.layout). Shared by check_hotspots and the global review."""
+def project_measured(cam: dict, point) -> tuple[float, float, float] | None:
+    """Like project(), with a measured camera state (window.__cameraState(): viewMatrix and
+    projMatrix as 16 column-major numbers, three.js Matrix4.elements). None when not usable or
+    the point is behind the camera."""
+    try:
+        V = np.asarray(cam["viewMatrix"], dtype=float).reshape(4, 4).T
+        Pm = np.asarray(cam["projMatrix"], dtype=float).reshape(4, 4).T
+    except (KeyError, TypeError, ValueError):
+        return None
+    view = V @ np.append(_v(point), 1.0)
+    clip = Pm @ view
+    if clip[3] <= 1e-6 or -view[2] <= 0.05:
+        return None
+    nx, ny = clip[0] / clip[3], clip[1] / clip[3]
+    return float((nx + 1) / 2), float((1 - ny) / 2), float(-view[2])
+
+
+def _rect_frac(r: dict | None, vp: dict) -> tuple[float, float, float, float] | None:
+    if not isinstance(r, dict):
+        return None
+    w, h = float(vp.get("w") or W), float(vp.get("h") or H)
+    return (r["x0"] / w, r["y0"] / h, r["x1"] / w, r["y1"] / h)
+
+
+def _overlap(a: dict, b: dict, tol: float = RECT_TOL) -> bool:
+    return (min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]) > tol
+            and min(a["y1"], b["y1"]) - max(a["y0"], b["y0"]) > tol)
+
+
+def _copy_rect(still: dict) -> dict | None:
+    c = still.get("copy") or {}
+    return c.get("text") or c.get("panel")
+
+
+def measured_hotspot_problems(still: dict) -> list[tuple[str, str]]:
+    """[(label, problem)] for the visible (opacity >= HS_MIN_ALPHA) hotspots measured in one still:
+    dot off screen, card cut by the viewport edge, dot or card over the copy text."""
+    vp = still.get("viewport") or {"w": W, "h": H}
+    vw, vh = float(vp.get("w") or W), float(vp.get("h") or H)
+    copy = _copy_rect(still)
+    out = []
+    for hs in still.get("hotspots") or []:
+        if float(hs.get("opacity") or 0) < HS_MIN_ALPHA or not hs.get("dot"):
+            continue
+        label, dot, card = hs.get("label") or "?", hs["dot"], hs.get("card")
+        cx, cy = (dot["x0"] + dot["x1"]) / 2, (dot["y0"] + dot["y1"]) / 2
+        where = f"p={still.get('p')}"
+        if not (0 <= cx <= vw and 0 <= cy <= vh):
+            out.append((label, f"出画（实测 {where}，点 {cx / vw:.2f}, {cy / vh:.2f}）"))
+            continue
+        if card and (card["x0"] < -RECT_TOL or card["y0"] < -RECT_TOL
+                     or card["x1"] > vw + RECT_TOL or card["y1"] > vh + RECT_TOL):
+            out.append((label, f"卡片被画面边缘裁切（实测 {where}，卡片 x {card['x0']:.0f}–{card['x1']:.0f}px，"
+                               f"y {card['y0']:.0f}–{card['y1']:.0f}px，画面 {vw:.0f}×{vh:.0f}）"))
+        if copy and (_overlap(dot, copy) or (card and _overlap(card, copy))):
+            out.append((label, f"压住文案栏（实测 {where}，文案 x {copy['x0'] / vw:.2f}–{copy['x1'] / vw:.2f}）"))
+    return out
+
+
+def _measured_by_section(stills: list[dict] | None) -> dict[str, list[dict]]:
+    by: dict[str, list[dict]] = {}
+    for st in stills or []:
+        if st.get("section") is not None and isinstance(st.get("hotspots"), list):
+            by.setdefault(st["section"], []).append(st)
+    return by
+
+
+def _same_label(a, b) -> bool:
+    a, b = (a or "").strip(), (b or "").strip()
+    return bool(a and b) and (a == b or a in b or b in a)
+
+
+def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict],
+                     stills: list[dict] | None = None) -> tuple[int, list[tuple[str, str]]]:
+    """(number of hotspots, [(section id, problem)]). Shared by check_hotspots and the global review.
+
+    With measured stills (page.render_stills: per-still DOM rects of the visible hotspot dots and
+    cards and of the copy column) every hotspot visible in a still of its section is checked on
+    those rects: on screen, card not cut by the viewport, not over the copy text. A plan hotspot
+    no still shows is projected with the measured camera (window.__cameraState) of the still of
+    its section nearest to hotspot.at, against the measured copy rect; without that, with the
+    plan camera keys at hotspot.at (the original projection) against the measured copy text rect
+    of the nearest still, or the theme's copy box without measurements."""
     from . import plan as P
-    box = copy_box(theme)
     edge = (1 - NDC_EDGE) / 2
     bad, n = [], 0
+    meas = _measured_by_section(stills)
     for s in plan.get("sections") or []:
         keys = (s.get("camera") or {}).get("keys") or []
+        sm = meas.get(s["id"]) or []
+        seen: dict[str, str] = {}  # measured label -> first problem ("" = fine)
+        for st in sorted(sm, key=lambda x: float(x.get("p") or 0)):
+            probs = dict(measured_hotspot_problems(st))
+            for hs in st.get("hotspots") or []:
+                lb = hs.get("label") or "?"
+                if float(hs.get("opacity") or 0) < HS_MIN_ALPHA:
+                    continue
+                if lb in probs and not seen.get(lb):
+                    seen[lb] = probs[lb]
+                else:
+                    seen.setdefault(lb, "")
+        plan_labels = [h.get("label") for h in s.get("hotspots") or []]
+        # labels the section code added on its own (not in the plan) are checked too
+        for lb, msg in seen.items():
+            if not any(_same_label(lb, pl) for pl in plan_labels):
+                n += 1
+                if msg:
+                    bad.append((s["id"], f"{s['id']}/{lb}：{msg}"))
         for h in s.get("hotspots") or []:
             n += 1
             tag = f"{s['id']}/{h.get('label') or h.get('part')}"
+            hit = next((lb for lb in seen if _same_label(lb, h.get("label"))), None)
+            if hit is not None:
+                if seen[hit]:
+                    bad.append((s["id"], f"{tag}：{seen[hit]}"))
+                continue
             meta = assets.get(h.get("asset")) or {}
             part = next((q for q in meta.get("parts") or [] if q.get("name") == h.get("part")), None)
+            at = float(h.get("at", 0.5))
+            cams = [st for st in sm if isinstance(st.get("camera"), dict)]
+            if part is not None and part.get("center_m") is not None and cams:
+                st = min(cams, key=lambda x: abs(float(x.get("p") or 0) - at))
+                pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
+                sp = project_measured(st["camera"], pt)
+                if sp is not None or "viewMatrix" in st["camera"]:
+                    cb = _rect_frac(_copy_rect(st), st.get("viewport") or {}) or copy_box(theme)
+                    where = f"实测相机 p={st.get('p')}"
+                    if sp is None:
+                        bad.append((s["id"], f"{tag}：在相机后面（{where}）"))
+                        continue
+                    x, y, _ = sp
+                    if not (edge <= x <= 1 - edge and edge <= y <= 1 - edge):
+                        bad.append((s["id"], f"{tag}：出画（{where}，{x:.2f}, {y:.2f}）"))
+                    elif cb[0] <= x <= cb[2] and cb[1] <= y <= cb[3]:
+                        bad.append((s["id"], f"{tag}：压住文案栏（{where}，屏幕 {x:.2f}, {y:.2f}；"
+                                             f"文案栏 x {cb[0]:.2f}–{cb[2]:.2f}）"))
+                    continue
             if not keys or part is None or part.get("center_m") is None:
                 bad.append((s["id"], f"{tag}：找不到部件或相机"))
                 continue
-            at = float(h.get("at", 0.5))
+            # the measured copy text rect (nearest still) beats the theme's whole-column box
+            rects = [(st, _rect_frac(_copy_rect(st), st.get("viewport") or {})) for st in sm]
+            rects = [(st, r) for st, r in rects if r]
+            if rects:
+                box = min(rects, key=lambda x: abs(float(x[0].get("p") or 0) - at))[1]
+            else:
+                box = copy_box(theme)
             pt = _v(P.place_point(plan, h["asset"], part["center_m"]))
             sp = project(camera_at(keys, at), pt)
             if sp is None:
@@ -461,11 +614,13 @@ def hotspot_problems(plan: dict, theme: dict, assets: dict[str, dict]) -> tuple[
     return n, bad
 
 
-def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict]) -> dict:
-    n, bad = hotspot_problems(plan, theme, assets)
+def check_hotspots(plan: dict, theme: dict, assets: dict[str, dict], stills: list[dict] | None = None) -> dict:
+    n, bad = hotspot_problems(plan, theme, assets, stills)
     if not n:
         return _skip("hotspots", "没有标注")
-    return _check("hotspots", not bad, len(bad), 0, "；".join(m for _, m in bad[:6]) or f"{n} 个标注都在画面内、不压文案")
+    how = "按截图实测" if _measured_by_section(stills) else "按计划相机投影"
+    return _check("hotspots", not bad, len(bad), 0,
+                  "；".join(m for _, m in bad[:6]) or f"{n} 个标注都在画面内、不压文案（{how}）")
 
 
 def _len(t) -> int:
@@ -673,7 +828,7 @@ def evaluate(site_dir: Path, *, plan: dict | None = None, theme: dict | None = N
         ("draw_calls", lambda: _budgets(1)),
         ("deploy_ok", lambda: check_deploy_ok(plan, by_id, lo)),
         ("camera_clip", lambda: check_camera_clip(plan, by_id)),
-        ("hotspots", lambda: check_hotspots(plan, theme, by_id)),
+        ("hotspots", lambda: check_hotspots(plan, theme, by_id, stills)),
         ("text_length", lambda: check_text_length(plan)),
         ("fact_sources", lambda: check_fact_sources(plan, fx)),
         ("vision_hotspot_copy", (lambda: check_vision(stills, plan, ask_images)) if vision

@@ -253,6 +253,103 @@ def test_hotspot_offscreen_behind_and_over_copy(tmp_path):
     assert ev.check_hotspots(plan, {"copy_box": {"x0": 0.9, "y0": 0, "x1": 1, "y1": 1}}, meta)["ok"] is True
 
 
+def _rect(x0, y0, x1, y1):
+    return {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+
+
+def _mstill(sid, p, hotspots, text=_rect(96, 300, 600, 560), camera=None):
+    return {"section": sid, "p": p, "hotspots": hotspots, "camera": camera,
+            "copy": {"panel": _rect(96, 0, 640, 900), "text": text}, "viewport": {"w": 1600, "h": 900}}
+
+
+def _hs(label, x, y, card_w=200, opacity=1.0):
+    return {"label": label, "opacity": opacity, "dot": _rect(x, y, x + 12, y + 12),
+            "card": _rect(x + 20, y - 10, x + 20 + card_w, y + 40)}
+
+
+def test_measured_hotspots_override_projection():
+    meta = {ASSET["id"]: ASSET}
+    plan = _plan()
+    # plan projection says the roof is over the left copy column ...
+    plan["sections"][1]["camera"]["keys"] = [{"p": 0, "pos": [0, 1.4, 8], "target": [1.6, 1.4, 0], "fov": 35}]
+    assert ev.check_hotspots(plan, {"layout": "left"}, meta)["ok"] is False
+    # ... but the rendered page shows the label clear of the copy text: measured wins
+    ok = [_mstill("parts", 0.5, [_hs("车顶", 900, 400)])]
+    r = ev.check_hotspots(plan, {"layout": "left"}, meta, ok)
+    assert r["ok"] is True and "实测" in r["detail"]
+    # label not in the DOM, no camera state: plan projection (0.34, 0.5), but against the
+    # measured copy text (top third only) instead of the whole column
+    top = [_mstill("parts", 0.5, [], text=_rect(96, 60, 640, 300))]
+    assert ev.check_hotspots(plan, {"layout": "left"}, meta, top)["ok"] is True
+    mid = [_mstill("parts", 0.5, [], text=_rect(96, 300, 640, 600))]
+    assert ev.check_hotspots(plan, {"layout": "left"}, meta, mid)["ok"] is False
+    # measured overlap with the copy text (card reaches into it)
+    over = [_mstill("parts", 0.5, [_hs("车顶", 500, 400)])]
+    r = ev.check_hotspots(_plan(), {"layout": "left"}, meta, over)
+    assert r["ok"] is False and "压住文案栏（实测" in r["detail"]
+    # card cut by the right viewport edge; dot off screen
+    r = ev.check_hotspots(_plan(), {}, meta, [_mstill("parts", 0.5, [_hs("车顶", 1500, 400)])])
+    assert "裁切" in r["detail"]
+    r = ev.check_hotspots(_plan(), {}, meta, [_mstill("parts", 0.5, [_hs("车顶", 1700, 400)])])
+    assert "出画" in r["detail"]
+    # half faded in or less is not counted; a label only the section code adds is checked too
+    faint = [_mstill("parts", 0.5, [_hs("车顶", 900, 400), _hs("额外", 500, 400, opacity=0.3)])]
+    assert ev.check_hotspots(_plan(), {}, meta, faint)["ok"] is True
+    extra = [_mstill("parts", 0.5, [_hs("车顶", 900, 400), _hs("额外", 500, 400)])]
+    r = ev.check_hotspots(_plan(), {}, meta, extra)
+    assert r["ok"] is False and "parts/额外" in r["detail"] and r["value"] == 1
+
+
+def _three_camera(pos, target, fov=35.0, aspect=16 / 9, near=0.05, far=100.0):
+    """viewMatrix / projMatrix as three.js Matrix4.elements (column-major)."""
+    pos, target = np.asarray(pos, float), np.asarray(target, float)
+    f = target - pos
+    f /= np.linalg.norm(f)
+    r = np.cross(f, [0, 1, 0])
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    V = np.eye(4)
+    V[0, :3], V[1, :3], V[2, :3] = r, u, -f
+    V[:3, 3] = -V[:3, :3] @ pos
+    t = 1 / np.tan(np.radians(fov) / 2)
+    P = np.zeros((4, 4))
+    P[0, 0], P[1, 1] = t / aspect, t
+    P[2, 2], P[2, 3], P[3, 2] = -(far + near) / (far - near), -2 * far * near / (far - near), -1
+    return {"pos": list(pos), "target": list(target), "fov": fov, "aspect": aspect, "near": near, "far": far,
+            "viewMatrix": list(V.T.reshape(-1)), "projMatrix": list(P.T.reshape(-1))}
+
+
+def test_measured_camera_projection_matches_and_is_used():
+    cam = _three_camera([0, 1.4, 8], [1.6, 1.4, 0])
+    a = ev.project_measured(cam, [0, 1.4, 0])
+    b = ev.project(ev.camera_at([{"p": 0, "pos": [0, 1.4, 8], "target": [1.6, 1.4, 0], "fov": 35}], 0), [0, 1.4, 0])
+    assert np.allclose(a, b, atol=1e-6)
+    assert ev.project_measured(cam, [0, 1.4, 20]) is None
+    assert ev.project_measured({"viewMatrix": None}, [0, 0, 0]) is None
+    meta = {ASSET["id"]: ASSET}
+    plan = _plan()  # plan camera: roof in the middle of the screen, fine
+    assert ev.check_hotspots(plan, {"layout": "left"}, meta)["ok"] is True
+    # the section code moved the camera: the measured camera puts the roof over the copy text.
+    # No still shows the label in the DOM, so the measured camera nearest to at=0.5 is used.
+    st = [_mstill("parts", 0.15, [], camera=_three_camera([0, 3, 8], [0, 1, 0])),
+          _mstill("parts", 0.5, [], text=_rect(0, 0, 640, 900), camera=cam)]
+    r = ev.check_hotspots(plan, {"layout": "left"}, meta, st)
+    assert r["ok"] is False and "实测相机 p=0.5" in r["detail"]
+    # camera null (runtime without __cameraState) and no DOM label -> plan projection
+    st = [_mstill("parts", 0.5, [])]
+    assert ev.check_hotspots(plan, {"layout": "left"}, meta, st)["ok"] is True
+
+
+def test_shots_include_hotspot_moments_and_measurements_survive(tmp_path):
+    plan = _plan()
+    plan["sections"][1]["hotspots"][0]["at"] = 0.62
+    assert ("parts", 0.62) in ev.shots_for(plan) and ev.shots_for(plan).count(("parts", 0.5)) == 1
+    infos = [{"section": "parts", "p": 0.5, "hotspots": [_hs("车顶", 900, 400)], "camera": None,
+              "copy": {"panel": None, "text": None}, "viewport": {"w": 1600, "h": 900}}]
+    out = ev._norm_infos([tmp_path / "a.png"], infos, [("parts", 0.5)])
+    assert out[0]["hotspots"][0]["label"] == "车顶" and out[0]["camera"] is None
+
+
 def test_text_length():
     plan = _plan()
     plan["sections"][0]["body"] = "字" * 121
