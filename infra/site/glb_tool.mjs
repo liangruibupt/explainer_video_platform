@@ -234,49 +234,175 @@ function extractParts(doc, labels, limit = 30) {
 }
 
 // ---- simplification ------------------------------------------------------------------------
-async function simplifyTo(doc, budget) {
-  let tris = sceneTris(doc);
-  if (!(budget > 0) || tris <= budget) return { tris, passes: 0 };
-  let ratio = budget / tris;
-  let error = 0.002;
-  let passes = 0;
-  // simplify() works per primitive; small parts stop early on error, so tighten and retry
-  while (tris > budget * 1.1 && passes < 6) {
-    await doc.transform(fn.simplify({ simplifier: MeshoptSimplifier, ratio, error, lockBorder: false }));
-    passes++;
-    tris = sceneTris(doc);
-    ratio = Math.max(0.01, (ratio * budget) / Math.max(tris, 1));
-    error = Math.min(0.2, error * 3);
+// Per-primitive budget allocation instead of one global ratio: a uniform ratio squeezed small
+// separate pieces (a gun mantlet, hatches, hooks) to a handful of triangles or nothing, and the
+// sloppy / Permissive fallback that then reached the budget collapsed across UV seams on every
+// primitive (texture streaks). Now:
+//  1. every primitive gets a minimum share (MIN_SHARE of the budget, at most its own count), the
+//     rest of the budget goes to the large primitives in proportion to what they have above it;
+//  2. each primitive is simplified to its share with seams kept (meshopt keeps attribute seams
+//     unless Permissive; UV and normals also weigh in the error);
+//  3. only a primitive that cannot reach its share that way gets a Permissive pass;
+//  4. anything still over the budget is taken from the primitives that have the most
+//     triangles above their minimum, so the total never exceeds the budget.
+export const MIN_SHARE = 0.004; // of the budget, per primitive (120 triangles at 30k)
+export const MIN_SHARE_TRIS = 24;
+
+/** Triangle targets per item {n, k (instances), fixed}: sum(t * k) <= budget, t <= n. */
+export function allocate(items, budget) {
+  const fixed = items.filter((it) => it.fixed).reduce((s, it) => s + it.n * it.k, 0);
+  const free = items.filter((it) => !it.fixed);
+  let avail = Math.max(0, budget - fixed);
+  let floor = Math.max(MIN_SHARE_TRIS, Math.floor(MIN_SHARE * budget));
+  const floorSum = (f) => free.reduce((s, it) => s + Math.min(it.n, f) * it.k, 0);
+  while (floor > 1 && floorSum(floor) > avail) floor = Math.floor(floor * 0.8);
+  const t = new Map();
+  for (const it of free) t.set(it, Math.min(it.n, floor));
+  let rest = avail - floorSum(floor);
+  // water-fill the rest in proportion to what each primitive has above its floor
+  let open = free.filter((it) => it.n > t.get(it));
+  for (let round = 0; round < 8 && rest > 0 && open.length; round++) {
+    const want = open.reduce((s, it) => s + (it.n - t.get(it)) * it.k, 0);
+    if (want <= rest) { for (const it of open) t.set(it, it.n); rest -= want; break; }
+    const r = rest / want;
+    let used = 0;
+    for (const it of open) {
+      const add = Math.floor((it.n - t.get(it)) * r);
+      t.set(it, t.get(it) + add);
+      used += add * it.k;
+    }
+    rest -= used;
+    open = open.filter((it) => it.n > t.get(it));
+    if (used === 0) break;
   }
-  if (tris > budget) {
-    // Topology-preserving simplification stalls on UV / normal seams (a textured model cut into
-    // many charts): measured 124k -> 94k for a 30k budget. A sloppy pass per primitive (ignores
-    // seams and topology) reaches the budget; it is meant for support models seen from afar.
-    sloppyTo(doc, budget / tris);
-    passes++;
-    tris = sceneTris(doc);
-  }
-  return { tris, passes };
+  return t;
 }
 
-function sloppyTo(doc, ratio) {
-  for (const mesh of doc.getRoot().listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      const idx = prim.getIndices(), pos = prim.getAttribute("POSITION");
-      if (!idx || !pos || prim.getMode() !== 4) continue;
-      const n = idx.getCount();
-      const target = Math.max(3, Math.floor((n * ratio) / 3) * 3);
-      if (target >= n) continue;
-      const indices = new Uint32Array(n);
-      for (let i = 0; i < n; i++) indices[i] = idx.getScalar(i);
-      const vc = pos.getCount(), p = new Float32Array(vc * 3), el = [0, 0, 0];
-      for (let i = 0; i < vc; i++) { pos.getElement(i, el); p[i * 3] = el[0]; p[i * 3 + 1] = el[1]; p[i * 3 + 2] = el[2]; }
-      // Permissive: may collapse across attribute seams (keeps the shape; textures stretch a
-      // little at the seams). No Prune: it dropped small separate pieces such as a gun mantlet.
-      const [out, ] = MeshoptSimplifier.simplify(indices, p, 3, target, 0.05, ["Permissive"]);
-      if (out.length >= 3) idx.setArray(vc > 65535 ? out : new Uint16Array(out));
+function readPrim(prim) {
+  const idx = prim.getIndices(), pos = prim.getAttribute("POSITION");
+  const n = idx.getCount();
+  const indices = new Uint32Array(n);
+  for (let i = 0; i < n; i++) indices[i] = idx.getScalar(i);
+  const vc = pos.getCount(), p = new Float32Array(vc * 3), el = [0, 0, 0, 0];
+  for (let i = 0; i < vc; i++) { pos.getElement(i, el); p[i * 3] = el[0]; p[i * 3 + 1] = el[1]; p[i * 3 + 2] = el[2]; }
+  // UV and normal deviation count in the error, so collapses that smear the texture cost more
+  const uv = prim.getAttribute("TEXCOORD_0"), nrm = prim.getAttribute("NORMAL");
+  const weights = [];
+  const srcs = [];
+  if (uv && uv.getElementSize() === 2) { srcs.push(uv); weights.push(1, 1); }
+  if (nrm && nrm.getElementSize() === 3) { srcs.push(nrm); weights.push(0.25, 0.25, 0.25); }
+  const stride = weights.length;
+  const attrs = new Float32Array(Math.max(1, vc * stride));
+  for (let i = 0; i < vc; i++) {
+    let o = i * stride;
+    for (const a of srcs) { a.getElement(i, el); for (let c = 0; c < a.getElementSize(); c++) attrs[o++] = el[c]; }
+  }
+  // UV seams: vertices that share a position with another vertex of different UV. Tagged 2
+  // (protect) so a Permissive pass may still collapse across normal seams (hard edges, which
+  // stall hard-surface models) but not tear the texture apart along UV chart borders.
+  const protect = new Uint8Array(vc);
+  if (uv) {
+    const seen = new Map(), u = [0, 0];
+    for (let i = 0; i < vc; i++) {
+      const key = `${p[i * 3]},${p[i * 3 + 1]},${p[i * 3 + 2]}`;
+      uv.getElement(i, u);
+      const j = seen.get(key);
+      if (j === undefined) { seen.set(key, i); continue; }
+      const v = [0, 0];
+      uv.getElement(j, v);
+      if (Math.abs(u[0] - v[0]) > 1e-6 || Math.abs(u[1] - v[1]) > 1e-6) { protect[i] = 2; protect[j] = 2; }
     }
   }
+  return { indices, p, attrs, stride, weights, vc, protect };
+}
+
+function runSimplify(d, target, flags, lock = null) {
+  const t = Math.max(3, Math.floor(target / 3) * 3);
+  if (!d.stride) return MeshoptSimplifier.simplifyWithAttributes(d.indices, d.p, 3, new Float32Array(d.vc), 1, [], lock, t, 1, flags)[0];
+  return MeshoptSimplifier.simplifyWithAttributes(d.indices, d.p, 3, d.attrs, d.stride, d.weights, lock, t, 1, flags)[0];
+}
+
+/** Seams kept; Permissive with UV seams protected; plain Permissive only as the last step. */
+function simplifyPrim(d, t, stat) {
+  let out = runSimplify(d, t * 3, []);
+  if (out.length / 3 <= t * 1.02) return out;
+  stat.permissive++;
+  out = runSimplify(d, t * 3, ["Permissive"], d.protect);
+  if (out.length / 3 <= t * 1.02) return out;
+  stat.unprotected++;
+  return runSimplify(d, t * 3, ["Permissive"]);
+}
+
+async function simplifyTo(doc, budget) {
+  let tris = sceneTris(doc);
+  if (!(budget > 0) || tris <= budget) return { tris, passes: 0, permissive: 0, unprotected: 0, sloppy: 0 };
+  // unique primitives with their instance counts
+  const inst = new Map();
+  sceneOf(doc).traverse((n) => { const m = n.getMesh(); if (m) inst.set(m, (inst.get(m) || 0) + 1); });
+  const items = [];
+  for (const [mesh, k] of inst) {
+    for (const prim of mesh.listPrimitives()) {
+      const n = primTris(prim);
+      const ok = prim.getMode() === 4 && prim.getIndices() && prim.getAttribute("POSITION") && n > 0;
+      items.push({ prim, n, k, fixed: !ok });
+    }
+  }
+  let targets = allocate(items, budget);
+  const data = new Map();
+  const result = new Map(); // item -> simplified Uint32Array indices
+  const stat = { permissive: 0, unprotected: 0, sloppy: 0 };
+  let passes = 1;
+  for (const it of items) {
+    if (it.fixed) continue;
+    const t = targets.get(it);
+    if (t >= it.n) continue;
+    const d = readPrim(it.prim);
+    data.set(it, d);
+    result.set(it, simplifyPrim(d, t, stat));
+  }
+  const cur = (it) => (result.has(it) ? result.get(it).length / 3 : it.n);
+  const total = () => items.reduce((s, it) => s + cur(it) * it.k, 0);
+  // over budget: take the excess from the primitives with the most triangles above the minimum
+  const floor = Math.max(MIN_SHARE_TRIS, Math.floor(MIN_SHARE * budget));
+  for (let round = 0; round < 6 && total() > budget; round++) {
+    passes++;
+    const over = total() - budget;
+    const cands = items.filter((it) => !it.fixed && cur(it) > floor);
+    const spare = cands.reduce((s, it) => s + (cur(it) - floor) * it.k, 0);
+    if (!spare) break;
+    for (const it of cands) {
+      const cut = Math.ceil(((cur(it) - floor) * over) / spare) + 1;
+      const t = Math.max(floor, cur(it) - cut);
+      if (!data.has(it)) data.set(it, readPrim(it.prim));
+      const d = data.get(it);
+      const out = simplifyPrim(d, t, stat);
+      if (out.length < cur(it) * 3) result.set(it, out);
+    }
+  }
+  if (total() > budget) { // last resort, never exceed: sloppy on the largest primitives
+    passes++;
+    const big = items.filter((it) => !it.fixed).sort((a, b) => cur(b) * b.k - cur(a) * a.k);
+    for (const it of big) {
+      const over = total() - budget;
+      if (over <= 0) break;
+      const d = data.get(it) || readPrim(it.prim);
+      const t = Math.max(1, cur(it) - Math.ceil(over / it.k));
+      const [out] = MeshoptSimplifier.simplifySloppy(d.indices, d.p, 3, null, t * 3, 1);
+      if (out.length < cur(it) * 3) { result.set(it, out); stat.sloppy++; }
+    }
+  }
+  for (const [it, out] of result) {
+    if (out.length < 3) { it.prim.dispose(); continue; } // only when the budget leaves it nothing
+    const idx = it.prim.getIndices();
+    const arr = it.prim.getAttribute("POSITION").getCount() > 65535 ? out : new Uint16Array(out);
+    // a shared accessor would change other primitives too
+    const acc = doc.createAccessor().setType("SCALAR").setArray(arr);
+    if (idx.getBuffer()) acc.setBuffer(idx.getBuffer());
+    it.prim.setIndices(acc);
+    fn.compactPrimitive(it.prim);
+  }
+  tris = sceneTris(doc);
+  return { tris, passes, ...stat };
 }
 
 // ---- commands --------------------------------------------------------------------------------
@@ -343,6 +469,7 @@ async function optimizeCmd([inp, webOut, previewOut, optsJson]) {
     raw_triangles: rawTris,
     web_triangles: webTris,
     simplify_passes: simp.passes,
+    simplify_fallbacks: { permissive: simp.permissive, unprotected: simp.unprotected, sloppy: simp.sloppy },
     scale: round(norm.scale, 6),
     source_size: r3(norm.source_size),
     bbox_m: [r3(min), r3(max)],
