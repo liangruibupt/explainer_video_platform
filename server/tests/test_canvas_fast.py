@@ -38,6 +38,12 @@ BROKEN = "function draw(ctx, f, n, W, H, T) { ctx.fillRect(Math.random()*W, 0, 9
 THROWS = "function draw(ctx, f, n, W, H, T) { T.k.noSuchHelper(ctx); }"
 
 
+@pytest.fixture(autouse=True)
+def _plain_calls(monkeypatch):
+    """Route scene calls through the mocked llm.ask / llm.ask_images (no effort field)."""
+    monkeypatch.setattr(fast, "EFFORT", "")
+
+
 def _ctx(tmp_path, **kw):
     return WorkContext(d=tmp_path, scenes=[dict(s) for s in SCENES], frames=list(FRAMES),
                        width=320, height=180, beats=list(BEATS), facts=FACTS,
@@ -278,3 +284,48 @@ def test_ensure_kit_cache_then_make_kit(tmp_path, monkeypatch):
                         raising=False)
     assert fast.ensure_kit(ctx, "chalkboard") == "make_kit"
     assert got and got[0]["id"] == "chalkboard" and ctx.style == {"made": 1}
+
+
+# ---------------------------------------------------------------- effort
+
+class FakeClient:
+    def __init__(self, reject=False, stop="end_turn"):
+        self.calls, self.reject, self.stop = [], reject, stop
+
+    def converse_stream(self, **kw):
+        from botocore.exceptions import ClientError
+        self.calls.append(kw)
+        if self.reject and "additionalModelRequestFields" in kw:
+            raise ClientError({"Error": {"Code": "ValidationException",
+                                         "Message": "output_config is not supported"}}, "x")
+        return {"stream": [{"contentBlockDelta": {"delta": {"reasoningContent": {}}}},
+                           {"contentBlockDelta": {"delta": {"text": "function draw("}}},
+                           {"contentBlockDelta": {"delta": {"text": "ctx, f, n, W, H, T) {}"}}},
+                           {"messageStop": {"stopReason": self.stop}}]}
+
+
+def test_effort_sent_and_fallback(monkeypatch):
+    monkeypatch.setattr(fast, "EFFORT", "low")
+    monkeypatch.setattr(fast, "_EFFORT_OK", {"ok": True})
+    c = FakeClient()
+    monkeypatch.setattr(llm, "_bedrock", lambda: c)
+    assert fast._ask("sys", "user") == "function draw(ctx, f, n, W, H, T) {}"
+    assert c.calls[0]["additionalModelRequestFields"] == {"output_config": {"effort": "low"}}
+    assert c.calls[0]["modelId"] == llm.MODEL_ID
+    png = (MEDIA / "design_sample_prefill_f068.jpg").read_bytes()
+    fast._ask("sys", "user", [png])
+    assert "image" in c.calls[1]["messages"][0]["content"][0]
+    # a model without effort control: retried plain, and plain from then on
+    r = FakeClient(reject=True)
+    monkeypatch.setattr(llm, "_bedrock", lambda: r)
+    assert fast._ask("sys", "user").startswith("function draw(")
+    assert "additionalModelRequestFields" not in r.calls[-1] and not fast._EFFORT_OK["ok"]
+    monkeypatch.setattr(llm, "ask", lambda s, u, max_tokens=0: "plain")
+    assert fast._ask("sys", "user") == "plain"
+
+
+def test_effort_cutoff_returns_partial(monkeypatch):
+    monkeypatch.setattr(fast, "EFFORT", "low")
+    monkeypatch.setattr(fast, "_EFFORT_OK", {"ok": True})
+    monkeypatch.setattr(llm, "_bedrock", lambda: FakeClient(stop="max_tokens"))
+    assert fast._ask("sys", "user") == "function draw(ctx, f, n, W, H, T) {}"

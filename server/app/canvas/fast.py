@@ -12,6 +12,7 @@ review_and_fix(ctx, codes)   -> (codes, summary); writes review/global.json, rev
 from __future__ import annotations
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
@@ -27,11 +28,20 @@ FIX_AT = (0.25, 0.6, 0.95)  # scene progress rendered to accept a rewrite (no dr
 FIX_STILLS = 4              # stills of the scene sent with a rewrite call (from the review)
 MAX_PARALLEL = 8            # Opus calls at once (all scenes of a 60 s video in one wave)
 FIX_BUDGET = 45.0           # seconds for the rewrite phase of review_and_fix
+# Opus 5.5 thinks adaptively by default (~30 s before the first code token of a scene);
+# output_config.effort "low" skips that: ~19 s instead of ~55 s per scene (measured).
+# EVP_FAST_EFFORT="" sends plain llm.ask / llm.ask_images calls (the model's default effort).
+EFFORT = os.environ.get("EVP_FAST_EFFORT", "low").strip()
+_EFFORT_OK = {"ok": True}   # flips to False once Bedrock rejects output_config
 
 RULES_TAIL = """
 - No reference scene exists: every scene is written separately, so the kit helpers, the
   style.json type sizes, colours and the transition rule are what make the video consistent.
   Follow them exactly; do not invent a second look.
+- Fill the usable box (T.k.safe): the main diagram spans most of its width and the height
+  between the title and the caption zone; do not leave the lower half of the frame empty.
+- Every word the viewer must read uses at least T.k.font('label'); 'small' only for
+  decorative tags such as hash digits or tick marks.
 - Only state facts given in the scene brief or common knowledge; no invented numbers."""
 
 SYSTEM_TAIL = """
@@ -200,11 +210,44 @@ def _extract(text: str) -> str:
     return src[: src.rfind("}") + 1]
 
 
+def _stream(system: str, user: str, images: list | None, max_tokens: int, effort: str) -> str:
+    """llm.ask / llm.ask_images with output_config.effort (Bedrock additionalModelRequestFields).
+    Raises llm.CutOff (with .text) when the reply hits max_tokens, like llm.ask."""
+    from botocore.exceptions import ClientError
+    llm = _llm()
+    content = [{"image": {"format": "jpeg", "source": {"bytes": llm.small_jpeg(b, 960)}}}
+               for b in images or []]
+    content.append({"text": user})
+    kw = dict(modelId=llm.MODEL_ID, system=[{"text": system}],
+              messages=[{"role": "user", "content": content}],
+              inferenceConfig={"maxTokens": max_tokens})
+    try:
+        r = llm._bedrock().converse_stream(
+            **kw, additionalModelRequestFields={"output_config": {"effort": effort}})
+    except ClientError as e:
+        if "output_config" not in str(e) and "effort" not in str(e):
+            raise
+        _EFFORT_OK["ok"] = False  # this model has no effort control: plain calls from now on
+        r = llm._bedrock().converse_stream(**kw)
+    parts, stop = [], None
+    for ev in r["stream"]:
+        if "contentBlockDelta" in ev:
+            parts.append(ev["contentBlockDelta"]["delta"].get("text", ""))
+        elif "messageStop" in ev:
+            stop = ev["messageStop"].get("stopReason")
+    text = "".join(parts)
+    if stop == "max_tokens":
+        raise llm.CutOff(f"model output was cut off at {max_tokens} tokens", text)
+    return text
+
+
 def _ask(system: str, user: str, images: list | None = None) -> str:
-    """One Opus call; a reply cut off at max_tokens still yields what was written (the check
-    then reports the broken source)."""
+    """One Opus call (effort EFFORT when set); a reply cut off at max_tokens still yields what
+    was written (the check then reports the broken source)."""
     llm = _llm()
     try:
+        if EFFORT and _EFFORT_OK["ok"]:
+            return _stream(system, user, images, CODE_TOKENS, EFFORT)
         if images:
             return llm.ask_images(system, user, images, max_tokens=CODE_TOKENS)
         return llm.ask(system, user, max_tokens=CODE_TOKENS)
