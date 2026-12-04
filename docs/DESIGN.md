@@ -35,6 +35,8 @@
 工作室（一台 CPU 机器：FastAPI 后端 + React 前端，单用户）
         │
         ├── 讲解视频流水线（pipeline.py）：每个作品一个后台线程，按步骤执行
+        │     Canvas：样张与设计约定 → 多个 sub-agent 线程并行写分镜（Bedrock 工具调用循环）→ 统一检查 → 评估
+        ├── 联网检索 ──▶ AgentCore Gateway（Web Search，us-east-1，IAM 签名）
         ├── 工作流引擎：按拓扑序找上游都完成的节点，每个节点一个线程；缓存、人工审核、候选数
         ├── 对话 Agent、动效编辑器的 Opus 助手、反馈分析 ──▶ Bedrock（Claude Opus 5.5）
         ├── 配音 ──▶ Amazon Polly；字幕 ──▶ faster-whisper（本机 CPU）
