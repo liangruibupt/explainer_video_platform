@@ -455,10 +455,11 @@ def test_global_review_flags_measured_sky_drift(sd, fake_page, monkeypatch):
     groups = [["s0", "s1"], ["s3", "s4"]]
     res = R.global_review(sd, {s: mod(s) for s in sd.ids}, groups)
     sky = [i for i in res["issues"] if i["kind"] == "sky_drift"]
-    assert {i["section"] for i in sky} == {"s2", "s3"}       # later section of each drifting pair
+    # the outlier (farthest from the site median) is flagged, not its dark neighbours
+    assert {i["section"] for i in sky} == {"s2"}
     assert all(i["severity"] == "error" for i in sky)
-    s3 = next(i for i in sky if i["section"] == "s3")
-    assert res["sky"]["median_hex"] in s3["fix"] and "s2" in s3["detail"]
+    s2 = sky[0]
+    assert res["sky"]["median_hex"] in s2["fix"] and ("s1" in s2["detail"] or "s3" in s2["detail"])
     pairs = {(q["a"], q["b"]): q["de"] for q in res["sky"]["pairs"]}
     assert pairs[("s1", "s2")] > 12 and pairs[("s0", "s1")] < 1
     # configurable: a higher threshold (argument or theme sky_max_de) or 0 turns it off

@@ -169,18 +169,38 @@ def _per_shot(infos, n: int) -> tuple[list[dict], list[str]]:
 
 
 def sky_issues(sky: dict) -> list[dict]:
-    """evaluate.sky_drift result -> `sky_drift` error issues on the later section of each
-    adjacent pair whose top-band colour differs by more than the threshold; the target is the
-    site median colour."""
-    out = []
+    """evaluate.sky_drift result -> `sky_drift` error issues. For each adjacent pair whose
+    top-band colour differs by more than the threshold, the section FARTHER from the site median
+    is the outlier and gets the issue (a dark section next to a grey one is not asked to change);
+    every section farther than the threshold from the median is flagged too. Target = median."""
+    lab, med, thr = sky.get("lab") or {}, sky.get("median"), sky.get("threshold")
+    if not med:
+        return []
+    off = {sid: _de(v, med) for sid, v in lab.items()}
+    flagged = {}
     for q in sky.get("drift") or []:
-        out.append({"section": q["b"], "severity": "error", "kind": "sky_drift",
-                    "detail": (f"天空/背景色调与上一节 {q['a']} 不一致：画面顶部 20% 平均色 ΔE {q['de']}"
-                               f"（阈值 {sky.get('threshold')}），本节 Lab {sky['lab'][q['b']]}，"
-                               f"上一节 Lab {sky['lab'][q['a']]}")[:600],
+        sid = q["a"] if off.get(q["a"], 0) > off.get(q["b"], 0) else q["b"]
+        other = q["b"] if sid == q["a"] else q["a"]
+        flagged.setdefault(sid, (other, q["de"]))
+    for sid, d in off.items():
+        if thr is not None and d > thr:
+            flagged.setdefault(sid, (None, d))
+    out = []
+    for sid in lab:
+        if sid not in flagged:
+            continue
+        other, de = flagged[sid]
+        near = f"与相邻节 {other} 不一致：ΔE {de}，" if other else ""
+        out.append({"section": sid, "severity": "error", "kind": "sky_drift",
+                    "detail": (f"天空/背景色调{near}本节画面顶部 20% 平均色 Lab {lab[sid]}，"
+                               f"离站点中位色 ΔE {round(off[sid], 1)}（阈值 {thr}）")[:600],
                     "fix": (f"把本节的背景/天空/雾/环境光色调调到站点中位色 {sky.get('median_hex')}"
-                            f"（Lab {sky.get('median')}），与相邻节保持同一色调")})
+                            f"（Lab {med}），与其他节保持同一色调")})
     return out
+
+
+def _de(a, b) -> float:
+    return float(sum((float(x) - float(y)) ** 2 for x, y in zip(a, b)) ** 0.5)
 
 
 def global_review(sd: "SiteContext", sources: dict, groups: list[list[str]], log=None, *,
