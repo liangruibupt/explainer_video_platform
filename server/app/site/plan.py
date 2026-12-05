@@ -146,7 +146,9 @@ Rules:
   vehicle, machine, creature or other object gives it a "motion": "drive" (moves on the ground
   along path, y = 0), "fly" (moves through the air along path, y > 0), "aim" (stays in place
   and turns its movable head / upper part to yaw, pitch), or "idle" (in place: spinning parts,
-  small idle moves). Path: 2-{max_keys} points, p from 0 to 1 increasing, pos in scene metres,
+  small idle moves). Use "aim" ONLY for a model whose "movable parts" list a yaw or pitch
+  part; for any other model turn the whole model instead ("drive" with a path that stays in
+  place and changes yaw) or move the camera. Path: 2-{max_keys} points, p from 0 to 1 increasing, pos in scene metres,
   yaw in degrees (0 = facing +z; omitted = facing the direction of travel). The path stays
   inside the scene (|x|,|z| ≤ scale_m, 0 ≤ y ≤ scale_m) and keeps the moving model's box at
   least {motion_margin} m from every other model's box. Camera keys follow the moving model (aim
@@ -315,6 +317,56 @@ def camera_samples(keys: list[dict], n: int = PATH_SAMPLES):
 
 # ----------------------------------------------------------------- validate
 
+AIM_KINDS = ("yaw", "pitch")       # movable kinds kit.aim can turn
+AIM_FALLBACK_YAW = 20.0            # whole-model yaw sweep (deg) when the aim gave no usable yaw
+AIM_FALLBACK_MAX = 60.0
+
+
+def movable_parts(a: dict | None) -> list[dict]:
+    """The asset's usable movable parts (quality rough = rejected, the runtime skips them)."""
+    return [m for m in (a or {}).get("movable") or [] if isinstance(m, dict) and m.get("name")
+            and m.get("quality") != "rough"]
+
+
+def can_aim(a: dict | None) -> bool:
+    """True when kit.aim can turn something on this asset (a yaw or pitch movable part)."""
+    return any(m.get("kind") in AIM_KINDS for m in movable_parts(a))
+
+
+def aim_fallback(m: dict, plan: dict) -> dict:
+    """Replacement for an `aim` motion on an asset without yaw/pitch parts: the WHOLE model
+    turns in place (kind drive, a stationary path whose yaw sweeps from its placement yaw by the
+    planned aim yaw, else AIM_FALLBACK_YAW). kit.drive turns the root along path yaws; the
+    camera can add its own move on top."""
+    aid = m.get("asset")
+    pl = placements(plan).get(aid) or {"pos": [0.0, 0.0, 0.0], "rot_y": 0.0}
+    pts = [k for k in m.get("path") or [] if isinstance(k, dict) and _vec(k.get("pos"))]
+    pos = [round(x, 3) for x in (_vec(pts[0]["pos"]) if pts else pl["pos"])]
+    base = _num(pts[0].get("yaw")) if pts and _num(pts[0].get("yaw")) is not None else pl["rot_y"]
+    sweep = _num(m.get("yaw")) or 0.0
+    if abs(sweep) < 5:
+        sweep = AIM_FALLBACK_YAW
+    sweep = max(-AIM_FALLBACK_MAX, min(AIM_FALLBACK_MAX, sweep))
+    kind = "fly" if pos[1] > 0.05 else "drive"
+    return {"asset": aid, "kind": kind,
+            "path": [{"p": 0.0, "pos": pos, "yaw": round(base, 2)},
+                     {"p": 1.0, "pos": list(pos), "yaw": round(base + sweep, 2)}]}
+
+
+def fix_aim(plan: dict, assets: list[dict]) -> int:
+    """Deterministic repair: replace every `aim` motion on an asset with no yaw/pitch movable
+    part by aim_fallback (whole-model yaw in place). Returns the number of sections changed."""
+    by_id = {a.get("id"): a for a in assets or [] if isinstance(a, dict) and a.get("id")}
+    n = 0
+    for s in plan.get("sections") or []:
+        m = s.get("motion") if isinstance(s, dict) else None
+        if isinstance(m, dict) and m.get("kind") == "aim" and m.get("asset") in by_id \
+                and not can_aim(by_id[m["asset"]]):
+            s["motion"] = aim_fallback(m, plan)
+            n += 1
+    return n
+
+
 def motion_problems(w: str, m, sassets: list, by_id: dict, plan: dict, assets: list[dict],
                     scale: float | None) -> list[str]:
     """Problems with an optional section.motion = {asset, kind, path: [{p, pos, yaw?}], yaw?,
@@ -334,6 +386,11 @@ def motion_problems(w: str, m, sassets: list, by_id: dict, plan: dict, assets: l
     kind = m.get("kind")
     if kind not in MOTION_KINDS:
         probs.append(f"{w}: motion.kind {kind!r} 不在 {MOTION_KINDS} 中")
+    if kind == "aim" and aid in by_id and not can_aim(by_id[aid]):
+        alt = aim_fallback(m, plan)
+        probs.append(f"{w}: motion.kind=aim 但 {aid} 没有可动的 yaw/pitch 部件（aim 不会动），"
+                     f"改成整个模型原地转向，例如 motion = {json.dumps(alt, ensure_ascii=False)}，"
+                     f"或改用相机运动")
     for f in ("yaw", "pitch"):
         if m.get(f) is not None and _num(m.get(f)) is None:
             probs.append(f"{w}: motion.{f} 必须是数字（度）")
@@ -791,10 +848,13 @@ def _asset_block(assets: list[dict]) -> str:
                 head += f"\n    {p['name']}" + (f" @ {[round(x, 2) for x in c]}" if c else "")
         else:
             head += "\n  parts: none (no hotspots on this model)"
-        mv = [m for m in a.get("movable") or [] if isinstance(m, dict) and m.get("name")
-              and m.get("quality") != "rough"]
+        mv = movable_parts(a)
         if mv:
             head += "\n  movable parts: " + ", ".join(f"{m['name']} ({m.get('kind')})" for m in mv)
+        else:
+            head += "\n  movable parts: none (fused geometry: move the whole model or the camera)"
+        if not can_aim(a):
+            head += "\n  aim: not possible (no yaw/pitch part)"
         rows.append(head)
     return "\n\nModels (box coordinates are before placement; placement moves them):\n" + "\n".join(rows)
 
@@ -884,6 +944,12 @@ def write_plan(topic: str, brief: str, assets: list[dict], facts: dict | None, *
             _say(log, f"plan: after repair {len(probs2)} problems")
         except Exception as e:  # keep the first plan
             _say(log, f"plan: repair failed: {e}")
+    fixed = fix_aim(plan, assets)
+    if fixed:
+        _say(log, f"plan: {fixed} aim motions on models without yaw/pitch parts -> whole-model turn")
+        probs = validate_plan(plan, assets, facts=facts, moods=moods)
+        if len(plan["sections"]) != sections:
+            probs.append(f"节数应该是 {sections}")
     if probs:
         plan = normalise(plan, assets, facts, site_type=plan["site_type"], language=language,
                          truncate=True)

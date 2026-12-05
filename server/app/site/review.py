@@ -26,7 +26,8 @@ from . import workers as W
 if TYPE_CHECKING:
     from .workers import SiteContext
 
-SITE_KINDS = ("camera_clip", "model_offscreen", "hotspot_misplaced", "text_over_model", "perf")
+SITE_KINDS = ("camera_clip", "model_offscreen", "hotspot_misplaced", "text_over_model", "perf",
+              "sky_drift")
 KINDS = tuple(k for k in CR.KINDS if k != "caption_zone") + SITE_KINDS
 ALIASES = {**{k: v for k, v in CR.ALIASES.items() if v in KINDS},
            "camera": "camera_clip", "clipping_camera": "camera_clip", "inside_model": "camera_clip",
@@ -167,13 +168,50 @@ def _per_shot(infos, n: int) -> tuple[list[dict], list[str]]:
     return per, loose
 
 
+def sky_issues(sky: dict) -> list[dict]:
+    """evaluate.sky_drift result -> `sky_drift` error issues. For each adjacent pair whose
+    top-band colour differs by more than the threshold, the section FARTHER from the site median
+    is the outlier and gets the issue (a dark section next to a grey one is not asked to change);
+    every section farther than the threshold from the median is flagged too. Target = median."""
+    lab, med, thr = sky.get("lab") or {}, sky.get("median"), sky.get("threshold")
+    if not med:
+        return []
+    off = {sid: _de(v, med) for sid, v in lab.items()}
+    flagged = {}
+    for q in sky.get("drift") or []:
+        sid = q["a"] if off.get(q["a"], 0) > off.get(q["b"], 0) else q["b"]
+        other = q["b"] if sid == q["a"] else q["a"]
+        flagged.setdefault(sid, (other, q["de"]))
+    for sid, d in off.items():
+        if thr is not None and d > thr:
+            flagged.setdefault(sid, (None, d))
+    out = []
+    for sid in lab:
+        if sid not in flagged:
+            continue
+        other, de = flagged[sid]
+        near = f"与相邻节 {other} 不一致：ΔE {de}，" if other else ""
+        out.append({"section": sid, "severity": "error", "kind": "sky_drift",
+                    "detail": (f"天空/背景色调{near}本节画面顶部 20% 平均色 Lab {lab[sid]}，"
+                               f"离站点中位色 ΔE {round(off[sid], 1)}（阈值 {thr}）")[:600],
+                    "fix": (f"把本节的背景/天空/雾/环境光色调调到站点中位色 {sky.get('median_hex')}"
+                            f"（Lab {med}），与其他节保持同一色调")})
+    return out
+
+
+def _de(a, b) -> float:
+    return float(sum((float(x) - float(y)) ** 2 for x, y in zip(a, b)) ** 0.5)
+
+
 def global_review(sd: "SiteContext", sources: dict, groups: list[list[str]], log=None, *,
-                  rounds: int = 1, effort: str | None = None) -> dict:
+                  rounds: int = 1, effort: str | None = None, sky_de: float | None = None) -> dict:
     """Writes review/sheet.jpg and review/global.json and returns that object:
-    {issues, summary, rounds, stills, groups, render_errors, perf, parse_error}.
+    {issues, summary, rounds, stills, groups, render_errors, perf, sky, parse_error}.
     Script errors become `empty` error issues of their section; renderer.info over budget
-    becomes `perf` error issues. A vision answer that is not JSON is retried once; never
-    raises for model / parse failures."""
+    becomes `perf` error issues; adjacent sections whose sky colour (top band of the p = 0.5
+    still, mean Lab) differs by ΔE > sky_de (default evaluate.SKY_DE, theme `sky_max_de`
+    overrides; <= 0 turns it off) become `sky_drift` error issues of the later section.
+    A vision answer that is not JSON is retried once; never raises for model / parse failures."""
     from .. import llm
     say = log or (lambda *_: None)
     out = Path(sd.d) / "review"
@@ -216,6 +254,19 @@ def global_review(sd: "SiteContext", sources: dict, groups: list[list[str]], log
                          "detail": f"标注投影检查：{msg}"[:600],
                          "fix": "让这个部件落在文案栏另一侧的画面里：在 update 里给相机目标点加偏移（把主体推到"
                                 "画面非文案一侧），或换一个可见的部件"})
+    # measured sky / background tone of each section (top band of the p = 0.5 still)
+    if sky_de is None:
+        sky_de = (sd.theme or {}).get("sky_max_de", E.SKY_DE)
+    sky = None
+    try:
+        sky_de = float(sky_de)
+        if sky_de > 0:
+            mid = {st["section"]: pth for st, pth in zip(shots, paths) if st["p"] == P_MID}
+            sky = E.sky_drift({s: mid[s] for s in ids if s in mid and s not in failed},
+                              sd.theme or {}, sky_de)
+            auto += [a for a in sky_issues(sky) if a["section"] in ids]
+    except Exception:  # noqa: BLE001 - a broken measurement never blocks the review
+        sky = None
     sheets = []
     if paths:
         (out / "sheet.jpg").write_bytes(contact_sheet(paths, cols=4, cell_w=CELL_W, labels=labels))
@@ -247,7 +298,7 @@ def global_review(sd: "SiteContext", sources: dict, groups: list[list[str]], log
     have = {(i["section"], i["kind"]) for i in parsed["issues"]}
     issues = parsed["issues"] + [a for a in auto if (a["section"], a["kind"]) not in have]
     res = {"issues": issues, "summary": parsed["summary"], "rounds": rounds, "stills": shots,
-           "groups": [list(g) for g in groups], "render_errors": render_errors, "perf": perf,
+           "groups": [list(g) for g in groups], "render_errors": render_errors, "perf": perf, "sky": sky,
            "parse_error": perr or None}
     (out / "global.json").write_text(json.dumps(res, ensure_ascii=False, indent=2))
     n_err = sum(1 for i in issues if i["severity"] == "error")

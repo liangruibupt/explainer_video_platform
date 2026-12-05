@@ -391,7 +391,8 @@ def test_global_review_survives_vision_failure(sd, fake_page, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("throttled")
     monkeypatch.setattr("app.llm.ask_images", boom)
-    res = R.global_review(sd, {s: mod(s) for s in sd.ids}, [["s0", "s1"]])
+    # sky_de=0: the fake stills change colour per shot index, which the sky check would flag
+    res = R.global_review(sd, {s: mod(s) for s in sd.ids}, [["s0", "s1"]], sky_de=0)
     assert res["issues"] == [] and "throttled" in res["parse_error"]
 
 
@@ -427,3 +428,43 @@ def test_global_review_adds_projected_hotspot_problems(sd, fake_page, monkeypatc
     res = R.global_review(sd, {s: mod(s) for s in sd.ids}, [["s0", "s1"], ["s3", "s4"]])
     hs = [i for i in res["issues"] if i["kind"] == "hotspot_misplaced"]
     assert hs and hs[0]["section"] == "s3" and hs[0]["severity"] == "error" and "文案栏" in hs[0]["detail"]
+
+
+def _sky_page(fake_page, colours):
+    """Make the fake page render solid stills whose colour depends only on the section."""
+    def render_stills(site_dir, shots, out_dir, w=1600, h=900):
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        paths, infos = [], []
+        for k, (sid, p) in enumerate(shots):
+            path = out_dir / f"{sid}_{k}.png"
+            Image.new("RGB", (160, 90), colours.get(sid, (20, 20, 24))).save(path)
+            paths.append(path)
+            infos.append({"section": sid, "p": p, "errors": [],
+                          "info": {"triangles": 1200, "calls": 12, "frame_calls": 20}})
+        return paths, infos
+    fake_page.render_stills = render_stills
+
+
+def test_global_review_flags_measured_sky_drift(sd, fake_page, monkeypatch):
+    """T1: adjacent sections drifted in sky tone (grey-blue vs near-black); the review measures
+    the top band of each p=0.5 still in Lab and sends `sky_drift` to the later section with the
+    site median as target."""
+    monkeypatch.setattr("app.llm.ask_images", lambda *a, **k: json.dumps({"issues": [], "summary": "ok"}))
+    _sky_page(fake_page, {"s2": (45, 49, 63)})
+    groups = [["s0", "s1"], ["s3", "s4"]]
+    res = R.global_review(sd, {s: mod(s) for s in sd.ids}, groups)
+    sky = [i for i in res["issues"] if i["kind"] == "sky_drift"]
+    # the outlier (farthest from the site median) is flagged, not its dark neighbours
+    assert {i["section"] for i in sky} == {"s2"}
+    assert all(i["severity"] == "error" for i in sky)
+    s2 = sky[0]
+    assert res["sky"]["median_hex"] in s2["fix"] and ("s1" in s2["detail"] or "s3" in s2["detail"])
+    pairs = {(q["a"], q["b"]): q["de"] for q in res["sky"]["pairs"]}
+    assert pairs[("s1", "s2")] > 12 and pairs[("s0", "s1")] < 1
+    # configurable: a higher threshold (argument or theme sky_max_de) or 0 turns it off
+    res2 = R.global_review(sd, {s: mod(s) for s in sd.ids}, groups, sky_de=40)
+    assert not [i for i in res2["issues"] if i["kind"] == "sky_drift"]
+    sd.theme["sky_max_de"] = 0
+    res3 = R.global_review(sd, {s: mod(s) for s in sd.ids}, groups)
+    assert res3["sky"] is None and not [i for i in res3["issues"] if i["kind"] == "sky_drift"]

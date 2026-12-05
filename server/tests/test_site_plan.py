@@ -401,7 +401,80 @@ def test_motion_valid_drive_fly_aim():
     fly = {"asset": "demo-a", "kind": "fly", "path": [{"p": 0, "pos": [-10, 6, 0]}, {"p": 1, "pos": [10, 6, 0]}]}
     assert sp.validate_plan(two_model_plan(fly), [ASSET, ASSET_B]) == []   # passes over demo-b
     aim = {"asset": "demo-a", "kind": "aim", "yaw": 40, "pitch": -5}
-    assert sp.validate_plan(two_model_plan(aim), [ASSET, ASSET_B]) == []
+    assert sp.validate_plan(two_model_plan(aim), [ASSET_MV, ASSET_B]) == []
+
+
+# A model with a usable yaw part (aim works) and one whose only yaw part was rejected as rough.
+ASSET_MV = dict(ASSET, movable=[{"name": "turret", "kind": "yaw", "quality": "ok"},
+                                {"name": "gun", "kind": "pitch", "parent": "turret", "quality": "ok"}])
+ASSET_ROUGH = dict(ASSET, movable=[{"name": "turret", "kind": "yaw", "quality": "rough"},
+                                   {"name": "gun", "kind": "pitch", "quality": "rough"},
+                                   {"name": "wheel", "kind": "spin", "quality": "ok"}])
+
+
+def test_can_aim():
+    assert sp.can_aim(ASSET_MV)
+    assert not sp.can_aim(ASSET) and not sp.can_aim(ASSET_ROUGH) and not sp.can_aim(None)
+
+
+@pytest.mark.parametrize("asset", [ASSET, ASSET_ROUGH])
+def test_aim_without_movable_parts_is_a_problem_with_replacement(asset):
+    aim = {"asset": "demo-a", "kind": "aim", "yaw": 40, "pitch": -5}
+    p = two_model_plan(aim)
+    p["scene"]["placements"][0]["rot_y"] = 30
+    probs = sp.validate_plan(p, [asset, ASSET_B])
+    hit = [x for x in probs if "motion.kind=aim" in x]
+    assert len(hit) == 1 and "没有可动的 yaw/pitch 部件" in hit[0] and '"kind": "drive"' in hit[0], probs
+    alt = sp.aim_fallback(aim, p)
+    assert alt == {"asset": "demo-a", "kind": "drive",
+                   "path": [{"p": 0.0, "pos": [0.0, 0.0, 0.0], "yaw": 30.0},
+                            {"p": 1.0, "pos": [0.0, 0.0, 0.0], "yaw": 70.0}]}
+    # the deterministic repair applies it and the plan then validates
+    assert sp.fix_aim(p, [asset, ASSET_B]) == 1
+    assert p["sections"][1]["motion"] == alt
+    assert sp.validate_plan(p, [asset, ASSET_B]) == []
+    # the same aim on a model with a yaw part is left alone
+    q = two_model_plan(dict(aim))
+    assert sp.fix_aim(q, [ASSET_MV, ASSET_B]) == 0 and q["sections"][1]["motion"]["kind"] == "aim"
+
+
+def test_aim_fallback_defaults_and_clamps():
+    p = good_plan()
+    small = sp.aim_fallback({"asset": "demo-a", "kind": "aim", "pitch": 10}, p)
+    assert [k["yaw"] for k in small["path"]] == [0.0, sp.AIM_FALLBACK_YAW]
+    big = sp.aim_fallback({"asset": "demo-a", "kind": "aim", "yaw": -170,
+                           "path": [{"p": 0, "pos": [1, 0, 2], "yaw": 10}]}, p)
+    assert big["path"][0]["pos"] == [1.0, 0.0, 2.0]
+    assert [k["yaw"] for k in big["path"]] == [10.0, 10.0 - sp.AIM_FALLBACK_MAX]
+    air = sp.aim_fallback({"asset": "demo-a", "kind": "aim", "yaw": 30,
+                           "path": [{"p": 0, "pos": [0, 5, 0]}]}, p)
+    assert air["kind"] == "fly"
+
+
+def test_write_plan_repairs_aim(fake_ask):
+    calls, replies = fake_ask
+    bad = good_plan()
+    bad["sections"][1]["motion"] = {"asset": "demo-a", "kind": "aim", "yaw": 35}
+    replies += [bad, copy.deepcopy(bad)]          # the repair round does not fix it
+    plan = sp.write_plan("t", "", [ASSET], FACTS, sections=4, site_type="showcase")
+    assert len(calls) == 2 and "motion.kind=aim" in calls[1]["user"]
+    m = plan["sections"][1]["motion"]
+    assert m["kind"] == "drive" and [k["yaw"] for k in m["path"]] == [0.0, 35.0]
+    assert "problems" not in plan
+    # prompt tells the planner which models can aim
+    assert "aim: not possible (no yaw/pitch part)" in calls[0]["user"]
+    assert 'Use "aim" ONLY for a model' in calls[0]["system"]
+
+
+def test_write_plan_keeps_aim_with_movable_parts(fake_ask):
+    calls, replies = fake_ask
+    ok = good_plan()
+    ok["sections"][1]["motion"] = {"asset": "demo-a", "kind": "aim", "yaw": 35, "pitch": 5}
+    replies.append(ok)
+    plan = sp.write_plan("t", "", [ASSET_MV], FACTS, sections=4, site_type="showcase")
+    assert len(calls) == 1 and plan["sections"][1]["motion"]["kind"] == "aim"
+    assert "movable parts: turret (yaw), gun (pitch)" in calls[0]["user"]
+    assert "aim: not possible" not in calls[0]["user"]
 
 
 def test_motion_path_into_other_model_and_out_of_scene():

@@ -1073,31 +1073,45 @@ export function makeKit(ctx) {
     }
     throw new Error(`unknown part ${part} of ${assetId}`);
   }
-  let _discTex = null;
-  function discTexture() {
-    if (_discTex) return _discTex;
+  // Rotor disc texture (white, the material colour tints it): a radial gradient with a clear hub,
+  // a very faint film and a faint rim, plus `blades` low-alpha motion-blur wedges (sharp leading
+  // edge, fading tail). The mesh turns with t, so the wedges sweep round.
+  const _discTex = {};
+  function discTexture(blades = 3) {
+    const n = Math.max(2, Math.min(4, Math.round(Number(blades) || 3)));
+    if (_discTex[n]) return _discTex[n];
     const cv = document.createElement('canvas');
     cv.width = cv.height = 256;
     const g = cv.getContext('2d');
     const img = g.createImageData(256, 256);
+    const sweep = Math.PI * 2 / n * 0.45;          // angular length of each blur tail
     for (let yy = 0; yy < 256; yy++) for (let xx = 0; xx < 256; xx++) {
       const dx = (xx - 127.5) / 127.5, dy = (yy - 127.5) / 127.5;
-      const r = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
-      // two blurred blades + a faint full disc, fading at the hub and the tip
-      const blade = Math.pow(0.5 + 0.5 * Math.cos(2 * th), 6);
-      const ring = r > 0.08 && r < 1 ? Math.min(1, (1 - r) * 12) * Math.min(1, (r - 0.08) * 10) : 0;
-      const v = ring * (0.25 + 0.75 * blade) * (0.55 + 0.45 * r);
+      const r = Math.hypot(dx, dy);
+      let v = 0;
+      if (r < 1) {
+        const hub = clamp((r - 0.12) / 0.18);                    // transparent hub
+        const edge = clamp((1 - r) * 20);                        // soft outer edge
+        const film = 0.12 + 0.16 * r;                            // faint disc, a little denser outward
+        const rim = Math.exp(-(((r - 0.93) / 0.04) ** 2)) * 0.3;  // faint rim at the tips
+        // phase behind the nearest blade's leading edge, 0..2pi/n
+        const th = (Math.atan2(dy, dx) + Math.PI * 4) % (Math.PI * 2 / n);
+        const streak = th < sweep ? Math.pow(1 - th / sweep, 2.2) * 0.5 * (0.4 + 0.6 * r) : 0;
+        v = hub * edge * Math.min(1, film + rim + streak);
+      }
       const i = (yy * 256 + xx) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
       img.data[i + 3] = Math.round(255 * clamp(v));
     }
     g.putImageData(img, 0, 0);
-    _discTex = new THREE.CanvasTexture(cv);
-    return _discTex;
+    _discTex[n] = new THREE.CanvasTexture(cv);
+    return _discTex[n];
   }
-  // Fake rotor: a translucent motion-blurred disc over the part's bbox, turning at rpm at time t
-  // (seconds). For rotors fused with the body (no movable part). opts: color, opacity, scale, axis.
-  function rotorDisc(assetId, partName, { rpm = 300, t = 0, color = '#d8dde3', opacity = 0.45, scale = 1.05, axis } = {}) {
+  // Fake rotor: a faint motion-blurred disc over the part's bbox, turning at rpm at time t
+  // (seconds). For rotors fused with the body (no movable part). opts: color (default the theme
+  // ink/dim mix, darkened so it stays under the bloom threshold), opacity (capped at 0.2 so the disc
+  // never reads as a solid plate), scale, axis, blades (2..4 blur streaks).
+  function rotorDisc(assetId, partName, { rpm = 300, t = 0, color, opacity = 0.15, scale = 1.05, axis, blades = 3 } = {}) {
     const a = assetOf(assetId);
     const { box, info } = partBoxModel(assetId, partName);
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
@@ -1110,15 +1124,23 @@ export function makeKit(ctx) {
     ax.normalize();
     const across = [s.x, s.y, s.z].map((v, i) => v * Math.sqrt(Math.max(0, 1 - [ax.x, ax.y, ax.z][i] ** 2)));
     const radius = Math.max(...across) / 2 * scale;
+    const tint = color != null ? st.color(color) : st.color('dim').lerp(st.color('ink'), 0.25);
+    const hsl = {};
+    tint.getHSL(hsl);
+    if (hsl.l > 0.55) tint.setHSL(hsl.h, hsl.s, 0.55);     // well under the bloom threshold
+    const op = clamp(Number(opacity) || 0, 0, 0.2);
     const disc = fxObject(`rotor:${assetId}:${partName}`, () => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64),
-        new THREE.MeshBasicMaterial({ map: discTexture(), color: st.color(color), transparent: true, opacity,
-                                      depthWrite: false, side: THREE.DoubleSide }));
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: true }));
       m.name = '__rotorDisc';
       m.renderOrder = 2;
       return m;
     });
-    disc.material.opacity = opacity;
+    const tex = discTexture(blades);
+    if (disc.material.map !== tex) { disc.material.map = tex; disc.material.needsUpdate = true; }
+    disc.material.color.copy(tint);
+    disc.material.opacity = op;
+    disc.material.depthWrite = false;
     const angle = ((Number(rpm) || 0) / 60) * (Number(t) || 0) * Math.PI * 2;
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
