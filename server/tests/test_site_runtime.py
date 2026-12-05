@@ -1042,6 +1042,68 @@ def test_motion_render(tmp_path):
     assert _diff(paths[1], paths[3]) < 0.5                                      # deterministic in p
 
 
+# ------------------------------------------------------------------ rotor disc
+# rotorDisc read as a near-white plate (opacity 0.45, #d8dde3). It is a faint theme-tinted disc
+# now: clear hub, faint rim, a few low-alpha blur streaks, opacity capped at 0.2.
+ROTOR_SECTION = r"""
+export default {
+  update(ctx, p) {
+    const k = ctx.kit;
+    k.fly('drone', [{ p: 0, pos: [0, 4, 0] }, { p: 1, pos: [0, 4, 0] }], p);
+    %(disc)s
+    k.camPath([{ p: 0, pos: [0, 9, 7], target: [0, 4.5, 0] }, { p: 1, pos: [0, 9, 7], target: [0, 4.5, 0] }], 0);
+  },
+};
+"""
+
+
+def _rotor_site(d: Path, disc: str) -> Path:
+    ddir = d / "_assets" / "drone"
+    info = make_glb(ddir / "web.glb", DRONE_PARTS, root_name="drone")
+    drone = {"id": "drone", "name": "Test drone", "source": "upload", "license": "CC0", "deploy_ok": True,
+             "web": {"file": "web.glb", "bytes": (ddir / "web.glb").stat().st_size, "triangles": info["triangles"]},
+             "bbox_m": info["bbox_m"], "parts": info["parts"], "_dir": str(ddir)}
+    plan = {"title": "rotor", "subtitle": "", "language": "en", "site_type": "showcase",
+            "scene": {"world": "studio", "scale_m": 10},
+            "sections": [{"id": "rot", "kind": "feature", "heading": "", "body": "", "assets": ["drone"]}]}
+    page.build_page(d, plan, THEME, {"rot": ROTOR_SECTION % {"disc": disc}}, [drone])
+    return d
+
+
+@needs_browser
+def test_rotor_disc_is_faint_and_deterministic(tmp_path):
+    from PIL import Image, ImageChops, ImageStat
+    variants = {"none": "",
+                "default": "k.rotorDisc('drone', 'rotor', { rpm: 400, t: p * 8 });",
+                "bright": "k.rotorDisc('drone', 'rotor', { rpm: 400, t: p * 8, opacity: 0.45, color: '#d8dde3' });"}
+    shots = {}
+    for name, disc in variants.items():
+        d = _rotor_site(tmp_path / name, disc)
+        paths, rows = page.render_stills(d, [("rot", 0.4), ("rot", 0.7)], d / "stills", w=640, h=360)
+        again, rows2 = page.render_stills(d, [("rot", 0.7), ("rot", 0.4)], d / "again", w=640, h=360)
+        paths = paths + [again[1]]
+        for row in rows + rows2:
+            assert row["errors"] == [], row
+        shots[name] = [Image.open(p).convert("L") for p in paths]
+    # the disc region: where the default disc changes the frame
+    box = ImageChops.difference(shots["none"][0], shots["default"][0]).point(lambda v: 255 if v > 2 else 0).getbbox()
+    assert box, "rotor disc not drawn"
+    # brightness the disc adds over the dark backdrop (not over the light fuselage) inside that region
+    none = shots["none"][0]
+    mask = none.point(lambda v: 255 if v < 90 else 0).crop(box)
+    lift = {k: ImageStat.Stat(ImageChops.subtract(shots[k][0], none).crop(box), mask).mean[0]
+            for k in ("default", "bright")}
+    # the old near-white plate added ~15 here; the faint disc ~4.6, ~6.7 with the old bright args
+    assert 1 < lift["default"] < 9, lift             # visible but faint, not a plate
+    assert lift["bright"] < 10, lift                 # an author's old bright settings are capped
+    for k in ("default", "bright"):
+        assert ImageStat.Stat(shots[k][0].crop(box)).extrema[0][1] < 250      # nothing blows out
+    # the blur streaks turn with t; same p -> same frame
+    assert ImageStat.Stat(ImageChops.difference(shots["default"][0], shots["default"][1]).crop(box)).mean[0] > 0.2
+    for v in shots.values():
+        assert ImageChops.difference(v[0], v[2]).getbbox() is None
+
+
 # ------------------------------------------------------------------ terrain on a dark palette
 # The default terrain / ground colours are derived from palette.bg. Derived in THREE's linear
 # working space (offsetHSL), +0.06 lightness turned a near-black bg into a mid grey and the peaks
