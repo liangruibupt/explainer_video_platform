@@ -522,3 +522,39 @@ def test_real_webgl_stills_with_swiftshader(tmp_path):
     assert all(ev.still_variance(s["path"]) > ev.BLANK_VAR for s in gl)
     assert ev.still_variance(d / "eval" / "stills" / "parts_0.85.png") <= ev.BLANK_VAR
     assert c["draw_calls"]["value"] == 1
+
+
+def test_lab_conversion_round_trip():
+    lab = ev.srgb_to_lab([255, 255, 255])
+    assert abs(lab[0] - 100) < 0.1 and abs(lab[1]) < 0.1 and abs(lab[2]) < 0.1
+    assert ev.lab_to_hex(ev.srgb_to_lab([45, 49, 63])) == "#2d313f"
+    assert ev.delta_e([0, 0, 0], [3, 4, 0]) == 5.0
+
+
+def test_sky_consistency_advisory(tmp_path):
+    """Advisory check: top 20% band mean Lab of each section's p=0.5 still; adjacent ΔE > 12 fails
+    (soft), the copy column is left out of the band."""
+    def render(colour_of):
+        def r(site_dir, shots, out_dir, w=1600, h=900):
+            paths, infos = [], []
+            for sid, p in shots:
+                f = out_dir / f"{sid}_{p}.png"
+                a = np.random.default_rng(1).integers(0, 255, (90, 160, 3), dtype=np.uint8)
+                a[:18, 64:] = colour_of(sid)          # sky band right of the copy column
+                a[:18, :64] = (255, 255, 255)        # copy column (left layout): ignored
+                Image.fromarray(a).save(f)
+                paths.append(f)
+                infos.append({"section": sid, "p": p, "errors": [], "info": {"triangles": 1, "calls": 1}})
+            return paths, infos
+        return r
+    d = _site(tmp_path)
+    c = _by(ev.evaluate(d, assets=[ASSET], render=render(lambda s: (12, 10, 10))))["sky_consistency"]
+    assert c["ok"] is True and c["level"] == "soft" and c["value"] < 1
+    d2 = tmp_path / "b"
+    d2.mkdir()
+    _site(d2)
+    rep = ev.evaluate(d2, assets=[ASSET], render=render(lambda s: (45, 49, 63) if s == "parts" else (12, 10, 10)))
+    c = _by(rep)["sky_consistency"]
+    assert c["ok"] is False and c["value"] > 12 and "intro→parts" in c["detail"]
+    assert rep["passed"] and "sky_consistency" in rep["soft_failed"]
+    assert ev.check_sky_consistency(_plan(), {}, None)["ok"] is None

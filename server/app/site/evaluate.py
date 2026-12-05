@@ -64,17 +64,21 @@ COPY_BOX = {"left": (0.0, 0.0, 0.40, 1.0), "right": (0.60, 0.0, 1.0, 1.0),
 MEASURED = ("camera", "hotspots", "copy", "viewport")
 HS_MIN_ALPHA = 0.5               # a measured hotspot counts once it is at least half faded in
 RECT_TOL = 2.0                   # px of slack for measured overlaps / viewport edges
+SKY_BAND = 0.20                 # top fraction of a still measured as sky / background
+SKY_P = 0.5                     # the still measured per section
+SKY_DE = 12.0                   # max CIE76 ΔE between adjacent sections' sky colour
 MODEL_EXT = {".glb", ".gltf", ".bin", ".ktx2", ".webp", ".png", ".jpg", ".jpeg", ".hdr", ".exr"}
 
 LEVEL = {"js_errors": "hard", "stills": "hard", "dist_size": "hard", "initial_size": "hard",
          "triangles": "hard", "draw_calls": "hard", "deploy_ok": "hard",
          "camera_clip": "soft", "hotspots": "soft", "hotspots_shown": "soft", "text_length": "soft", "fact_sources": "soft",
-         "vision_hotspot_copy": "soft"}
+         "vision_hotspot_copy": "soft", "sky_consistency": "soft"}
 ZH = {"js_errors": "页面无 JS 错误", "stills": "每节截图非空白", "dist_size": "dist 总大小",
       "initial_size": "首屏下载大小", "triangles": "总三角形数", "draw_calls": "每帧 draw call",
       "deploy_ok": "资产许可证可部署", "camera_clip": "相机不进入模型", "hotspots": "标注在画面内且不压文案",
       "hotspots_shown": "计划标注按时显示",
-      "text_length": "文案长度", "fact_sources": "数字有出处", "vision_hotspot_copy": "视觉检查：标注压文案"}
+      "text_length": "文案长度", "fact_sources": "数字有出处", "vision_hotspot_copy": "视觉检查：标注压文案",
+      "sky_consistency": "相邻节天空色调一致"}
 
 
 def _check(name, ok, value=None, threshold=None, detail=""):
@@ -456,6 +460,92 @@ def copy_box(theme: dict) -> tuple[float, float, float, float]:
     if isinstance(cb, dict):
         return (float(cb.get("x0", 0)), float(cb.get("y0", 0)), float(cb.get("x1", 1)), float(cb.get("y1", 1)))
     return COPY_BOX.get(theme.get("layout") or "left", COPY_BOX["left"])
+
+
+# ---------- sky / background tone consistency
+
+def srgb_to_lab(rgb) -> np.ndarray:
+    """sRGB 0..255 (..., 3) -> CIE Lab (D65), same shape."""
+    c = np.asarray(rgb, dtype=np.float64) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124564, 0.3575761, 0.1804375],
+                  [0.2126729, 0.7151522, 0.0721750],
+                  [0.0193339, 0.1191920, 0.9503041]])
+    xyz = c @ m.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > (6 / 29) ** 3, np.cbrt(xyz), xyz / (3 * (6 / 29) ** 2) + 4 / 29)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]),
+                     200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def lab_to_hex(lab) -> str:
+    L, a, b = (float(x) for x in lab)
+    fy = (L + 16) / 116
+    f = np.array([fy + a / 500, fy, fy - b / 200])
+    xyz = np.where(f > 6 / 29, f ** 3, 3 * (6 / 29) ** 2 * (f - 4 / 29)) * np.array([0.95047, 1.0, 1.08883])
+    m = np.array([[3.2404542, -1.5371385, -0.4985314],
+                  [-0.9692660, 1.8760108, 0.0415560],
+                  [0.0556434, -0.2040259, 1.0572252]])
+    c = np.clip(m @ xyz, 0, 1)
+    c = np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
+    return "#" + "".join(f"{round(float(v) * 255):02x}" for v in c)
+
+
+def sky_lab(path, theme: dict | None = None, band: float = SKY_BAND) -> list[float]:
+    """Mean Lab colour of the top `band` of a still (downscaled to 320 px wide), leaving out
+    the copy column's x range when it reaches the top of the frame (its text is not sky)."""
+    from PIL import Image
+    with Image.open(path) as im:
+        g = im.convert("RGB")
+        if g.width > 320:
+            g = g.resize((320, max(1, round(g.height * 320 / g.width))))
+        a = np.asarray(g, dtype=np.float64)
+    h, w = a.shape[:2]
+    top = a[:max(1, round(h * band))]
+    x0, y0, x1, _ = copy_box(theme or {})
+    if y0 < band:
+        keep = np.ones(w, dtype=bool)
+        keep[int(x0 * w):int(math.ceil(x1 * w))] = False
+        if keep.any():
+            top = top[:, keep]
+    return [round(float(v), 2) for v in srgb_to_lab(top.reshape(-1, 3)).mean(axis=0)]
+
+
+def delta_e(a, b) -> float:
+    """CIE76 ΔE between two Lab colours."""
+    return float(np.linalg.norm(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)))
+
+
+def sky_drift(paths: dict, theme: dict | None = None, max_de: float = SKY_DE) -> dict:
+    """paths = {section id: still at p = SKY_P} in scroll order. Returns {lab: {id: [L,a,b]},
+    median: [L,a,b] (per-channel site median), median_hex, pairs: [{a, b, de}] for adjacent
+    sections, drift: the pairs with de > max_de (the later section `b` should change)}."""
+    lab = {sid: sky_lab(p, theme) for sid, p in paths.items() if p and Path(p).exists()}
+    ids = list(lab)
+    med = [round(float(v), 2) for v in np.median(np.array([lab[i] for i in ids]), axis=0)] if ids else None
+    pairs = [{"a": a, "b": b, "de": round(delta_e(lab[a], lab[b]), 1)} for a, b in zip(ids, ids[1:])]
+    return {"lab": lab, "median": med, "median_hex": lab_to_hex(med) if med else None,
+            "pairs": pairs, "drift": [q for q in pairs if q["de"] > max_de], "threshold": max_de}
+
+
+def check_sky_consistency(plan: dict, theme: dict, stills: list[dict] | None, max_de: float = SKY_DE) -> dict:
+    if stills is None:
+        return _skip("sky_consistency", "没有截图结果（render_stills 不可用）", max_de)
+    paths = {}
+    for s in plan.get("sections") or []:
+        best = None
+        for st in stills:
+            if st.get("section") == s["id"] and st.get("path") and st.get("p") is not None:
+                if best is None or abs(float(st["p"]) - SKY_P) < abs(float(best["p"]) - SKY_P):
+                    best = st
+        if best is not None:
+            paths[s["id"]] = best["path"]
+    if len(paths) < 2:
+        return _skip("sky_consistency", "少于两节截图", max_de)
+    r = sky_drift(paths, theme, max_de)
+    worst = max((q["de"] for q in r["pairs"]), default=0.0)
+    det = "；".join(f"{q['a']}→{q['b']} ΔE {q['de']}" for q in r["pairs"])
+    return _check("sky_consistency", not r["drift"], worst, max_de,
+                  f"顶部 {round(SKY_BAND * 100)}% 平均色（Lab）相邻节 {det}；站点中位色 {r['median_hex']}")
 
 
 def project_measured(cam: dict, point) -> tuple[float, float, float] | None:
@@ -874,6 +964,7 @@ def evaluate(site_dir: Path, *, plan: dict | None = None, theme: dict | None = N
         ("hotspots_shown", _err_or("hotspots_shown", lambda: check_hotspots_shown(plan, stills))),
         ("text_length", lambda: check_text_length(plan)),
         ("fact_sources", lambda: check_fact_sources(plan, fx)),
+        ("sky_consistency", _err_or("sky_consistency", lambda: check_sky_consistency(plan, theme, stills))),
         ("vision_hotspot_copy", (lambda: check_vision(stills, plan, ask_images)) if vision
          else (lambda: _skip("vision_hotspot_copy", "未开启"))),
     ]
