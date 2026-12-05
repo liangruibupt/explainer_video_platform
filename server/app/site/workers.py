@@ -267,9 +267,13 @@ ctx = {THREE, scene, camera, renderer, kit, theme, plan, section, assets: {id: {
   must move the model itself, not only orbit the camera around a frozen model:
   ground vehicles ctx.kit.drive(asset, path, p) (follows the terrain, tilts, bobs, dust, wheels
   roll); aircraft, boats, drones, birds ctx.kit.fly(asset, path, p) (banks into turns, hovers);
-  turrets, heads, arms ctx.kit.aim(asset, {yaw, pitch}) over p; wheels, rotors, propellers,
+  turrets, heads, arms ctx.kit.aim(asset, {yaw, pitch}) over p ONLY when the model lists a yaw
+  or pitch part under "movable"; wheels, rotors, propellers,
   dishes ctx.kit.spinPart(asset, name, turns) when the model lists that part under
   "movable", else ctx.kit.rotorDisc(asset, part, {rpm, t: p * 8}) as a fake spinning disc;
+  aim and spinPart are silent no-ops (they return false) on parts not listed as movable, so
+  never rely on them there: turn or move the whole model (ctx.kit.drive with a path that
+  stays in place and changes yaw) or move the camera instead;
   ctx.kit.muzzleFlash / ctx.kit.dust for accents. Even a close-up or a parts section adds
   a small motion (a slow aim, a part turning, a short roll forward). When section.motion is
   given ({asset, kind: drive|fly|aim|idle, path: [{p, pos, yaw}], yaw?, pitch?}) follow it: its
