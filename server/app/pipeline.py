@@ -1198,6 +1198,9 @@ def _run(job_id: str) -> None:
             lines = [x for x in log.read_text().splitlines() if x.startswith("mix ")]
             if lines:
                 next(x for x in job["steps"] if x["key"] == "mix")["note"] = lines[-1][4:]
+            fit = [x for x in log.read_text().splitlines() if x.startswith("fit ")]
+            # mix_bgm.py fitted the track to the scene cuts (music_fit.py), or looped it
+            job["music_fit"] = fit[-1][4:] if fit and fit[-1].startswith("fit seam ") else ""
         step("mix", do_mix)
         if canvas:
             pass  # captions run right after narration (in the background with speech marks)

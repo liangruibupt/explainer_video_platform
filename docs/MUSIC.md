@@ -166,3 +166,57 @@
 - 时长控制：YuE2 没有时长参数，只有三个段落标签也会出 4–5 分钟。可以试写更少的段落，或者直接生成后按旁白长度裁剪加淡出（后者最简单）。
 - 是否加「转写出词就换 seed 重试」的自动检查，还是加人声分离做兜底。
 - 本次连续两次部署时 g6.2xlarge、g5.2xlarge、g6e.2xlarge 都没有容量，最后用了第 4 优先的 g5.4xlarge（$2.03/小时）。如果经常这样，每次使用的花费按 g5.4xlarge 估算。
+
+## 10. Suno（备选，未接入）
+
+[Suno](https://suno.com) 是 Suno, Inc. 的闭源文生歌曲服务：给一段描述或歌词，生成带人声和伴奏的完整歌曲，也能出纯音乐。当前模型是 2026-09-09 发布的 v6 系列（v6、实验性的 v6-wild、更快的 v6-mini），改用华纳、BMG、Believe 授权的曲库训练，旧模型已下线（[Introducing v6](https://suno.com/blog/introducing-v6)、[TechCrunch](https://techcrunch.com/2026/09/09/suno-replaces-its-ai-models-with-a-new-one-trained-on-licensed-music-as-copyright-suits-pile-up/)）。
+
+和 YuE2 的比较：
+
+| | YuE2-3B（当前） | Suno v6 |
+|---|---|---|
+| 部署 | 自部署在 EC2 GPU，空闲自动关机 | 只能调它的服务，不能自托管 |
+| 许可 | CC BY-NC 4.0，非商用 | 按订阅档位定商用权利 |
+| 时长 | 不可控（纯音乐 3–5 分钟），混音时裁剪拼接 | 由服务决定 |
+| API | 自己的队列（`server/app/music.py`） | **没有公开的自助 API**（截至 2026-12）：官方开发者 API 只对受邀合作伙伴开放 beta，其余是第三方网关（[ApiPass 说明](https://apipass.dev/features/suno)、[Mubert 说明](https://mubert.com/blog/suno-api-official-status-wrappers-licensed-alternative)） |
+
+**现在只做了配置，不切换。** 背景音乐仍由 YuE2 生成，流水线里没有调用 Suno 的步骤。
+
+- 设置页「偏好与账号 → Suno」保存 API key 和 Base URL（发 key 的那个服务的地址，必须 `https://`）。key 只以掩码返回（`••••••••` 加后 4 位），不写日志。
+- 读取顺序（`server/app/suno.py` 的 `config()`）：`data/settings/suno.json` → 环境变量 `SUNO_API_KEY` / `SUNO_API_BASE` → `~/.env`。
+- 接口：`GET /api/settings/suno` 返回 `{configured, source, masked, base_url, in_use: false}`；`PUT /api/settings/suno` 收 `{api_key, base_url}`，`api_key` 为空字符串表示清除，不传表示保留原 key、只改地址。
+- 以后要接入，需要先确定用哪家服务（官方合作伙伴或第三方网关）、它的请求格式和商用条款，再在 `music_ai` 步骤里加一个分支。
+
+## 11. 配乐卡点（2026-12-07）
+
+问题：YuE2 的纯音乐有 3–5 分钟，视频通常 1–3 分钟。原来的做法是从头截取到视频长度、最后 3 秒淡出，所以视频结束时音乐停在一句中间，音乐的段落和画面的换镜头也没有关系。
+
+改动两处：
+
+1. **风格词跟着画面节奏写**（`server/app/llm.py` 的 `MUSIC_NOTE`，基础版和 Canvas 两种分镜共用）。要求 Opus 写出具体速度（回顾、历史类约 60–75 BPM，分步讲解约 80–95，产品、新闻类约 100–115），要一个不是鼓的稳定律动（拨弦或琶音固定音型、脉动铺底、低音钢琴八分音符），并写上 `soft intro, gentle build, resolved ending`。结尾仍固定为 `ambient, no drums, instrumental, no vocals`，避免出人声。实测两个主题的输出：
+   - 北京地铁发展史：`... gentle plucked guzheng ostinato as a steady soft pulse, 68 BPM, nostalgic and hopeful, soft intro, gentle build, resolved ending, ambient, no drums, instrumental, no vocals`
+   - Transformer 注意力机制：`... plucked arpeggiated ostinato and low piano eighth notes, 85 BPM, curious and focused, soft intro, gentle build, resolved ending, ...`
+
+   YuE2 是否按 BPM 数字出速度，还没有在 GPU 上验证。
+
+2. **混音按换镜头拼接**（新文件 `skills/explainer-video-pipeline/scripts/music_fit.py`，由 `mix_bgm.py` 调用）。音乐文件比旁白长、且目录里有 `durations.json`（每段帧数）时：
+   - 视频前半段放音乐的开头，最后约一半（最多 40 秒）放**原曲的真实结尾**，中间只有一个 1.5 秒的交叉淡化。
+   - 接缝放在离理想位置（视频长度减去结尾段长度）最近的换镜头处。两侧各至少保留 8 秒音乐。
+   - 接缝两边都对齐到音乐的起音点（对数能量的正向变化峰值，间隔至少 0.25 秒）：接缝可以离换镜头最多 0.75 秒，结尾段的起点可以前移最多 1.5 秒。优先前移，所以原曲最后一小节仍然能放完。
+   - 音乐比视频短、只有一段，或者加 `--no-fit`，就沿用原来的循环加裁剪。
+   - 日志多一行，例如 `fit seam 58.26s (scene cut 58.37s), ending from 168.69s, track ends 204.79/204.92s, both sides on an onset`。工作室把它记在任务的 `music_fit` 字段里。重新配音（`server/app/motion/revoice.py`）每个 take 目录也有 `durations.json`，所以同样生效。
+
+用 2026-12-06 那条北京地铁视频（94.35 秒、8 段，YuE2 音乐 204.92 秒）重新混音的结果：
+
+| 指标 | 原来（截取 + 淡出） | 现在（按换镜头拼接） |
+|---|---|---|
+| 接缝 | 无，从头截到 94.35 秒 | 58.26 秒，第 5 段开始处（58.37 秒）前 0.11 秒，两侧都在起音点上 |
+| 最后 12 秒电平（dB，每秒） | -21 -21 -22 -24 -21 -21 -23 -26 -28 -28 -26 -33 | -26 -25 -25 -29 -27 -27 -26 -27 -29 -25 -35 -51 |
+| 结尾 | 音乐还在中段，靠 3 秒淡出收掉 | 原曲 204.79 / 204.92 秒，音乐自己收尾 |
+| 接缝前后 5 秒电平 | — | -23 -25 -29 -25 -21 -22 -21 -22 -23 -23，没有跳变 |
+| 混音总电平、前 2.5 秒 | -24.0 / -26.4 dB | -24.0 / -26.4 dB（不变） |
+| 混音耗时 | — | 2.3 秒（含起音点分析） |
+
+还没有人耳试听确认接缝；电平数据只说明接缝处没有明显的音量跳变。
+
+测试：`server/tests/test_music_fit.py` 用合成音频验证接缝落在换镜头、结尾段确实来自原曲最后部分（结尾用不同音高标记）、`--no-fit` 走原来的路径，以及风格词提示包含 BPM、律动和收尾要求。
