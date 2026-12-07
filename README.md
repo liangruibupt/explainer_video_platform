@@ -8,7 +8,7 @@
 |---|---|---|
 | 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间让画面卡点 → 写绘制代码 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。Canvas 有快速（约 2 分钟、$1）和精细（样张 + 并行 sub-agent，约 11 分钟、$3.6）两种模式，12 个画风可选。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[两种模式](docs/CANVAS_AGENTS.md#两种模式)、[画风预置](docs/CANVAS_PRESETS.md) |
 | 动效编辑 | Remotion 作品可以在剪映式编辑器里改文案、镜头和配音，Opus 助手按一句话改参数或重写一段画面 | [动效编辑器](#动效编辑器) |
-| 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
+| 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B；Suno v6 可选）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
 | 3D 网站 | 一个主题 + 可选的 3D 模型（Sketchfab CC 模型、素材库或上传的 GLB，也可以不用模型）→ 滚动叙事的电影感静态网站：Opus 规划每节的镜头和文案，sub-agent 并行写各节、截图自查，统一检查、评估、许可证页；可选录屏 MP4 和一键部署到 S3 + CloudFront。6 个风格预置 | [3D 网站](#3d-网站)、[docs/SITE.md](docs/SITE.md) |
 | 编排 | 节点图工作流：缓存、人工审核、候选数、拖拽编辑器，一句话让 Agent 生成或修改工作流 | [工作流](#工作流) |
 | 对话创作 | 说一句话出图、出 MV，再说「改成夜景」只重跑需要的节点；引导创作是同一个 Agent 的表单模式 | [对话与引导创作](#对话与引导创作) |
@@ -159,6 +159,7 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | 图像 | Qwen-Image 2.1 | 1080p 图片，16:9 / 9:16 / 1:1，可选透明背景 PNG。[docs/IMAGE.md](docs/IMAGE.md) |
 | AI 视频 | MiniMax H3 | 768p、5 秒、带声音的片子，16:9 或 9:16。[docs/VIDEO.md](docs/VIDEO.md) |
 | 音乐 | YuE2-3B | 歌曲或纯音乐，48 kHz 立体声 FLAC，附乐谱。可写「编排说明」控制乐器和段落，不会被唱出来。[docs/MUSIC.md](docs/MUSIC.md) |
+| 音乐（可选） | Suno v6（闭源 SaaS） | 可选，目前只在设置页配置 API key 和服务地址，还不用来生成，背景音乐仍用 YuE2。Suno 没有公开的自助 API，key 来自合作伙伴计划或第三方网关。[docs/MUSIC.md §10](docs/MUSIC.md#10-suno备选未接入) |
 | 数字人 | InfiniteTalk（默认）、LongCat-Video-Avatar 1.5 | 一张人像（或参考视频）加口播稿（Polly 合成）或音频，生成口型同步、带头部和上半身动作的口播视频，480p / 720p，横屏或竖屏。超过 55 秒自动按句子分段再拼接。用于电商、商超口播和直播间预录片段，离线生成，不是实时直播。只用有权使用的人像。[docs/AVATAR.md](docs/AVATAR.md) |
 | 3D 模型（素材库） | Opus 参数化规格；Qwen-Image 概念图 + Hunyuan3D-2mini | 一句话写参数化规格（机械、建筑、示意结构），或图生 3D，或上传 GLB 后按目标尺寸缩放；都存成带真实尺寸的 GLB，生成 4 秒转台视频，查看器里可以拖动自由度滑块看联动。[docs/MESH.md](docs/MESH.md) |
 
