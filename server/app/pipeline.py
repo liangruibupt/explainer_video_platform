@@ -1182,7 +1182,11 @@ def _run(job_id: str) -> None:
         # Remotion jobs place SFX as editable audio clips inside the project (part B), so the
         # voice track (narration + ducked music) is mixed without them.
         if any(s.get("sfx") for s in job["scenes"]) and not remotion_job:
-            step("sfx", lambda: _sh([PY, SCRIPTS / "sfx.py", "scenes.json", "."], d, log))
+            # Real music (YuE2 or a library track): sfx.py drops its pitched sine effects,
+            # which otherwise sound like the synth bed playing on top of the music.
+            real_music = job["music"] not in ("synth", "none")
+            step("sfx", lambda: _sh([PY, SCRIPTS / "sfx.py", "scenes.json", ".",
+                                     *(["--with-music"] if real_music else [])], d, log))
         else:
             skip("sfx")
         def do_mix():
