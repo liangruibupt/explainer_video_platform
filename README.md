@@ -9,7 +9,7 @@
 | 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间让画面卡点 → 写绘制代码 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。Canvas 有快速（约 2 分钟、$1）和精细（样张 + 并行 sub-agent，约 11 分钟、$3.6）两种模式，12 个画风可选。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[两种模式](docs/CANVAS_AGENTS.md#两种模式)、[画风预置](docs/CANVAS_PRESETS.md) |
 | 动效编辑 | Remotion 作品可以在剪映式编辑器里改文案、镜头和配音，Opus 助手按一句话改参数或重写一段画面 | [动效编辑器](#动效编辑器) |
 | 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B；Suno v6 可选）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
-| 3D 网站 | 一个主题 + 可选的 3D 模型（Sketchfab CC 模型、素材库或上传的 GLB，也可以不用模型）→ 滚动叙事的电影感静态网站：Opus 规划每节的镜头和文案，sub-agent 并行写各节、截图自查，统一检查、评估、许可证页；可选录屏 MP4 和一键部署到 S3 + CloudFront。6 个风格预置 | [3D 网站](#3d-网站)、[docs/SITE.md](docs/SITE.md) |
+| 3D 网站 | 一个主题 + 可选的 3D 模型（Sketchfab CC 模型、素材库或上传的 GLB，也可以不用模型）→ 滚动叙事的电影感静态网站：Opus 规划每节的镜头和文案，sub-agent 并行写各节、截图自查，统一检查、评估、许可证页；可选录屏 MP4 和一键部署到 S3 + CloudFront。6 个风格预置。**已拆到独立仓库** | [cinematic-3d-site](https://github.com/liangruibupt/cinematic-3d-site)、[3D 网站](#3d-网站) |
 | 编排 | 节点图工作流：缓存、人工审核、候选数、拖拽编辑器，一句话让 Agent 生成或修改工作流 | [工作流](#工作流) |
 | 对话创作 | 说一句话出图、出 MV，再说「改成夜景」只重跑需要的节点；引导创作是同一个 Agent 的表单模式 | [对话与引导创作](#对话与引导创作) |
 | 资产与管理 | 素材库（图片、音视频、3D 模型）、项目、任务中心（审核收件箱）、完成通知 | [素材库与项目](#素材库与项目)、[任务中心](#任务中心与通知) |
@@ -61,8 +61,6 @@ flowchart LR
     API --> ME[动效编辑器 + Opus 助手]
     API --> FB[反馈与改进]
     API --> MG[素材库 / 项目 / 任务中心 / 设置]
-    API --> SG[3D 网站生成<br/>规划 → 并行写节 → 检查 → 评估]
-    SG --> R
     CH --> WF
     WF --> P
     P --> R[渲染：Playwright Canvas /<br/>Remotion / three.js 预演]
@@ -71,14 +69,11 @@ flowchart LR
     CA --> R
     P --> G[GPU 客户端 gpu_ec2]
     WF --> G
-    D[(data/：作品、工作流缓存、<br/>素材、对话、通知、3D 网站)]
+    D[(data/：作品、工作流缓存、<br/>素材、对话、通知)]
   end
 
   P --> WS[AgentCore Gateway<br/>Web Search]
-  P & WF & CH & ME & FB & CA & SG --> B[Bedrock<br/>Claude Opus 5.5]
-  SG --> WS
-  SG -->|导入 CC 模型| SF[Sketchfab<br/>Download API]
-  SG -->|人工点部署| CF[S3 + CloudFront<br/>静态网站]
+  P & WF & CH & ME & FB & CA --> B[Bedrock<br/>Claude Opus 5.5]
   P & WF --> PO[Amazon Polly]
   G -->|任务 JSON + 结果| S3[(S3 任务队列<br/>和模型权重缓存)]
   S3 --- E1[EC2 GPU worker<br/>图像 · 音乐 · 数字人 · 图生 3D<br/>us-east-1]
@@ -137,26 +132,9 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 
 ### 3D 网站
 
-`/site`，设计、步骤和实测见 [docs/SITE.md](docs/SITE.md)，接口约定见 [docs/SITE_CONTRACT.md](docs/SITE_CONTRACT.md)。
+3D 网站生成器已经拆到独立仓库 **[cinematic-3d-site](https://github.com/liangruibupt/cinematic-3d-site)**（带着原来的提交历史，PR #59–#61），在那里单独运行（端口 8766）、开发和维护。它的流程、风格预置、模型导入与许可证、验收实测和参考案例（VibeFather、桜幻想 Sakura Fantasy、awesome-design-md）都在那个仓库的 README 和 docs/SITE.md 里。
 
-1. 写一个主题（任意题目），选网站类型（showcase 展示、story 叙事、place 漫游、brand 品牌，或「自动」）、节数（4–10）和风格预置（6 个：暗场展厅、白色影棚、户外黄昏、工程蓝图、夜景霓虹、极简杂志，或「自动」）。
-2. 选模型，也可以不选：Sketchfab 链接（导入前显示许可证；CC BY / CC0 / CC BY-SA 可以部署，Standard 只能本地预览，NC / ND 拒绝）、素材库或上传的 GLB。模型按真实尺寸缩放，减面到主角 15 万 / 配角 3 万三角形，meshopt 压缩，贴图转 WebP。
-3. 联网检索事实，Opus 规划每一节的镜头关键帧、文案、部件标注和参数（数字带出处），程序校验相机不穿模、标注的部件存在。
-4. 样张与设计约定（可人工确认）→ 多个 sub-agent 并行写各节（写 → 检查 → 截图 → 自查 → 改）→ 统一检查 → 打包 → 评估（JS 错误、空白画面、大小、三角形和 draw call 预算、许可证）。
-5. 模型自己也会动：车辆沿路径开、直升机飞，能拆出可动部件时轮子、旋翼和炮塔也会转，见 [模型运动](docs/SITE.md#模型运动)。
-6. 网站是纯静态的 `dist/`（three 0.178.0 vendored，不依赖 CDN），工作室里 `/sites/<id>/` 预览；附许可证与署名页。可选滚动录屏 MP4（可导入素材库），部署要人工点按钮，有许可证限制的模型会拦住部署。
-
-验收实测（三个用例并行，「自动」预置，不部署）：T1 showcase（三个 CC BY 模型）17 分钟、$4.65，dist 10.5 MB；T2 story（无模型）10 分钟、$3.37，2.9 MB；T3 brand（无模型）13 分钟、$3.78，2.9 MB。三个都通过评估的必须项，建议项没有失败。详见 [docs/SITE.md](docs/SITE.md#结果)。
-
-![T1 各节 p=0.5 总览](docs/media/site/acc_t1.jpg)
-
-模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
-
-**参考案例**
-
-- **[VibeFather](https://vibefather.ai/)**：用 AI 编程工具做网站的模板库，有一千多个在线演示站（落地页、作品集、电商、3D / WebGL、浏览器小游戏等）。每个案例都标出生成它的模型和工具（Opus 5.5、GPT-6.1、Gemini 4、GLM-5.4、Kimi K3.1、MiniMax M4、DeepSeek V4.1 等），并附上生成它的完整提示词和一份 `DESIGN.md` 设计规范（颜色、字体、间距、组件、动效）。同一提示词还有不同模型的对比页。可以用来参考风格预置、提示词写法和各模型做网站的效果。演示、`DESIGN.md` 和大部分提示词按 CC BY-NC 4.0 免费用于个人非商用；商用和 Pro 提示词、演示源码需要付费。
-- **[桜幻想 Sakura Fantasy](https://sakura.billpwchan.art/)**（[源码](https://github.com/billpwchan/sakura-fantasy)）：在浏览器里实时渲染的日本河谷乘船之旅，three.js 加约 1 万行原生 JavaScript，不用引擎和框架。七个场景（晨雾浅滩、樱花道、朱红太鼓桥、五重塔村、竹林峡、千本鸟居、湖中鸟居），四季、任意时刻、五种天气；植物来自日本真实植物的 CC0 扫描，船夫用双骨骼 IK 摇橹，水面有拉伸碎裂的倒影和船尾波；配乐按地点、季节和时刻实时作曲（筝、尺八、笙，加京都等地的寺院和庭园录音）。作者说明全部代码、着色器、Blender 资产脚本和音频构建由 Claude Code 编写，自己负责方向和按截图、真机帧时间审阅。可参考镜头叙事、光照天气、水面、实时配乐和性能分级加载的做法。代码 MIT，资产各自许可（CC0、公有领域和少量 CC BY）。
-- **[awesome-design-md](https://github.com/VoltAgent/awesome-design-md)**：VoltAgent 整理的 `DESIGN.md` 合集，134 份，从知名网站（Anthropic、OpenAI、Runway、Cursor、GitHub、Svelte 等）分析出来的设计系统，按 AI 平台、开发工具等分类。`DESIGN.md` 是给 AI 读的纯 Markdown 设计规范：配色、字体、间距、组件和规则写在一个文件里，放进项目根目录，让编程 agent 按它生成风格一致的界面（`AGENTS.md` 管怎么构建，`DESIGN.md` 管长什么样）。可以参考它的结构来写我们风格预置的设计约定。仓库 MIT 许可；文件描述的是各品牌的视觉风格，生成网站时借鉴写法，不照搬品牌标识。
+一个主题加可选的 3D 模型（Sketchfab CC 模型、自己的素材库或上传的 GLB），生成滚动叙事的电影感静态网站：联网检索事实，Opus 规划每节的镜头和文案，sub-agent 并行写各节并截图自查，统一检查和评估，可选录屏 MP4 和部署到 S3 + CloudFront。
 
 ### 单独生成
 
@@ -250,7 +228,7 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | 5 | 差评驱动的 skill 自动改进（以 PR 形式提交，人工批准） | 已完成：不满意按钮、快照与质检、Opus 分析、聚类、起草 PR、改前改后对比（实测见 [docs/DESIGN.md](docs/DESIGN.md) 第 8 节） |
 | 6 | 3D 白模预演：参数化 / 图生 3D 资产、按旁白卡点的镜头、逐镜头检查和渲染 | 已完成，见 [docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、图生 3D 实测见 [docs/MESH.md](docs/MESH.md) |
 | 7 | Canvas sub-agent 流程：联网检索、按词级时间设计分镜、样张与设计约定（可人工确认）、并行自查 sub-agent、统一检查、自动评估 | 已完成（[PR #57](https://github.com/liangruibupt/explainer_video_platform/pull/57)，见 [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md)）。5 个题目的新旧流程盲评已完成（[结果](docs/CANVAS_AGENTS.md#为什么分成两种盲评2026-12-04)）；据此分成快速 / 精细两种模式、12 个画风预置（来自 awesome-opus5-5-videos 和 video-shotcraft，[docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md)）、精细模式设计步骤提速，见 feat/canvas-modes 的 PR |
-| 8 | Cinematic 3D 网站：任意主题 + 可选 CC / 自有模型 → 滚动叙事的静态网站；模型导入与许可证、规划、运行时与场景 kit、并行写节、统一检查、评估、录屏、S3 + CloudFront 部署（人工） | 已完成（[PR #59](https://github.com/liangruibupt/explainer_video_platform/pull/59)），见 [docs/SITE.md](docs/SITE.md) |
+| 8 | Cinematic 3D 网站：任意主题 + 可选 CC / 自有模型 → 滚动叙事的静态网站；模型导入与许可证、规划、运行时与场景 kit、并行写节、统一检查、评估、录屏、S3 + CloudFront 部署（人工） | 已完成（[PR #59](https://github.com/liangruibupt/explainer_video_platform/pull/59)），已拆到独立仓库 [cinematic-3d-site](https://github.com/liangruibupt/cinematic-3d-site) |
 
 ## 目录
 
@@ -260,13 +238,11 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | [server/](server/)、[web/](web/) | 工作室：FastAPI 后端，React 前端 |
 | [server/app/canvas/](server/app/canvas/) | Canvas 两种模式：检索、分镜与关键词、快速模式（`fast.py`）、样张与设计约定、并行 sub-agent、统一检查、评估 |
 | [server/app/canvas/presets/](server/app/canvas/presets/) | 12 个画风预置：预置定义、缓存的 `style.json` + `kit.js`、预览图、生成脚本 `build_kits.py` |
-| [server/app/site/](server/app/site/) | 3D 网站：模型导入与优化、规划、运行时（three 0.178.0 vendored）和场景 kit、设计与风格预置、并行写节、统一检查、评估、流水线、接口、部署、录屏 |
 | [server/app/previs/](server/app/previs/) | 3D 白模预演：规划、参数化资产构建、镜头编译和检查、Remotion 工程 |
 | [infra/gpu_ec2/](infra/gpu_ec2/) | EC2 GPU 后端：模块配置、worker、控制脚本、最小权限角色脚本 |
 | [infra/image/](infra/image/)、[infra/video/](infra/video/)、[infra/music/](infra/music/) | 三个模块的推理容器；SageMaker 部署脚本作为 g5/g4dn 的备用方案 |
 | [infra/avatar/](infra/avatar/) | 数字人模块：一个镜像两个模型（InfiniteTalk、LongCat），权重拷贝、构建机、测评脚本 |
 | [infra/mesh/](infra/mesh/)、[infra/previs/](infra/previs/) | 图生 3D 容器、构建机、权重；3D 渲染的共享 Node 依赖和基准测试 |
-| [infra/site/](infra/site/) | 3D 网站的 Node 依赖（gltf-transform、meshoptimizer、sharp，钉版本）和安装脚本、GLB 处理脚本 `glb_tool.mjs` |
 | [infra/motion/](infra/motion/) | 动效编辑器的安装脚本 |
 | [infra/websearch/](infra/websearch/) | 联网检索：AgentCore Gateway + Web Search 的建立脚本（$7 / 1000 次查询） |
 | [infra/budget/](infra/budget/) | AWS 成本告警配置 |
@@ -275,10 +251,9 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | [docs/DESIGN.md](docs/DESIGN.md) | 平台总体设计：架构、GPU 后端选择、工作流、对话创作、自我改进、阶段与验收 |
 | [docs/CANVAS_AGENTS.md](docs/CANVAS_AGENTS.md) | Canvas 两种模式：盲评结果、快速 / 精细的做法和实测；sub-agent 流程的设计、步骤、工具循环、人工确认、检索、评估 |
 | [docs/CANVAS_PRESETS.md](docs/CANVAS_PRESETS.md) | 画风预置：12 个预置的预览、来源与许可、怎么选、缓存 kit 的格式和生成 |
-| [docs/SITE.md](docs/SITE.md) | 3D 网站：流程、模型和许可证、规划、运行时、风格预置、评估、预览、部署、录屏、验收 |
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 工作流：格式、节点、编排器、缓存、审核、候选数、Agent 生成、接口和实测 |
 | [docs/IMAGE.md](docs/IMAGE.md)、[docs/VIDEO.md](docs/VIDEO.md)、[docs/MUSIC.md](docs/MUSIC.md)、[docs/AVATAR.md](docs/AVATAR.md)、[docs/MESH.md](docs/MESH.md) | 各生成模块的设计和实测数据 |
-| [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)、[docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)、[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)、[docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)、[docs/PHASE4_CONTRACTS.md](docs/PHASE4_CONTRACTS.md)、[docs/PHASE5_CONTRACTS.md](docs/PHASE5_CONTRACTS.md)、[docs/CANVAS_AGENTS_CONTRACT.md](docs/CANVAS_AGENTS_CONTRACT.md)、[docs/CANVAS_MODES_CONTRACT.md](docs/CANVAS_MODES_CONTRACT.md)、[docs/SITE_CONTRACT.md](docs/SITE_CONTRACT.md) | 各功能并行开发时的接口约定 |
+| [docs/REMOTION_CONTRACT.md](docs/REMOTION_CONTRACT.md)、[docs/PREVIS_CONTRACT.md](docs/PREVIS_CONTRACT.md)、[docs/MOTION_ASSIST_CONTRACT.md](docs/MOTION_ASSIST_CONTRACT.md)、[docs/REVOICE_CONTRACT.md](docs/REVOICE_CONTRACT.md)、[docs/AVATAR_CONTRACT.md](docs/AVATAR_CONTRACT.md)、[docs/PHASE4_CONTRACTS.md](docs/PHASE4_CONTRACTS.md)、[docs/PHASE5_CONTRACTS.md](docs/PHASE5_CONTRACTS.md)、[docs/CANVAS_AGENTS_CONTRACT.md](docs/CANVAS_AGENTS_CONTRACT.md)、[docs/CANVAS_MODES_CONTRACT.md](docs/CANVAS_MODES_CONTRACT.md) | 各功能并行开发时的接口约定 |
 
 ## 来源
 

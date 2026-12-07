@@ -231,7 +231,7 @@ def _llm():
 # ---------------------------------------------------------------- worker
 
 class SceneWorker:
-    # Hooks for reuse (app.site.workers): where final code is written, the word for one unit
+    # Hooks for reuse (cinematic-3d-site's app.site.workers uses a copy): where final code is written, the word for one unit
     # in nudges, and the tool set of the loop. Defaults keep the Canvas behaviour.
     CODE_DIR = "scenes_code"
     UNIT_WORD = "分镜"

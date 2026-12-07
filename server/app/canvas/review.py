@@ -166,7 +166,7 @@ def parse_review(text: str, scene_ids: list[str], *, kinds: tuple | None = None,
     """Robustly parse the vision answer: strips fences/prose, accepts a bare issues array,
     maps label-style scene names ('id@0.50') back to ids, coerces kinds and severities,
     drops issues on unknown scenes. Returns (obj, '') or (None, error).
-    kinds / aliases / id_keys / out_key let other reviewers (app.site.review) reuse it with
+    kinds / aliases / id_keys / out_key let other reviewers (cinematic-3d-site's copy) reuse it with
     their own issue kinds and unit key; the defaults are the Canvas ones."""
     kinds = KINDS if kinds is None else tuple(kinds)
     aliases = ALIASES if aliases is None else aliases

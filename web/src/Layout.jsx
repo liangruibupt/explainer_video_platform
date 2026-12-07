@@ -10,7 +10,6 @@ const ico = {
   music: 'M4 14a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1v-6h3M4 14v4a2 2 0 0 0 2 2h1v-6H4',
   flow: 'M10 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4zM12 7v5M5 17v-3h14v3',
   chat: 'M4 5h16v11H8l-4 4z',
-  site: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
   guide: 'M9 4h11M9 12h11M9 20h11M4 4h.01M4 12h.01M4 20h.01',
   library: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   projects: 'M3 7h7l2 2h9v10H3z',
@@ -42,7 +41,6 @@ export default function Layout() {
         <Item to="/" icon="home" label="工作台" />
         <Item to="/chat" icon="chat" label="对话创作" />
         <Item to="/guide" icon="guide" label="引导创作" />
-        <Item to="/site" icon="site" label="3D 网站" />
         <div className="group">资产与管理</div>
         <Item to="/works" icon="works" label="作品集" />
         <Item to="/library" icon="library" label="素材库" />
