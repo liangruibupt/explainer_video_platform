@@ -295,35 +295,6 @@ function ModelCache() {
   )
 }
 
-function Sketchfab() {
-  const { data, error, setData } = useLoad('/settings/sketchfab')
-  const [tok, setTok] = useState('')
-  const [err, setErr] = useState(null)
-  const save = async (value) => {
-    try {
-      setData(await api('/settings/sketchfab', { method: 'PUT', body: JSON.stringify({ token: value }) }))
-      setTok(''); setErr(null)
-    } catch (e) { setErr(e.message) }
-  }
-  const SRC = { settings: '设置', env: '环境变量 SKETCHFAB_TOKEN', dotenv: '~/.env' }
-  return (
-    <div className="panel" id="sketchfab">
-      <h3>Sketchfab</h3>
-      {(error || err) && <div className="error">{error || err}</div>}
-      {data && <>
-        <p className="muted">3D 网站导入 Sketchfab 模型用的 API token（sketchfab.com → Settings → Password &amp; API）。
-          {data.configured ? `当前：${data.masked}（来自${SRC[data.source] || data.source}）` : '还没有配置。'}</p>
-        <div className="set-row">
-          <input type="password" autoComplete="off" placeholder="粘贴新的 token" value={tok}
-                 onChange={(e) => setTok(e.target.value)} />
-          <button className="btn" disabled={!tok.trim()} onClick={() => save(tok)}>保存</button>
-          {data.source === 'settings' && <button className="btn" onClick={() => save('')}>清除</button>}
-        </div>
-      </>}
-    </div>
-  )
-}
-
 function Suno() {
   const { data, error, setData } = useLoad('/settings/suno')
   const [key, setKey] = useState('')
@@ -393,7 +364,7 @@ export default function SettingsPage() {
       <ModelCache />
       <section className="set-sec" id="prefs">
         <div className="section-head"><h2>偏好与账号</h2></div>
-        <div className="set-grid2"><Notifications /><Appearance /><Sketchfab /><Suno /><Account /></div>
+        <div className="set-grid2"><Notifications /><Appearance /><Suno /><Account /></div>
       </section>
     </div>
   )

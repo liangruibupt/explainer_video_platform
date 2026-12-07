@@ -17,9 +17,6 @@ DEFAULTS = {
     # AgentCore Gateway URL for the Canvas flow's web search (canvas/websearch.py); empty =
     # fall back to data/websearch.json written by infra/websearch/setup_gateway.py
     "websearch": {"websearch_url": ""},
-    # Sketchfab API token for the 3D website generator's model import (app.site.assets.read_token:
-    # this file, then the SKETCHFAB_TOKEN env var, then ~/.env). The API only ever returns it masked.
-    "sketchfab": {"token": ""},
     # Suno API key and base URL (app.suno.config: this file, then SUNO_API_KEY / SUNO_API_BASE
     # env vars, then ~/.env). Stored only; no pipeline step calls Suno yet (docs/MUSIC.md §10).
     "suno": {"api_key": "", "base_url": ""},

@@ -517,7 +517,7 @@ def _json_obj(t: str) -> dict:
     return json.loads(t[i: j + 1])
 
 
-# public names for reuse by other modules (app.site.design)
+# public names for reuse by other modules (a copy is used by cinematic-3d-site's app.site.design)
 unfence = _unfence
 json_obj = _json_obj
 
