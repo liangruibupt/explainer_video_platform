@@ -258,7 +258,14 @@ The video also gets AI background music. Return an object instead of a bare arra
 {"scenes": [...the scenes as above...], "music_style": "..."}
 "music_style" is ONE line of English style text for a calm instrumental bed that fits the
 topic (genre, instruments, tempo, mood), and it must end with exactly
-"ambient, no drums, instrumental, no vocals"."""
+"ambient, no drums, instrumental, no vocals".
+Make it follow the picture's pace: write the tempo as a number ("72 BPM"), chosen from how
+fast the scenes change (about 60-75 BPM for reflective or historical topics, 80-95 for
+step-by-step explanations, 100-115 for upbeat product or news topics). Ask for a steady
+soft pulse that is not drums (a plucked or arpeggiated ostinato, a pulsing pad or low
+piano eighth notes), so scene cuts can land on the beat, and for a clear resolved ending
+("soft intro, gentle build, resolved ending"): the end of the track plays under the last
+scenes."""
 
 MUSIC_TAIL = "ambient, no drums, instrumental, no vocals"
 

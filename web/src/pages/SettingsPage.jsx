@@ -324,6 +324,42 @@ function Sketchfab() {
   )
 }
 
+function Suno() {
+  const { data, error, setData } = useLoad('/settings/suno')
+  const [key, setKey] = useState('')
+  const [base, setBase] = useState(null)
+  const [err, setErr] = useState(null)
+  const baseVal = base ?? data?.base_url ?? ''
+  const save = async (api_key) => {
+    try {
+      setData(await api('/settings/suno', { method: 'PUT', body: JSON.stringify({ api_key, base_url: baseVal }) }))
+      setKey(''); setBase(null); setErr(null)
+    } catch (e) { setErr(e.message) }
+  }
+  const SRC = { settings: '设置', env: '环境变量 SUNO_API_KEY', dotenv: '~/.env' }
+  return (
+    <div className="panel" id="suno">
+      <h3>Suno</h3>
+      {(error || err) && <div className="error">{error || err}</div>}
+      {data && <>
+        <p className="muted">Suno 音乐生成的 API key 和服务地址。Suno 目前没有公开的自助 API，key 来自它的合作伙伴计划或第三方网关，地址填发 key 的那个服务。
+          只保存，不使用：背景音乐仍由 YuE2 生成。
+          {data.configured ? ` 当前：${data.masked}（来自${SRC[data.source] || data.source}）` : ' 还没有配置。'}</p>
+        <div className="set-row">
+          <input type="text" autoComplete="off" placeholder="Base URL，例如 https://api.example.com" value={baseVal}
+                 onChange={(e) => setBase(e.target.value)} />
+        </div>
+        <div className="set-row">
+          <input type="password" autoComplete="off" placeholder="粘贴新的 API key" value={key}
+                 onChange={(e) => setKey(e.target.value)} />
+          <button className="btn" disabled={!key.trim() && base === null} onClick={() => save(key.trim() || null)}>保存</button>
+          {data.source === 'settings' && <button className="btn" onClick={() => save('')}>清除</button>}
+        </div>
+      </>}
+    </div>
+  )
+}
+
 function Account() {
   const { data, error } = useLoad('/settings/account')
   return (
@@ -357,7 +393,7 @@ export default function SettingsPage() {
       <ModelCache />
       <section className="set-sec" id="prefs">
         <div className="section-head"><h2>偏好与账号</h2></div>
-        <div className="set-grid2"><Notifications /><Appearance /><Sketchfab /><Account /></div>
+        <div className="set-grid2"><Notifications /><Appearance /><Sketchfab /><Suno /><Account /></div>
       </section>
     </div>
   )

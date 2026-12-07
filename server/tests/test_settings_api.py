@@ -274,3 +274,30 @@ def test_sketchfab_token_saved_and_only_returned_masked(env, monkeypatch):
     monkeypatch.setenv("SKETCHFAB_TOKEN", "fromenv0123456789")
     assert c.put("/api/settings/sketchfab", json={"token": ""}).json()["source"] == "env"
     assert store.get("sketchfab") == {"token": ""}
+
+
+def test_suno_key_saved_masked_and_not_in_use(env, monkeypatch):
+    c, _, _, tmp = env
+    monkeypatch.delenv("SUNO_API_KEY", raising=False)
+    monkeypatch.delenv("SUNO_API_BASE", raising=False)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp)       # no ~/.env
+    r = c.get("/api/settings/suno").json()
+    assert r == {"configured": False, "source": None, "masked": "", "base_url": "", "in_use": False}
+    key = "sk-suno-0123456789abcdef"
+    r = c.put("/api/settings/suno", json={"api_key": key, "base_url": "https://api.example.com/"}).json()
+    assert r["configured"] and r["source"] == "settings" and r["masked"] == "••••••••cdef"
+    assert r["base_url"] == "https://api.example.com" and r["in_use"] is False
+    assert key not in c.get("/api/settings/suno").text
+    from app import suno
+    assert suno.config()["api_key"] == key
+    # changing only the base URL keeps the saved key
+    r = c.put("/api/settings/suno", json={"base_url": "https://other.example.com"}).json()
+    assert r["configured"] and r["base_url"] == "https://other.example.com"
+    assert c.put("/api/settings/suno", json={"api_key": "short"}).status_code == 422
+    assert c.put("/api/settings/suno", json={"api_key": key, "base_url": "http://x"}).status_code == 422
+    monkeypatch.setenv("SUNO_API_KEY", "fromenv0123456789abc")
+    assert c.put("/api/settings/suno", json={"api_key": ""}).json()["source"] == "env"
+    assert store.get("suno")["api_key"] == ""
+    monkeypatch.delenv("SUNO_API_KEY")
+    (tmp / ".env").write_text("export SUNO_API_KEY='dotenv0123456789abc'\n")
+    assert c.get("/api/settings/suno").json()["source"] == "dotenv"

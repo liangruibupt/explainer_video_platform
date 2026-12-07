@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """Background music + ducked mix (+ sfx.wav if present) + level check.
-Usage: mix_bgm.py OUTDIR [--music synth|none|PATH]
+Usage: mix_bgm.py OUTDIR [--music synth|none|PATH] [--fps 30] [--no-fit]
 Reads OUTDIR/narration.wav (and OUTDIR/sfx.wav from sfx.py, if it exists).
 Writes OUTDIR/bgm.wav and OUTDIR/narration_bgm.wav, then prints RMS dB overall and
 for the first 2.5 s (music-only lead-in). "synth" needs an ffmpeg with aevalsrc,
-tremolo and sidechaincompress. PATH loops/trims a music file you supply.
+tremolo and sidechaincompress. PATH is a music file you supply.
+
+PATH longer than the narration, with OUTDIR/durations.json (narrate.py, frames per scene)
+present, is fitted to the picture (music_fit.py): the track's opening plays from the start,
+its real ending plays under the last scenes, and the one seam between them sits on a
+scene cut, snapped to a musical onset on both sides so the beat carries across. A track
+that is too short, or --no-fit, loops with 4 s crossfades and is trimmed (the old way).
 """
-import argparse, math, os, shutil, struct, subprocess, wave
+import argparse, json, math, os, shutil, struct, subprocess, wave
 
 ap = argparse.ArgumentParser(); ap.add_argument('out')
 ap.add_argument('--music', default='synth')
-ap.add_argument('--music-volume', type=float, default=0.72); a = ap.parse_args()
+ap.add_argument('--music-volume', type=float, default=0.72)
+ap.add_argument('--fps', type=int, default=30, help='frame rate of durations.json')
+ap.add_argument('--no-fit', action='store_true', help='loop and trim, ignore scene cuts')
+a = ap.parse_args()
 FF = os.environ.get('FFMPEG') or shutil.which('ffmpeg')
 FP = os.environ.get('FFPROBE') or shutil.which('ffprobe')
 J = lambda n: os.path.join(a.out, n)
@@ -33,9 +42,28 @@ if a.music == 'synth':
 elif a.music == 'none':
     run('-f', 'lavfi', '-i', f'anullsrc=r=24000:cl=mono:d={T}', bgm)
 else:
-    # Loop the track with a 4 s crossfade at each seam, level it, then fade in/out.
     L = float(subprocess.check_output([FP, '-v', 'error', '-show_entries', 'format=duration',
                                        '-of', 'csv=p=0', a.music]).decode())
+    plan, dur = None, J('durations.json')
+    if not a.no_fit and os.path.exists(dur):
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import music_fit
+        try:
+            plan = music_fit.plan(T, L, music_fit.scene_cuts(dur, a.fps),
+                                  music_fit.onsets(a.music, FF))
+        except Exception as e:  # noqa: BLE001 - fall back to loop and trim
+            print(f'fit skipped: {e}')
+        print(music_fit.describe(plan, T, L) if plan else
+              f'fit none: track {L:.1f}s, video {T:.1f}s, loop and trim')
+if a.music not in ('synth', 'none') and plan:
+    # Opening of the track, then its real ending, joined on a scene cut; level, fade in/out.
+    fc = (f'[0:a]aformat=sample_rates=24000:channel_layouts=mono[a0];'
+          + music_fit.filtergraph(plan, T, 'a0')
+          + f';[m]loudnorm=I=-24:TP=-3,afade=t=in:d=1.5,afade=t=out:st={max(T - 3, 0)}:d=3[b]')
+    run('-i', a.music, '-filter_complex', fc, '-map', '[b]', '-ar', '24000', '-ac', '1', bgm)
+elif a.music not in ('synth', 'none'):
+    # Loop the track with a 4 s crossfade at each seam, level it, then fade in/out.
     n = max(1, math.ceil((T + 4) / max(L - 4, 1)))
     inp = sum([['-i', a.music] for _ in range(n)], [])
     fc = ''.join(f'[{i}:a]aformat=sample_rates=24000:channel_layouts=mono[m{i}];' for i in range(n))

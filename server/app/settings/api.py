@@ -153,6 +153,38 @@ def sketchfab_put(body: SketchfabIn):
     return sketchfab_status()
 
 
+class SunoIn(BaseModel):
+    api_key: str | None = Field(None, max_length=300)  # None keeps the saved key
+    base_url: str = Field("", max_length=300)
+
+
+def suno_status() -> dict:
+    """Suno key status, masked (the key itself never leaves the server)."""
+    from .. import suno
+    c = suno.config()
+    return {"configured": bool(c["api_key"]), "source": c["source"],
+            "masked": _mask(c["api_key"]) if c["api_key"] else "", "base_url": c["base_url"],
+            "in_use": False}  # background music stays on YuE2
+
+
+@router.get("/suno")
+def suno_get():
+    return suno_status()
+
+
+@router.put("/suno")
+def suno_put(body: SunoIn):
+    """Saves the key and base URL (an empty key clears it, falling back to the environment)."""
+    base = body.base_url.strip().rstrip("/")
+    key = store.get("suno")["api_key"] if body.api_key is None else body.api_key.strip()
+    if key and (len(key) < 16 or any(c.isspace() for c in key)):
+        raise HTTPException(422, "Suno API key 应该是一串不含空格的字符（至少 16 位）")
+    if base and not base.startswith("https://"):
+        raise HTTPException(422, "Base URL 需要以 https:// 开头")
+    store.put("suno", {"api_key": key, "base_url": base})
+    return suno_status()
+
+
 @router.get("/ui")
 def ui_get():
     return store.get("ui")
