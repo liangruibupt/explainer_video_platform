@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Timed sound effects on the narration timeline.
-Usage: sfx.py scenes.json OUTDIR [--fps 30]
+Usage: sfx.py scenes.json OUTDIR [--fps 30] [--with-music]
 Each scene may carry "sfx": [{"at": FRAME_IN_SCENE, "kind": KIND}]; KIND is one of
 whoosh, hiss, pop, rise, thud (synthesized, royalty-free) or a path to a sound file.
 Reads OUTDIR/durations.json and OUTDIR/narration.wav, writes OUTDIR/sfx.wav (same length).
 SFX (kind -> ffmpeg lavfi source) is importable; the Remotion renderer reuses it.
+
+--with-music: the video has real background music (YuE2 or a library track). pop, rise
+and thud are sine tones with a fixed pitch, so over real music they sound like a second,
+out-of-key synth playing along; they are dropped and only the noise effects (whoosh,
+hiss) and sound files are kept. If nothing is left, sfx.wav is not written.
 """
 import argparse, json, os, shutil, subprocess
 
@@ -14,11 +19,15 @@ SFX = {
  'pop': "aevalsrc='0.8*sin(2*PI*(900-5600*t)*t)*exp(-t*30)':d=0.25:s=24000",
  'rise': "aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':d=1.2:s=24000,afade=t=out:st=0.9:d=0.3",
  'thud': "aevalsrc='0.9*sin(2*PI*60*t)*exp(-t*9)':d=0.6:s=24000"}
+TONAL = {'pop', 'rise', 'thud'}  # pitched sine tones: clash with real music (--with-music)
 
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('scenes'); ap.add_argument('out')
-    ap.add_argument('--fps', type=int, default=30); a = ap.parse_args()
+    ap.add_argument('--fps', type=int, default=30)
+    ap.add_argument('--with-music', action='store_true',
+                    help='real background music: drop the pitched synth effects')
+    a = ap.parse_args()
     FF = os.environ.get('FFMPEG') or shutil.which('ffmpeg')
     FP = os.environ.get('FFPROBE') or shutil.which('ffprobe')
     J = lambda n: os.path.join(a.out, n)
@@ -31,6 +40,17 @@ def main():
         start += n
     if not events:
         raise SystemExit('no sfx in scenes.json')
+    if a.with_music:
+        dropped = [(t, k) for t, k in events if k in TONAL]
+        events = [(t, k) for t, k in events if k not in TONAL]
+        if dropped:
+            print('sfx dropped (pitched, real music):',
+                  ', '.join(f'{t:.2f}s {k}' for t, k in dropped))
+        if not events:
+            if os.path.exists(J('sfx.wav')):
+                os.remove(J('sfx.wav'))  # a stale sfx.wav would still be mixed in
+            print('sfx: none left')
+            return
     ins, fc = [], []
     for i, (t, k) in enumerate(events):
         ins += ['-f', 'lavfi', '-i', SFX[k]] if k in SFX else ['-i', k]
