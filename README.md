@@ -152,6 +152,8 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 
 模型：ZTZ-99A、ZTL-11、Changhe Z-10，作者 42manako，CC BY 4.0，已减面压缩。
 
+**参考：[VibeFather](https://vibefather.ai/)**：用 AI 编程工具做网站的模板库，有一千多个在线演示站（落地页、作品集、电商、3D / WebGL、浏览器小游戏等）。每个案例都标出生成它的模型和工具（Opus 5.5、GPT-6.1、Gemini 4、GLM-5.4、Kimi K3.1、MiniMax M4、DeepSeek V4.1 等），并附上生成它的完整提示词和一份 `DESIGN.md` 设计规范（颜色、字体、间距、组件、动效）。同一提示词还有不同模型的对比页。可以用来参考风格预置、提示词写法和各模型做网站的效果。演示、`DESIGN.md` 和大部分提示词按 CC BY-NC 4.0 免费用于个人非商用；商用和 Pro 提示词、演示源码需要付费。
+
 ### 单独生成
 
 | 页面 | 模型 | 能做什么 |
