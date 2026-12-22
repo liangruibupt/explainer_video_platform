@@ -1,7 +1,7 @@
 numpy==2.3.5
 diffusers==0.38.0
 huggingface-hub==1.5.0
-transformers==5.10.4
+transformers==5.25.0
 tokenizers==0.22.2
 accelerate==1.15.0
 safetensors==0.8.0
