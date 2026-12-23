@@ -162,7 +162,7 @@
     {
       "from": "ch5",
       "to": "ch6",
-      "type": "crossfade",
+      "type": "push_through",
       "duration": 1.0
     }
   ]
