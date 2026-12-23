@@ -1,7 +1,7 @@
 # G1 verify
 
 Re-run checks: `cd <repo> && python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt && .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film`
-(145 passed; `commands.log`). Live run: `cd server && python -m app.film ai` (dry run: `--dry-run`).
+(155 passed on the rebased head, which also includes master's G4 tests; both `ai --dry-run` and `audio --help` parse, see `commands.log`). Live run: `cd server && python -m app.film ai` (dry run: `--dry-run`).
 
 ## Live result (one real run, no retries)
 Ledger total: **45 s of 90 s cap** (`ledger.json`, six entries, no retries).
