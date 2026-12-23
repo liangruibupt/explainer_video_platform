@@ -21,3 +21,8 @@ Render: `cd server && python -m app.film render ch1` / `ch2` (output under `$EVP
 - Not tested: pixel-exact equality of two full renders (determinism is asserted on the math, not on encoded video).
 - The JS test needs node; pytest fails (it does not skip) if node is missing.
 - Ch1 to Ch2 `particle_dissolve` transition is G5's.
+
+## Preview check (review round 2)
+- Previews are force-added (`.gitignore` excludes `*.mp4`): `git add -f evidence/G2/ch*_preview_480p.mp4`.
+- ffprobe: both 854x480, 450 frames, 15.000 s; ch1 0.87 MB, ch2 0.06 MB (both < 5 MB).
+- ch2 is small because it is dark with few moving points, not empty: frames 30/150/300/440 show faint cloud, three collapsing cores, one spiral galaxy, close-up spiral arms.
