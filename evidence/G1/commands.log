@@ -1,0 +1,27 @@
+# head: 20b585b (rebased on master)
+$ python3 -m venv .venv
+exit code: 0
+$ .venv/bin/pip install -q -r server/requirements-dev.txt
+exit code: 0
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film
+........................................................................ [ 46%]
+........................................................................ [ 92%]
+...........                                                              [100%]
+155 passed in 25.91s
+exit code: 0
+$ ../.venv/bin/python -m app.film ai --dry-run
+dry run: 6 shot(s), up to 45 s of video; ledger 0/90 s
+  ch3-s1  8s  Fal-Kling-V3-Pro
+  ch3-s2  7s  Fal-MiniMax-H3-Max
+  ch4-s1  8s  Fal-Kling-V3-Pro
+  ch4-s2  7s  Fal-MiniMax-H3-Max
+  ch6-s1  8s  Fal-Kling-V3-Pro
+  ch6-s2  7s  Fal-MiniMax-H3-Max
+exit code: 0
+$ ../.venv/bin/python -m app.film audio --help
+usage: python -m app.film audio [-h] [--track TRACK]
+
+options:
+  -h, --help     show this help message and exit
+  --track TRACK
+exit code: 0

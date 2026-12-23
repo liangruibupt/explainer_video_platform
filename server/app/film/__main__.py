@@ -1,4 +1,4 @@
-"""CLI: cd server && python -m app.film plan | render <chapter> | assemble | audio"""
+"""CLI: cd server && python -m app.film plan | render <chapter> | assemble | audio | ai"""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.film import ai_shots
 from app.film import assemble as asm
 from app.film import timeline
 from app.remotion.render import BASE, link_base
@@ -43,6 +44,9 @@ def main(argv: list | None = None) -> int:
     sub.add_parser("plan")
     sub.add_parser("assemble")
     sub.add_parser("audio").add_argument("--track")
+    ai = sub.add_parser("ai")
+    ai.add_argument("--shot")
+    ai.add_argument("--dry-run", action="store_true")
     sub.add_parser("render").add_argument("chapter")
     args = ap.parse_args(argv)
     try:
@@ -56,8 +60,13 @@ def main(argv: list | None = None) -> int:
             for c in r["cuts"]:
                 print(f"{c['kind']:<15} {c['id']:<10} {c['before']:>7.3f} -> {c['after']:>7.3f}")
             print(f"{r['mix']}  {r['seconds']:.2f} s  {r['lufs']:.1f} LUFS  clips mixed: {r['clips'] or 'none'}")
+        elif args.cmd == "ai":
+            ai_shots.run_ai(timeline.load(), only=args.shot, dry_run=args.dry_run)
         else:
             print(asm.assemble(timeline.load(), timeline.film_home()))
+    except ai_shots.CapExceeded as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     except timeline.TimelineError as e:
         print(f"invalid timeline: {e}", file=sys.stderr)
         return 1
