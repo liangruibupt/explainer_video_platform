@@ -16,6 +16,7 @@
 - VAE：[m-a-p/YuE2-Vae](https://huggingface.co/m-a-p/YuE2-Vae)（默认 VAE），revision `152733a19ad43aa67e367f9b5503ef8075bb5126`（0.5 GB）。
 - 许可：CC BY-NC 4.0。个人非商用可以使用，没有地区限制，所以放在 us-east-1。
 - 推理：模型仓库里的官方 wheel `yue2_infer-0.1.5`，用它的 HF/PyTorch 路径（不用 vLLM）。它固定了依赖版本：torch 2.10.0、transformers 4.57.6、huggingface-hub 0.36.2、safetensors 0.7.0、tiktoken 0.12.0、numpy 2.2.6、soundfile 0.13.1、accelerate 1.13.0。
+- 为修复 CVE-2026-145808，容器覆盖 wheel 的 transformers、huggingface-hub 和 safetensors 固定版本；升级后的模型推理尚需验证。
 - 输入是风格提示词（style）和带段落标签的歌词（lyrics），输出 48 kHz 立体声。`cot` 决定是否先写乐谱：`full`（旋律加和弦，默认）、`melody`（只写旋律）、`off`（不写乐谱直接生成）。
 - 模型卡给的资源：一次一首，24 GB 显卡，24 GB 内存，显存峰值 11–14 GiB；RTX 4090 上 3.6 分钟的歌 71 秒生成完。
 
@@ -39,7 +40,7 @@
 ## 4. 推理容器
 
 `infra/music/container/`：
-- 基础镜像 `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04`，Python 3.11 venv，cu128 版 torch 2.10.0，加上 wheel 固定的依赖和 wheel 本身。另装 `ffmpeg`，音频超大时转 MP3 用。
+- 基础镜像 `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04`，Python 3.11 venv，cu128 版 torch 2.10.0，加上 `requirements.txt` 中的依赖和 wheel 本身（以 `--no-deps` 安装）。另装 `ffmpeg`，音频超大时转 MP3 用。
 - 镜像不放权重。权重在 S3 上分成 `model/` 和 `vae/` 两个目录，通过 `ModelDataSource`（`S3Prefix`、不压缩）下载到 `/opt/ml/model/model` 和 `/opt/ml/model/vae`。
 - `serve.py`（FastAPI）：启动时用 `YuE2Pipeline.from_pretrained(model=..., vae=..., local_files_only=True, device="cuda")` 加载并把主模型放上 GPU，加载完成后 `/ping` 才返回 200。
 - 权重在 S3 的位置：`s3://evp-models-747411437379-us-east-1/weights/yue2-3b/8f24312f187763b9854adeec87e437e2b03bbff1/`，19 个文件共 7,794,623,684 字节，清单在同目录的 `_evp_manifest.json`。上传脚本是 `infra/music/stage_weights.py`。
