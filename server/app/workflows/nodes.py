@@ -240,7 +240,10 @@ def _image_qwen(inputs, p, ctx):
                          "label": "镜头描述（未连线时用）"},
               "aspect": {"type": "string", "default": "16:9", "enum": ["16:9", "9:16"]},
               "seconds": {"type": "number", "default": 5, "min": 4, "max": 15},
-              "seed": {"type": "integer", "default": 7, "min": 0, "max": 2**31 - 1}},
+              "seed": {"type": "integer", "default": 7, "min": 0, "max": 2**31 - 1},
+              "model": {"type": "string", "default": "",
+                        "enum": ["", "Fal-MiniMax-H3-Max", "Fal-Kling-V3-Pro"],
+                        "label": "视频模型（空 = 默认）"}},
       doc="768p、24 fps、带音轨。连了首帧图就是 fl2va（首帧图比例应和 aspect 一致），否则 t2va。")
 def _video_h3(inputs, p, ctx):
     from .. import video
@@ -248,7 +251,7 @@ def _video_h3(inputs, p, ctx):
     ff = Path(inputs["first_frame"]).read_bytes() if inputs.get("first_frame") else None
     mp4 = video.generate(prompt, aspect=p["aspect"], short_edge=768,
                          duration=float(p["seconds"]), seed=p["seed"], first_frame=ff,
-                         on_wait=ctx.on_wait)
+                         on_wait=ctx.on_wait, model=p.get("model") or None)
     out = ctx.dir / "video.mp4"
     out.write_bytes(mp4)
     return {"video": str(out)}

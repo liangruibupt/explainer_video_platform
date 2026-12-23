@@ -863,7 +863,8 @@ def _run(job_id: str) -> None:
                     try:
                         mp4 = video.generate(s["clip"]["prompt"], aspect=job["ratio"],
                                              short_edge=768, duration=5.0, seed=7,
-                                             on_wait=waiter(s_clip))
+                                             on_wait=waiter(s_clip),
+                                             model=job.get("video_model"))
                         (d / f"clip_{s['id']}_raw.mp4").write_bytes(mp4)
                     except Exception as e:  # noqa: BLE001 - a missing clip is not fatal
                         clip_err.append(f"{s['id']}: {e}")

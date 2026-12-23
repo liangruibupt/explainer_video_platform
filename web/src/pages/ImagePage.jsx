@@ -64,11 +64,14 @@ export default function ImagePage() {
     setBusy(false)
   }
 
-  const [label, cls] = STATE[status?.state] || ['读取端点状态…', '']
+  const foundry = status?.backend === 'foundry'
+  const [label, cls] = foundry
+    ? (status.state === 'ready' ? ['Foundry 已就绪', 'done'] : ['Foundry 不可用', 'failed'])
+    : STATE[status?.state] || ['读取端点状态…', '']
   return (
     <div className="page">
       <h1 className="h1-sm">图像 <span className={`pill ${cls}`}>{label}</span></h1>
-      <p className="sub">Qwen-Image 2.1，SageMaker 异步端点，闲置 15 分钟缩到 0。输出 1080p（1:1 为 1440×1440）。
+      <p className="sub">gpt-image-2.6-sunburst（Microsoft Foundry）。输出 1080p（1:1 为 1440×1440）。
         生成的图也可以在工作台打开「AI 插图」后自动用进讲解视频。</p>
       <div className="composer">
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
