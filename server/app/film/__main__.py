@@ -1,4 +1,4 @@
-"""CLI: cd server && python -m app.film plan | render <chapter> | assemble"""
+"""CLI: cd server && python -m app.film plan | render <chapter> | assemble | audio"""
 from __future__ import annotations
 
 import argparse
@@ -42,6 +42,7 @@ def main(argv: list | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan")
     sub.add_parser("assemble")
+    sub.add_parser("audio").add_argument("--track")
     sub.add_parser("render").add_argument("chapter")
     args = ap.parse_args(argv)
     try:
@@ -49,6 +50,12 @@ def main(argv: list | None = None) -> int:
             print(timeline.format_plan(timeline.load()))
         elif args.cmd == "render":
             print(render(args.chapter))
+        elif args.cmd == "audio":
+            from app.film import audio
+            r = audio.build(timeline.load(), timeline.film_home(), args.track)
+            for c in r["cuts"]:
+                print(f"{c['kind']:<15} {c['id']:<10} {c['before']:>7.3f} -> {c['after']:>7.3f}")
+            print(f"{r['mix']}  {r['seconds']:.2f} s  {r['lufs']:.1f} LUFS  clips mixed: {r['clips'] or 'none'}")
         else:
             print(asm.assemble(timeline.load(), timeline.film_home()))
     except timeline.TimelineError as e:
