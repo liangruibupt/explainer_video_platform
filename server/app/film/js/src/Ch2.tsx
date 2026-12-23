@@ -1,4 +1,5 @@
 import React from "react";
-import { Placeholder } from "./Placeholder";
+import { ParticleField } from "./ParticleField";
 
-export const Ch2: React.FC = () => <Placeholder title="Ch2: Galaxies (placeholder)" hue={260} />;
+// Chapter 2: particles collapse into spiral galaxies, star-birth sparks, orbiting camera ends close.
+export const Ch2: React.FC = () => <ParticleField scene="galaxy" seed={2} />;

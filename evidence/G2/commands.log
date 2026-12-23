@@ -1,0 +1,54 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit code: 0
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film
+........................................................................ [ 52%]
+................................................................         [100%]
+136 passed in 11.25s
+exit code: 0
+$ cd server/app/film/js && node --test src/fieldmath.test.mjs
+TAP version 13
+# Subtest: rng is seeded and in [0,1)
+ok 1 - rng is seeded and in [0,1)
+  ---
+  duration_ms: 3.02549
+  ...
+# Subtest: spiral arm points lie on the logarithmic spiral, arms evenly spaced
+ok 2 - spiral arm points lie on the logarithmic spiral, arms evenly spaced
+  ---
+  duration_ms: 0.380307
+  ...
+# Subtest: rotation curve rises then flattens; angular velocity falls with radius
+ok 3 - rotation curve rises then flattens; angular velocity falls with radius
+  ---
+  duration_ms: 0.233616
+  ...
+# Subtest: colour ramp: white -> blue -> amber
+ok 4 - colour ramp: white -> blue -> amber
+  ---
+  duration_ms: 0.570106
+  ...
+# Subtest: big bang is deterministic and expands monotonically
+ok 5 - big bang is deterministic and expands monotonically
+  ---
+  duration_ms: 12.787308
+  ...
+# Subtest: galaxies collapse from cloud to disc and stay deterministic
+ok 6 - galaxies collapse from cloud to disc and stay deterministic
+  ---
+  duration_ms: 17.082249
+  ...
+# Subtest: splat + tonemap: transparent output has alpha 0 where empty
+ok 7 - splat + tonemap: transparent output has alpha 0 where empty
+  ---
+  duration_ms: 4.480306
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 274.354698
+exit code: 0

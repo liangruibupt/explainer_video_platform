@@ -1,4 +1,5 @@
 import React from "react";
-import { Placeholder } from "./Placeholder";
+import { ParticleField } from "./ParticleField";
 
-export const Ch1: React.FC = () => <Placeholder title="Ch1: Big Bang (placeholder)" hue={20} />;
+// Chapter 1: singularity flash, expanding particle field + shockwave, cooling colour, dolly-out.
+export const Ch1: React.FC = () => <ParticleField scene="bigbang" seed={1} />;
