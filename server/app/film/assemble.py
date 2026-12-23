@@ -1,7 +1,7 @@
 """Assemble chapter renders into the 1080p master and the graded 2560x1440 final with ffmpeg.
 
 Chapter sources: code chapters come from $EVP_FILM_HOME/renders/<id>.mp4; AI chapters are built
-from $EVP_FILM_HOME/clips/<shot>.mp4 (a titled colour card stands in for a missing clip).
+from $EVP_FILM_HOME/ai/<shot>.mp4 (G1, ai_shots.ai_dir) (a titled colour card stands in for a missing clip).
 Chapter 6 gets the particle overlay (renders/ch6_overlay.mp4) screen-blended on top and fades out
 on its closing wide shot. Transitions are centred on G4's snapped cut list (audio/cuts.json).
 """
@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+
+from app.film import ai_shots
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 MASTER = (1920, 1080)
@@ -203,7 +205,7 @@ def build_chapter(i: int, ch: dict, home: Path, fps: int) -> Path:
     cards.mkdir(parents=True, exist_ok=True)
     sources = []
     for s in ch["shots"]:
-        clip = home / "clips" / f"{s['id']}.mp4"
+        clip = ai_shots.ai_dir(home) / f"{s['id']}.mp4"
         if clip.exists():
             sources.append(clip)
             continue

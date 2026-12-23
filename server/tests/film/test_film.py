@@ -160,3 +160,18 @@ def test_ch6_overlay_screen_blend_and_fade(tl):
 
 def test_overlay_cmd_uses_particle_overlay():
     assert cli.overlay_cmd(Path("o.mp4"), 2)[3] == "ParticleOverlay"
+
+
+def test_build_chapter_picks_up_g1_clip_from_ai_dir(tl, tmp_path, monkeypatch):
+    from app.film import ai_shots
+    ch = tl["chapters"][2]
+    clip = ai_shots.ai_dir(tmp_path) / f"{ch['shots'][0]['id']}.mp4"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"x")
+    calls = []
+    monkeypatch.setattr(asm, "run", lambda cmd: calls.append(cmd))
+    asm.build_chapter(2, ch, tmp_path, tl["fps"])
+    cards = [str(c[-1]) for c in calls if str(c[-1]).endswith(f"{ch['shots'][0]['id']}.mp4")]
+    assert not cards, "shot with a clip at ai/<shot>.mp4 must not get a colour card"
+    assert any(str(clip) in map(str, c) for c in calls)
+    assert any(str(c[-1]).endswith(f"{ch['shots'][1]['id']}.mp4") for c in calls)  # other shot: card

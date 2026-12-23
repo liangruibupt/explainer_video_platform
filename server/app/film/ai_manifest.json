@@ -7,7 +7,7 @@
       "duration": 8.0,
       "keyframe_prompt": "A young molten Earth under a black sky, glowing lava oceans cooling into dark crust, a huge pale Moon rising on the horizon Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Slow dolly forward over the cooling lava surface as the Moon climbs, drifting embers",
-      "hash": "0c3c98161ff91fb5"
+      "hash": "0344414e81dc6488"
     },
     {
       "id": "ch3-s2",
@@ -15,7 +15,7 @@
       "duration": 7.0,
       "keyframe_prompt": "Primordial shallow sea lit by sun shafts, glowing early microbial life and a first fish-like creature drifting through the water Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Gentle drift through the sunlit water, particles floating, the creature swims slowly past",
-      "hash": "8b897fca5b2f681b"
+      "hash": "08e215db8ea7734d"
     },
     {
       "id": "ch4-s1",
@@ -23,7 +23,7 @@
       "duration": 8.0,
       "keyframe_prompt": "Dawn over an early river-valley settlement, mud-brick houses, farmers and smoke from hearths, a ziggurat in the distance Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Slow crane up over the settlement as the sun rises and smoke curls",
-      "hash": "577f9f9f0d8da891"
+      "hash": "be72a2046037b11e"
     },
     {
       "id": "ch4-s2",
@@ -31,7 +31,7 @@
       "duration": 7.0,
       "keyframe_prompt": "A vast modern megacity at dusk, glass towers and elevated highways with streaming light trails, warm gold windows Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Slow aerial push forward between towers, traffic light trails flowing below",
-      "hash": "d31faa2e7c5596f6"
+      "hash": "38f53d3de8cbde92"
     },
     {
       "id": "ch6-s1",
@@ -39,7 +39,7 @@
       "duration": 8.0,
       "keyframe_prompt": "A sleek orbital city ring around Earth, autonomous drones and glowing data conduits, ice-blue and gold light Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Slow orbit around the ring, drones gliding past, lights pulsing gently",
-      "hash": "9348c6f0b41701a0"
+      "hash": "02aec0b02ad88e0b"
     },
     {
       "id": "ch6-s2",
@@ -47,7 +47,7 @@
       "duration": 7.0,
       "keyframe_prompt": "A lone starship crossing a luminous nebula toward a distant ringed planet, plasma-orange engine glow Style: anamorphic 35mm, shallow depth of field, slow dolly; fine 35mm film grain, subtle halation; colour palette void #04060d, nebula #3b2a7a, plasma #ff7a3c, ice #7fd8ff, gold #ffd36b. Cinematic 16:9 frame, no text, no logos.",
       "motion_prompt": "Slow tracking shot following the starship as it glides through the nebula",
-      "hash": "0441da704397d1c2"
+      "hash": "8e87159b8e593e67"
     }
   ]
 }
