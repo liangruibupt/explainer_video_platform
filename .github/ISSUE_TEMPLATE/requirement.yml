@@ -1,0 +1,22 @@
+name: Requirement
+description: A new requirement for the pipeline. The lead on the control VM splits it into tasks for the crews.
+title: "Requirement: "
+labels: ["pipeline:requirement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want?
+      description: The outcome, in a few sentences. The lead asks with an @-mention if something blocks the split.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How will you know it is done? (optional)
+      description: Behaviour you will check, pages or commands that should work.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Constraints or notes (optional)
+      description: Files or areas to avoid, priorities, links.

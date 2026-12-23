@@ -1,0 +1,12 @@
+# Server runtime and test dependencies for the pipeline's verify commands (.pipeline/config.json).
+# docs/STUDIO.md lists the full studio setup (ffmpeg, Node, Playwright) for running the app itself.
+fastapi
+uvicorn
+python-multipart
+pydantic
+httpx
+boto3
+pillow
+numpy
+pytest
+azure-identity

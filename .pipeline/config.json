@@ -1,0 +1,12 @@
+{
+  "verify": [
+    "python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt",
+    ".venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py"
+  ],
+  "evidence_dir": "evidence/<task-id>/",
+  "rules_docs": ["AGENTS.md", "docs/FOUNDRY_MEDIA.md", "docs/PRINCIPLES.md", "docs/STUDIO.md"],
+  "spec_doc": "docs/FOUNDRY_MEDIA.md",
+  "merge_limit_source_lines": 600,
+  "source_exclude_regex": "(^|/)(tests?|evidence|examples|docs)/|package-lock\\.json$|LICENSE[^/]*$|\\.(md|png|jpg|mp4|gif)$",
+  "stale_minutes": 15
+}
