@@ -31,6 +31,7 @@ export default function VideoPage() {
   const [prompt, setPrompt] = useState('')
   const [aspect, setAspect] = useState('16:9')
   const [seed, setSeed] = useState(7)
+  const [model, setModel] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const [tick, setTick] = useState(0)
@@ -40,7 +41,7 @@ export default function VideoPage() {
     if (prompt.trim().length < 2) { setErr('先写镜头描述'); return }
     setBusy(true); setErr(null)
     try {
-      await api('/videos', { method: 'POST', body: JSON.stringify({ prompt, aspect, seed }) })
+      await api('/videos', { method: 'POST', body: JSON.stringify({ prompt, aspect, seed, ...(model ? { model } : {}) }) })
       setTick((t) => t + 1)
     } catch (e) { setErr(e.message) }
     setBusy(false)
@@ -48,9 +49,8 @@ export default function VideoPage() {
 
   return (
     <div className="page">
-      <h1 className="h1-sm">AI 视频 <GpuPill module="video" cold={12} /></h1>
-      <p className="sub">MiniMax H3，ap-south-1 的 EC2 g7e 实例，空闲 15 分钟自己关机。每条 5 秒、768p、24 fps，画面和音频一起生成。
-        热实例约 1 分钟一条，从 0 冷启动约 12.5 分钟。工作台打开「AI 视频镜头」后，讲解视频里合适的段落会用它做动态背景。</p>
+      <h1 className="h1-sm">AI 视频 <GpuPill module="video" /></h1>
+      <p className="sub">Microsoft Foundry 上的 Fal-MiniMax-H3-Max 和 Fal-Kling-V3-Pro，每次请求可选模型。每条 5 秒，无需启动 GPU。工作台打开「AI 视频镜头」后，讲解视频里合适的段落会用它做动态背景。</p>
       <div className="composer">
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
                   placeholder="描述一个镜头（英文效果更稳）：主体、场景、镜头运动、光线、时间。例如 a slow dolly over a misty lake at dawn, no text" />
@@ -58,6 +58,13 @@ export default function VideoPage() {
           <label className="opt">画幅
             <select value={aspect} onChange={(e) => setAspect(e.target.value)}>
               <option value="16:9">横屏 16:9</option><option value="9:16">竖屏 9:16</option>
+            </select>
+          </label>
+          <label className="opt">模型
+            <select value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="">默认</option>
+              <option value="Fal-MiniMax-H3-Max">Fal-MiniMax-H3-Max</option>
+              <option value="Fal-Kling-V3-Pro">Fal-Kling-V3-Pro</option>
             </select>
           </label>
           <label className="opt">seed

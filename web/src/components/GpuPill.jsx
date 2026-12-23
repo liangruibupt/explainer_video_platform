@@ -15,6 +15,10 @@ export default function GpuPill({ module, cold }) {
     failed: ['GPU 故障', 'failed'],
     unavailable: ['无法读取 GPU 状态', 'failed'],
   }
+  if (st?.backend === 'foundry') {
+    const ok = st.state === 'ready'
+    return <span className={`pill ${ok ? 'done' : 'failed'}`}>{ok ? 'Foundry 已就绪' : `Foundry 不可用${st.error ? `：${st.error}` : ''}`}</span>
+  }
   const [label, cls] = STATE[st?.state] || ['读取 GPU 状态…', '']
   return <span className={`pill ${cls}`}>{label}</span>
 }

@@ -187,6 +187,7 @@ class VideoIn(BaseModel):
     prompt: str = Field(min_length=2, max_length=1500)
     aspect: str = Field(default="16:9", pattern=r"^(16:9|9:16)$")
     seed: int = Field(default=7, ge=0, le=2**31 - 1)
+    model: str | None = Field(default=None, pattern=r"^(Fal-MiniMax-H3-Max|Fal-Kling-V3-Pro)$")
 
 
 class MusicIn(BaseModel):

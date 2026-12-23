@@ -60,7 +60,7 @@ class Store:
 def _video(req, on_wait):
     from . import video
     mp4 = video.generate(req["prompt"], aspect=req["aspect"], short_edge=768, duration=5.0,
-                         seed=req["seed"], on_wait=on_wait)
+                         seed=req["seed"], on_wait=on_wait, model=req.get("model"))
     return [("0.mp4", mp4)], {}
 
 
