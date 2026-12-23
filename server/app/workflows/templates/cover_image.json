@@ -1,7 +1,7 @@
 {
   "id": "wf_cover_image",
   "name": "封面图",
-  "description": "一句话 → 图像提示词 → Qwen-Image 生图 → 人工审核 → 保存。",
+  "description": "一句话 → 图像提示词 → gpt-image-2.6-sunburst 生图 → 人工审核 → 保存。",
   "nodes": [
     {"id": "n1", "type": "input.text", "params": {"text": "小红书封面：秋天的杭州西湖，暖色调"}},
     {"id": "n2", "type": "agent.image_prompt", "params": {}},

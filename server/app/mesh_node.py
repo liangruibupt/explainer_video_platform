@@ -1,6 +1,6 @@
 """Workflow node asset.image3d (docs/PREVIS_CONTRACT.md section 11): prompt or image -> a
 library model (GLB at real size). Same steps as POST /api/assets/model/image3d
-(mesh_api.run_image3d): concept image on gpu:image when no image is wired, Hunyuan3D-2 on
+(mesh_api.run_image3d): concept image from the image backend (Foundry) when no image is wired, Hunyuan3D-2 on
 gpu:mesh, then part A's normalize. Not registered at import time: integration calls
 register(NODES); tests register into a copy.
 """

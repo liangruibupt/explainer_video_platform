@@ -43,6 +43,21 @@ _drivers = {}
 _guard = threading.Lock()
 
 
+def _serial_key(runner):
+    """Lock key of a runner whose nodes run one at a time per module ("gpu:music" -> "music",
+    "foundry:image" -> "foundry:image": the image deployment allows 1 request per minute);
+    None for runners that run freely."""
+    if runner.startswith("gpu:"):
+        return runner[4:]
+    return runner if runner.startswith("foundry:") else None
+
+
+def _queued_note(runner):
+    if runner.startswith("gpu:"):
+        return "排队：同一 GPU 模块上一个节点还没完成"
+    return "排队：同一模型上一个节点还没完成"
+
+
 def _gpu_lock(module):
     with _gpu_guard:
         return _gpu_locks.setdefault(module, threading.Lock())
@@ -306,7 +321,7 @@ class Ctx:
             update(self.run_id, lambda r: r["nodes"][self.node_id].__setitem__("note", msg))
 
     def on_wait(self, sec):
-        self.note(f"等待 GPU（{sec // 60} 分钟）" if sec >= 60 else "已提交，等待 GPU")
+        self.note(f"等待生成（{sec // 60} 分钟）" if sec >= 60 else "已提交，等待生成")
 
     def save_work(self, item):
         update(self.run_id, lambda r: (r["works"].__setitem__(
@@ -377,12 +392,12 @@ def _exec(run_id: str, nid: str) -> None:
         ctx = Ctx(run_id, nid)
         runner = decl["runner"]
         _warm_downstream(run, nid)
-        if runner.startswith("gpu:"):
-            lock = _gpu_lock(runner[4:])
+        if _serial_key(runner):
+            lock = _gpu_lock(_serial_key(runner))
             if lock.locked():
-                ctx.note("排队：同一 GPU 模块上一个节点还没完成")
+                ctx.note(_queued_note(runner))
             with lock:
-                ctx.note("已提交，等待 GPU")
+                ctx.note("已提交，等待生成")
                 outputs = decl["run"](inputs, params, ctx)
         else:
             outputs = decl["run"](inputs, params, ctx)
@@ -420,10 +435,10 @@ def _exec_candidates(run, run_id, nid, node, decl, hashes, n, t0):
         _warm_downstream(run, nid)  # only on a miss, as in _exec
 
     def call(params, ctx):
-        if runner.startswith("gpu:"):
-            lock = _gpu_lock(runner[4:])
+        if _serial_key(runner):
+            lock = _gpu_lock(_serial_key(runner))
             if lock.locked():
-                ctx.note("排队：同一 GPU 模块上一个节点还没完成")
+                ctx.note(_queued_note(runner))
             with lock:
                 return decl["run"](inputs, params, ctx)
         return decl["run"](inputs, params, ctx)
