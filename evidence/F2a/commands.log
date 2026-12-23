@@ -1,0 +1,33 @@
+exit 0
+........................................................................ [ 86%]
+...........                                                              [100%]
+83 passed in 2.18s
+exit 0
+
+## live smoke (MiniMax 480P, 5 s; resource from env, not recorded)
+t2v: ok, 2006869 bytes, ~17 s end to end
+i2v (PNG data URL accepted): ok, 1765022 bytes
+--- ffprobe
+== ffprobe t2v
+codec_name=h264
+codec_type=video
+width=832
+height=480
+r_frame_rate=24/1
+codec_name=aac
+codec_type=audio
+r_frame_rate=0/0
+duration=5.166667
+size=2006869
+== ffprobe i2v
+codec_name=h264
+codec_type=video
+width=832
+height=480
+r_frame_rate=24/1
+codec_name=aac
+codec_type=audio
+r_frame_rate=0/0
+duration=5.166667
+size=1765022
+exit 0
