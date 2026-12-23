@@ -52,3 +52,15 @@ ok 7 - splat + tonemap: transparent output has alpha 0 where empty
 # todo 0
 # duration_ms 274.354698
 exit code: 0
+
+## Re-run after review (head 90c8a48)
+
+/usr/lib/python3.12/json/decoder.py:355: JSONDecodeError
+=========================== short test summary info ============================
+FAILED server/tests/foundry/test_studio_wiring.py::test_video_post_with_model_reaches_generate[Fal-MiniMax-H3-Max]
+1 failed, 135 passed in 11.62s
+exit code: 1
+Note: first run above failed once (test_studio_wiring video POST, JSONDecodeError) right after a fresh venv install; that test passes alone (9 passed) and the full command passed twice on re-run:
+................................................................         [100%]
+136 passed in 11.25s
+exit code: 0

@@ -26,3 +26,4 @@ Render: `cd server && python -m app.film render ch1` / `ch2` (output under `$EVP
 - Previews are force-added (`.gitignore` excludes `*.mp4`): `git add -f evidence/G2/ch*_preview_480p.mp4`.
 - ffprobe: both 854x480, 450 frames, 15.000 s; ch1 0.87 MB, ch2 0.06 MB (both < 5 MB).
 - ch2 is small because it is dark with few moving points, not empty: frames 30/150/300/440 show faint cloud, three collapsing cores, one spiral galaxy, close-up spiral arms.
+- Re-run on head 90c8a48: one full run had 1 failure (`test_video_post_with_model_reaches_generate[Fal-MiniMax-H3-Max]`, JSONDecodeError, right after fresh venv install, not reproduced); the file passes alone and the full command passed 2 more times (136 passed). Possible flake, cause not found; see commands.log.
