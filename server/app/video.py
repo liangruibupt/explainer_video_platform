@@ -3,7 +3,7 @@
 Flow: POST <route> -> request_id + status_url/response_url -> poll until COMPLETED ->
 GET response_url -> video.url -> download (same host, same bearer token).
 Keyless: DefaultAzureCredential only. Resource name comes from EVP_FOUNDRY_VIDEO_RESOURCE.
-Adding a model (F2b: Kling) means adding one entry to MODELS with its routes and field mapper.
+Adding a model means adding one entry to MODELS with its routes and field mapper.
 """
 import base64
 import os
@@ -31,7 +31,39 @@ def _minimax_fields(aspect: str, short_edge: int, duration: float, seed: int,
     return body
 
 
+_KLING_ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0}
+
+
+def _kling_aspect(aspect: str) -> str:
+    """Kling takes only 16:9, 9:16 or 1:1: pass those through, else pick the nearest ratio."""
+    if aspect in _KLING_ASPECTS:
+        return aspect
+    try:
+        w, h = (float(x) for x in aspect.split(":"))
+        ratio = w / h
+    except (ValueError, ZeroDivisionError):
+        return "16:9"
+    return min(_KLING_ASPECTS, key=lambda k: abs(_KLING_ASPECTS[k] - ratio))
+
+
+def _kling_fields(aspect: str, short_edge: int, duration: float, seed: int,
+                  first_frame: bytes | None) -> dict:
+    """duration: integer seconds 3..15, sent as a string (the live API's enum is '3'..'15'); short_edge and seed are not in the schema.
+    Text-to-video sends aspect_ratio; image-to-video takes its shape from the start image."""
+    body = {"duration": str(min(15, max(3, int(float(duration) + 0.5))))}
+    if first_frame:
+        body["start_image_url"] = "data:image/png;base64," + base64.b64encode(first_frame).decode()
+    else:
+        body["aspect_ratio"] = _kling_aspect(aspect)
+    return body
+
+
 MODELS = {
+    "Fal-Kling-V3-Pro": {
+        "t2v": "kling/v3/pro/text-to-video",
+        "i2v": "kling/v3/pro/image-to-video",
+        "fields": _kling_fields,
+    },
     "Fal-MiniMax-H3-Max": {
         "t2v": "minimax/h3-max/text-to-video",
         "i2v": "minimax/h3-max/image-to-video",

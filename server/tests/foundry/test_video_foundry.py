@@ -128,3 +128,43 @@ def test_status_ready_and_unavailable(monkeypatch):
     monkeypatch.delenv("EVP_FOUNDRY_VIDEO_RESOURCE")
     s = video.status()
     assert s["state"] == "unavailable" and "EVP_FOUNDRY_VIDEO_RESOURCE" in s["error"]
+
+
+KLING = "Fal-Kling-V3-Pro"
+
+
+def test_kling_t2v_body_and_route(monkeypatch):
+    seen = mock_http(monkeypatch, statuses=("COMPLETED",))
+    out = video.generate("a cat", aspect="9:16", short_edge=480, duration=5.0, model=KLING)
+    assert out == b"MP4DATA"
+    assert seen[0].url.path == "/providers/falai/v1/kling/v3/pro/text-to-video"
+    assert json.loads(seen[0].content) == {"model": KLING, "prompt": "a cat", "duration": "5",
+                                           "aspect_ratio": "9:16"}
+
+
+def test_kling_i2v_sends_png_data_url(monkeypatch):
+    seen = mock_http(monkeypatch, statuses=("COMPLETED",))
+    video.generate("x", first_frame=PNG, model=KLING)
+    assert seen[0].url.path == "/providers/falai/v1/kling/v3/pro/image-to-video"
+    body = json.loads(seen[0].content)
+    assert body["start_image_url"] == "data:image/png;base64," + base64.b64encode(PNG).decode()
+    assert "aspect_ratio" not in body and "resolution" not in body
+
+
+@pytest.mark.parametrize("given,want", [(0.5, 3), (2.4, 3), (4.6, 5), (5.0, 5), (7.5, 8),
+                                        (15, 15), (99, 15)])
+def test_kling_duration_integer_clamped(given, want):
+    d = video._kling_fields("16:9", 768, given, 7, None)["duration"]
+    assert d == str(want)
+
+
+@pytest.mark.parametrize("given,want", [("16:9", "16:9"), ("9:16", "9:16"), ("1:1", "1:1"),
+                                        ("4:3", "1:1"), ("3:4", "9:16"), ("21:9", "16:9"),
+                                        ("junk", "16:9")])
+def test_kling_aspect_mapping(given, want):
+    assert video._kling_fields(given, 768, 5, 7, None)["aspect_ratio"] == want
+
+
+def test_kling_env_default(monkeypatch):
+    monkeypatch.setenv("EVP_VIDEO_MODEL", KLING)
+    assert video.status()["model"] == KLING
