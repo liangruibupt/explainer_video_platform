@@ -1,0 +1,22 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit code: 0
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py
+........................................................................ [ 93%]
+.....                                                                    [100%]
+77 passed in 9.67s
+exit code: 0
+$ live smoke (t2i, rgba, edit)
+t2i_16x9 (1920, 1080) RGB 12 s
+waiting 0
+waiting 5
+waiting 10
+waiting 15
+waiting 20
+waiting 25
+waiting 30
+waiting 35
+waiting 40
+waiting 45
+rgba_1x1 (1440, 1440) RGBA 72 s
+alpha min (0, 254)
+edit (1440, 1440)

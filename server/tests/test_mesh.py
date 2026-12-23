@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import gpu_client, mesh, mesh_api, mesh_node
+from app import gpu_client, image, mesh, mesh_api, mesh_node
 from app.gpu_ec2 import MODULES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +60,17 @@ class FakeGpu:
         return {"state": "none"}
 
 
+class FakeImage:
+    """image.generate stand-in (the image backend is Foundry, not the GPU worker)."""
+
+    def __init__(self):
+        self.reqs = []
+
+    def generate(self, prompt, ratio="16:9", mode="t2i", seed=42, steps=40, n=1, **kw):
+        self.reqs.append({"prompt": prompt, "ratio": ratio, "mode": mode, "seed": seed, "n": n})
+        return [png(color="gray")]
+
+
 @pytest.fixture(autouse=True)
 def isolate(monkeypatch, tmp_path):
     import boto3
@@ -72,9 +83,9 @@ def isolate(monkeypatch, tmp_path):
                                "render_s": {"hunyuan3d-2mini": 50, "texture_extra": 200},
                                "cold_min": 7}))
     monkeypatch.setattr(mesh, "config_path", lambda: cfg)
-    gpus = {"image": FakeGpu("image"), "mesh": FakeGpu("mesh")}
-    for k, v in gpus.items():
-        monkeypatch.setitem(gpu_client._gpus, k, v)
+    gpus = {"image": FakeImage(), "mesh": FakeGpu("mesh")}
+    monkeypatch.setitem(gpu_client._gpus, "mesh", gpus["mesh"])
+    monkeypatch.setattr(image, "generate", gpus["image"].generate)  # image runs on Foundry
     monkeypatch.setattr(gpu_client.time, "sleep", lambda s: None)
     calls = []
 
