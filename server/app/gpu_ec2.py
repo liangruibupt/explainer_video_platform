@@ -2,9 +2,9 @@
 
 Rule (docs/DESIGN.md section 4): new or scarce GPUs (g6e, g7, g7e) run on EC2 instances
 the platform starts and stops itself; SageMaker async endpoints are for plentiful older
-GPUs (g5, g4dn). Each module has a JSON config, e.g. infra/gpu_ec2/modules/video.json.
+GPUs (g5, g4dn). Each module has a JSON config, e.g. infra/gpu_ec2/modules/music.json.
 
-    gpu = GpuEC2("video")
+    gpu = GpuEC2("music")
     jid = gpu.submit({...})      # writes jobs/<module>/in/<id>.json, then ensure_running()
     gpu.poll(jid)                # None while pending, else {"ok": bool, ...}
     gpu.status()                 # none|launching|booting|loading|ready|busy

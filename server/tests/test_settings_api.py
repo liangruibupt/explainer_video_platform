@@ -100,7 +100,7 @@ class FakeClient:
         self._check()
         assert kw["Filter"] == {"Tags": {"Key": "project", "Values": ["explainer-video"]}}
         return {"ResultsByTime": [{"Groups": [
-            {"Keys": ["module$video"], "Metrics": {"UnblendedCost": {"Amount": "12.345"}}},
+            {"Keys": ["module$music"], "Metrics": {"UnblendedCost": {"Amount": "12.345"}}},
             {"Keys": ["module$"], "Metrics": {"UnblendedCost": {"Amount": "1"}}}]}]}
 
     def get_caller_identity(self):
@@ -138,7 +138,7 @@ def env(monkeypatch, tmp_path):
 def test_deploy_cards(env):
     c, gpus, _, tmp = env
     r = c.get("/api/settings/deploy").json()
-    assert [m["module"] for m in r["modules"]] == ["avatar", "image", "mesh", "music", "video"]
+    assert [m["module"] for m in r["modules"]] == ["avatar", "mesh", "music"]
     music = next(m for m in r["modules"] if m["module"] == "music")
     assert music["status"]["state"] == "none"
     assert music["weights_model"] == "yue2-3b" and len(music["weights_sha"]) == 40
@@ -154,17 +154,17 @@ def test_deploy_cards(env):
 
 def test_prices_cached_one_hour(env):
     c, gpus, _, _ = env
-    c.get("/api/settings/deploy/image")
-    c.get("/api/settings/deploy/image")
-    assert gpus["image"].calls.count("prices") == 1
-    c.get("/api/settings/deploy/image/prices?refresh=true")
-    assert gpus["image"].calls.count("prices") == 2
+    c.get("/api/settings/deploy/mesh")
+    c.get("/api/settings/deploy/mesh")
+    assert gpus["mesh"].calls.count("prices") == 1
+    c.get("/api/settings/deploy/mesh/prices?refresh=true")
+    assert gpus["mesh"].calls.count("prices") == 2
 
 
 def test_running_card_uptime(env):
     c, gpus, _, _ = env
-    gpus["video"] = FakeGpu("video", "ready")
-    s = c.get("/api/settings/deploy/video").json()["status"]
+    gpus["avatar"] = FakeGpu("avatar", "ready")
+    s = c.get("/api/settings/deploy/avatar").json()["status"]
     assert s["lifecycle"] == "spot" and 290 <= s["uptime_s"] <= 400
 
 
@@ -190,8 +190,8 @@ def test_start_stop_post_only(env):
 
 def test_start_no_capacity(env):
     c, gpus, _, _ = env
-    gpus["video"] = FakeGpu("video", "nocap")
-    r = c.post("/api/settings/deploy/video/start")
+    gpus["avatar"] = FakeGpu("avatar", "nocap")
+    r = c.post("/api/settings/deploy/avatar/start")
     assert r.status_code == 503 and "InsufficientInstanceCapacity" in r.json()["detail"]
 
 
@@ -208,7 +208,7 @@ def test_cost_and_budgets(env):
     c, _, fail, tmp = env
     r = c.get("/api/settings/cost").json()
     assert r["cost"]["by_module"] == [{"module": "(未标记)", "usd": 1.0},
-                                      {"module": "video", "usd": 12.35}]
+                                      {"module": "music", "usd": 12.35}]
     assert r["cost"]["total_usd"] == 13.35
     assert [t["threshold"] for t in r["budgets"][0]["thresholds"]] == [200.0, 500.0]
     assert "Subscribers" not in str(r)
@@ -240,7 +240,7 @@ def test_account(env):
     c, _, _, _ = env
     r = c.get("/api/settings/account").json()
     assert r["account_id"] == "111122223333"
-    assert r["regions"] == ["ap-south-1", "us-east-1"]
+    assert r["regions"] == ["us-east-1"]
     assert "Secret" not in str(r) and "Token" not in str(r)
 
 

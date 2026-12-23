@@ -42,13 +42,13 @@
         ├── 对话 Agent、动效编辑器的 Opus 助手、反馈分析 ──▶ Bedrock（Claude Opus 5.5）
         ├── 配音 ──▶ Amazon Polly；字幕 ──▶ faster-whisper（本机 CPU）
         ├── 渲染（本机 CPU）：Playwright（Canvas 截图）、Remotion、three.js（3D 预演）、FFmpeg
+        ├── 图像、视频客户端（image.py、video.py）──▶ Microsoft Foundry（gpt-image-2.6-sunburst；Fal-Kling-V3-Pro、Fal-MiniMax-H3-Max）
         ├── GPU 客户端（gpu_ec2.py）──▶ S3：jobs/<模块>/in/<id>.json（任务）和结果
         │                                    │
         │                                    ▼
         │                        EC2 GPU worker（按需开机，每个模块最多一台）
-        │                          us-east-1：图像 Qwen-Image 2.1、音乐 YuE2-3B、
+        │                          us-east-1：音乐 YuE2-3B、
         │                                     数字人 InfiniteTalk / LongCat、图生 3D Hunyuan3D-2mini
-        │                          ap-south-1：视频 MiniMax H3
         │                          权重从同区域的 S3 桶 evp-models-<账号>-<区域> 拉取
         └── 本机数据目录 data/：作品、工作流运行和缓存、素材、对话、通知、设置
 ```
@@ -56,7 +56,7 @@
 设计原则：
 
 - **GPU 只跑生成模型。** 编排、Agent 调用、代码绘制、配音、字幕、渲染都在 CPU 上，常驻成本低。
-- **控制面在工作室这台机器上，GPU 按区域部署。** 每个模块一份配置（`infra/gpu_ec2/modules/<模块>.json`）写明区域、机型顺序和权重位置；视频按 MiniMax H3 许可证放在 ap-south-1（见第 4 节）。
+- **控制面在工作室这台机器上，GPU 按区域部署。** 每个模块一份配置（`infra/gpu_ec2/modules/<模块>.json`）写明区域、机型顺序和权重位置。图像和视频不走 GPU，走 Foundry（第 3 节）。
 - **所有生成都是异步任务。** 前端提交后拿到任务 ID，轮询进度。GPU 冷启动几分钟也不会让请求超时。
 - **用多少开多少。** GPU 有任务才开机，闲置 15 分钟自己终止，开机满 4 小时强制终止；设置页每个模块一张卡片，和 Muse Studio 设置页一致。
 
@@ -64,20 +64,21 @@
 
 | 模块 | 模型 | 许可证 | 建议机型 | 说明 |
 |---|---|---|---|---|
-| 图像 | [Qwen-Image 2.1](https://huggingface.co/Qwen/Qwen-Image-2.1)（7B DiT，FP8） | Qwen Research License | ml.g7.2xlarge（RTX PRO 4500，32 GB） | 文生图、编辑、透明 PNG，最多 10 张参考图 |
-| 视频 | [MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3)（GGUF Q8） | MiniMax H3 Community License | ml.g7.4xlarge | 画面和同步音频一次生成；社区实测单张 24 GB 卡可跑 |
+| 图像 | `gpt-image-2.6-sunburst`（Microsoft Foundry） | 按 Foundry 服务条款 | 无 GPU，托管 API | 文生图、编辑、透明 PNG；每分钟 1 次请求。见 [IMAGE.md](IMAGE.md) |
+| 视频 | `Fal-MiniMax-H3-Max`、`Fal-Kling-V3-Pro`（Microsoft Foundry，按请求选） | 按 Foundry 服务条款 | 无 GPU，托管 API | 文生视频、首帧图生视频，带音频。见 [VIDEO.md](VIDEO.md) |
 | 音乐 | [YuE2-3B](https://huggingface.co/m-a-p/YuE2-3B)（BF16） | CC BY-NC 4.0 | ml.g7.2xlarge | 歌词 + 风格 → 完整歌曲，48 kHz 立体声，附 ABC 乐谱 |
 | 数字人 | [InfiniteTalk](https://huggingface.co/MeiGen-AI/InfiniteTalk)（默认，Wan2.1-I2V-14B + 4 步 LoRA）、[LongCat-Video-Avatar 1.5](https://huggingface.co/meituan-longcat/LongCat-Video-Avatar-1.5) | Apache-2.0 / MIT | EC2 g7e.4xlarge（RTX PRO 6000 96 GB，128 GB 内存） | 人像 + 口播音频 → 口型同步的口播视频，一个镜像两个模型。设计、实测和选型见 [AVATAR.md](AVATAR.md) |
 
 **用途：个人、非商用（已确认，2026-11-03）。** 三个模型的许可证都不是 Apache/MIT，但都允许这个用途：
 
-- Qwen Research License 和 CC BY-NC 4.0 限制商用，个人非商用可以使用。YuE2 作者另外允许个人创作者出售生成的歌曲，但模型本身仍是非商用许可。
-- MiniMax H3 使用其社区许可证，部署前读一遍条款，确认个人使用没有额外限制。
+- 音乐模型的 CC BY-NC 4.0 限制商用，个人非商用可以使用。YuE2 作者另外允许个人创作者出售生成的歌曲，但模型本身仍是非商用许可。
 - 以后如果改为商用，必须重新评估这三个模型，或换成可商用的替代模型。
 
-每个模块都留一个 **演示模式**（返回预置样例，不调 GPU），用于前端开发和没有部署端点时的体验。
+图像和视频走 Foundry，无密钥认证（`DefaultAzureCredential`；本机先 `az login`），配置来自环境变量 `EVP_FOUNDRY_IMAGE_RESOURCE`、`EVP_FOUNDRY_VIDEO_RESOURCE`、`EVP_IMAGE_MODEL`、`EVP_VIDEO_MODEL`，资源名和端点不写进仓库。
 
-**在讲解视频里怎么用（2026-11-04 起）：** 三个模块都接进了工作室（[STUDIO.md](STUDIO.md)），每个都有自己的生成页（`/image`、`/video`、`/music`）。讲解任务里，插图做静态背景或半屏图，视频镜头（5 秒，ping-pong 循环到段落长度，逐帧抽成 JPEG 给 Canvas 画）做动态背景，YuE2 纯音乐做背景音乐。写完分镜就同时向三个 GPU 提交，冷启动（图像约 8 分钟、音乐约 9 分钟、视频约 12.5 分钟）和配音、写绘制代码重叠。任何一个模块失败都不会让任务失败：插图或镜头失败那一段就不用，音乐失败或检测到人声就改用曲库或合成垫乐。
+每个自部署模块都留一个 **演示模式**（返回预置样例，不调 GPU），用于前端开发和没有部署端点时的体验。
+
+**在讲解视频里怎么用（2026-11-04 起）：** 三个模块都接进了工作室（[STUDIO.md](STUDIO.md)），每个都有自己的生成页（`/image`、`/video`、`/music`）。图像和视频已迁到 Foundry（2026-12-23），不再启动 GPU。讲解任务里，插图做静态背景或半屏图，视频镜头（5 秒，ping-pong 循环到段落长度，逐帧抽成 JPEG 给 Canvas 画）做动态背景，YuE2 纯音乐做背景音乐。写完分镜就同时提交，图像和视频直接调 Foundry，音乐的 GPU 冷启动（约 9 分钟）和配音、写绘制代码重叠。任何一个模块失败都不会让任务失败：插图或镜头失败那一段就不用，音乐失败或检测到人声就改用曲库或合成垫乐。
 
 ## 4. 云上 GPU 部署与缩容到 0（阶段 2）
 
@@ -92,9 +93,9 @@ EC2 后端的做法（`server/app/gpu_ec2.py`，每个模块一份配置 `infra/
 - 没有实例时按配置的容量顺序启动一台（每个模块最多一台），实例空闲 15 分钟后自己关机。启动时设了“关机即终止”，所以闲置不花钱，也不留下磁盘。另有 4 小时硬上限。
 - 实例没有入站端口，不配密钥对，只用 IMDSv2。
 
-下面 SageMaker 的部分保留作记录和后备（g5/g4dn 这类老 GPU）。**2026-11-04 起所有 GPU 模块都跑在 EC2 上**：视频（MiniMax H3，ap-south-1，`modules/video.json`）、图像（Qwen-Image 2.1，us-east-1，`modules/image.json`）、音乐（YuE2-3B，us-east-1，`modules/music.json`）、数字人（InfiniteTalk / LongCat，us-east-1，`modules/avatar.json`，见 [AVATAR.md](AVATAR.md)）。图像和音乐的 SageMaker 端点已下线，代码保留。实测见 docs/VIDEO.md 第 8 节、docs/IMAGE.md 第 7a 节、docs/MUSIC.md 第 7a 节。worker 把结果里的 `*_b64` 字段和 `images` 列表存成 `out/<id>.<n>.<ext>`，结果 JSON 的 `files` 列出这些对象；容器名、docker 参数和输出扩展名都写在各模块配置里。
+下面 SageMaker 的部分保留作记录和后备（g5/g4dn 这类老 GPU）。**2026-11-04 起 GPU 模块都跑在 EC2 上；2026-12-23 起图像和视频改用 Foundry（见第 3 节），剩下**：音乐（YuE2-3B，us-east-1，`modules/music.json`）、数字人（InfiniteTalk / LongCat，us-east-1，`modules/avatar.json`，见 [AVATAR.md](AVATAR.md)）。音乐的 SageMaker 端点已下线，代码保留。实测见 docs/MUSIC.md 第 7a 节。worker 把结果里的 `*_b64` 字段和 `images` 列表存成 `out/<id>.<n>.<ext>`，结果 JSON 的 `files` 列出这些对象；容器名、docker 参数和输出扩展名都写在各模块配置里。
 
-权限：图像和音乐的测试沿用实例配置文件 `evp-video-builder`，加了内联策略 `evp-gpu-us-east-1`（读 us-east-1 桶、读写 `jobs/image-ec2/*` 和 `jobs/music-ec2/*`、拉 `evp/qwen-image` 和 `evp/yue2`）。长期用 `infra/gpu_ec2/grant_worker_role.sh` 创建三个模块共用的最小权限角色 `evp-gpu-worker`。这个脚本由管理员在 CloudShell 里运行，agent 不运行；运行后把三个配置里的 `instance_profile` 改成 `evp-gpu-worker`。
+权限：长期用 `infra/gpu_ec2/grant_worker_role.sh` 创建剩余 GPU 模块共用的最小权限角色。这个脚本由管理员在 CloudShell 里运行，agent 不运行；运行后把各配置里的 `instance_profile` 改成该角色的实例配置文件。
 
 ### 方案：SageMaker 异步推理端点
 

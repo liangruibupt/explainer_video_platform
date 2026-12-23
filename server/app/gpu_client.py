@@ -1,6 +1,6 @@
 """Shared helpers for studio clients of the self-managed EC2 GPU backend (gpu_ec2.py).
 
-Each module client (image.py, music.py, video.py) keeps one GpuEC2 per module and maps
+Each module client (music.py, avatar.py, mesh.py) keeps one GpuEC2 per module and maps
 its status to the shape the studio UI already reads.
 """
 import time
