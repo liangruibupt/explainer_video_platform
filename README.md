@@ -8,7 +8,7 @@
 |---|---|---|
 | 讲解视频 | 联网检索事实 → Opus 5.5 写旁白和分镜 → 按配音的词级时间让画面卡点 → 写绘制代码 → 统一检查、渲染、自动评估；Polly 旁白、逐字字幕、背景音乐和音效，FFmpeg 合成 MP4。Canvas 有快速（约 2 分钟、$1）和精细（样张 + 并行 sub-agent，约 11 分钟、$3.6）两种模式，12 个画风可选。三种渲染方式：Canvas、Remotion 动效卡、3D 白模预演 | [工作台](#讲解视频工作台)、[两种模式](docs/CANVAS_AGENTS.md#两种模式)、[画风预置](docs/CANVAS_PRESETS.md) |
 | 动效编辑 | Remotion 作品可以在剪映式编辑器里改文案、镜头和配音，Opus 助手按一句话改参数或重写一段画面 | [动效编辑器](#动效编辑器) |
-| 单独生成 | 图像（Qwen-Image 2.1）、视频（MiniMax H3）、音乐（YuE2-3B；Suno v6 可选）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
+| 单独生成 | 图像（gpt-image-2.6-sunburst）、视频（Fal-Kling-V3-Pro / Fal-MiniMax-H3-Max）、音乐（YuE2-3B；Suno v6 可选）、数字人（InfiniteTalk / LongCat）、图生 3D（Hunyuan3D-2mini） | [单独生成](#单独生成) |
 | 3D 网站 | 一个主题 + 可选的 3D 模型（Sketchfab CC 模型、素材库或上传的 GLB，也可以不用模型）→ 滚动叙事的电影感静态网站：Opus 规划每节的镜头和文案，sub-agent 并行写各节、截图自查，统一检查、评估、许可证页；可选录屏 MP4 和一键部署到 S3 + CloudFront。6 个风格预置。**已拆到独立仓库** | [cinematic-3d-site](https://github.com/liangruibupt/cinematic-3d-site)、[3D 网站](#3d-网站) |
 | 编排 | 节点图工作流：缓存、人工审核、候选数、拖拽编辑器，一句话让 Agent 生成或修改工作流 | [工作流](#工作流) |
 | 对话创作 | 说一句话出图、出 MV，再说「改成夜景」只重跑需要的节点；引导创作是同一个 Agent 的表单模式 | [对话与引导创作](#对话与引导创作) |
@@ -18,7 +18,7 @@
 
 平台分两层：
 - **基础版**：一个 agent skill（[skills/explainer-video-pipeline/](skills/explainer-video-pipeline/)）加一个本地网页工作室，只用 CPU 和 Bedrock / Polly，就能出讲解视频。
-- **生成模块**：五个自部署的开源模型，跑在平台自己启停的 EC2 GPU 上。可以单独用，也可以给讲解视频配插图、实拍镜头和背景音乐，或在工作流里串起来。
+- **生成模块**：图像和视频用 Microsoft Foundry 上的托管模型（无密钥认证，本机先 `az login`）；音乐、数字人、图生 3D 是自部署的开源模型，跑在平台自己启停的 EC2 GPU 上。可以单独用，也可以给讲解视频配插图、实拍镜头和背景音乐，或在工作流里串起来。
 
 ## 界面一览
 
@@ -45,7 +45,8 @@ scripts/studio.sh stop
 - 工作室只监听 `127.0.0.1`。从另一台电脑访问时，用 SSM 端口转发或 `ssh -L` 把 8765 端口转到本地。
 - 依赖（Python venv、Playwright Chromium、带 libass 的 FFmpeg、Node）和每个页面的用法见 [docs/STUDIO.md](docs/STUDIO.md)。
 - 只用基础版、不开工作室：按 [skills/explainer-video-pipeline/SKILL.md](skills/explainer-video-pipeline/SKILL.md) 的步骤，在 agent 里一句话出片。
-- 生成模块要先在 AWS 账户里准备 GPU 后端，见 [infra/gpu_ec2/](infra/gpu_ec2/) 和 [docs/DESIGN.md](docs/DESIGN.md) 第 4 节。
+- 图像和视频要设环境变量 `EVP_FOUNDRY_IMAGE_RESOURCE`、`EVP_FOUNDRY_VIDEO_RESOURCE`（可选 `EVP_IMAGE_MODEL`、`EVP_VIDEO_MODEL`），并用 `az login` 登录，见 [docs/STUDIO.md](docs/STUDIO.md)。
+- 音乐、数字人、图生 3D 要先在 AWS 账户里准备 GPU 后端，见 [infra/gpu_ec2/](infra/gpu_ec2/) 和 [docs/DESIGN.md](docs/DESIGN.md) 第 4 节。
 
 ## 平台架构
 
@@ -76,8 +77,8 @@ flowchart LR
   P & WF & CH & ME & FB & CA --> B[Bedrock<br/>Claude Opus 5.5]
   P & WF --> PO[Amazon Polly]
   G -->|任务 JSON + 结果| S3[(S3 任务队列<br/>和模型权重缓存)]
-  S3 --- E1[EC2 GPU worker<br/>图像 · 音乐 · 数字人 · 图生 3D<br/>us-east-1]
-  S3 --- E2[EC2 GPU worker<br/>视频 MiniMax H3<br/>ap-south-1]
+  S3 --- E1[EC2 GPU worker<br/>音乐 · 数字人 · 图生 3D<br/>us-east-1]
+  P & WF --> F[Microsoft Foundry<br/>图像 · 视频]
   FB -->|起草修改| GH[GitHub PR<br/>人工合并]
 ```
 
@@ -140,14 +141,14 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 
 | 页面 | 模型 | 能做什么 |
 |---|---|---|
-| 图像 | Qwen-Image 2.1 | 1080p 图片，16:9 / 9:16 / 1:1，可选透明背景 PNG。[docs/IMAGE.md](docs/IMAGE.md) |
-| AI 视频 | MiniMax H3 | 768p、5 秒、带声音的片子，16:9 或 9:16。[docs/VIDEO.md](docs/VIDEO.md) |
+| 图像 | gpt-image-2.6-sunburst | 1080p 图片，16:9 / 9:16 / 1:1，可选透明背景 PNG。[docs/IMAGE.md](docs/IMAGE.md) |
+| AI 视频 | Fal-Kling-V3-Pro / Fal-MiniMax-H3-Max（按请求选） | 5 秒左右的片子，16:9 或 9:16，可用首帧图。[docs/VIDEO.md](docs/VIDEO.md) |
 | 音乐 | YuE2-3B | 歌曲或纯音乐，48 kHz 立体声 FLAC，附乐谱。可写「编排说明」控制乐器和段落，不会被唱出来。[docs/MUSIC.md](docs/MUSIC.md) |
 | 音乐（可选） | Suno v6（闭源 SaaS） | 可选，目前只在设置页配置 API key 和服务地址，还不用来生成，背景音乐仍用 YuE2。Suno 没有公开的自助 API，key 来自合作伙伴计划或第三方网关。[docs/MUSIC.md §10](docs/MUSIC.md#10-suno备选未接入) |
 | 数字人 | InfiniteTalk（默认）、LongCat-Video-Avatar 1.5 | 一张人像（或参考视频）加口播稿（Polly 合成）或音频，生成口型同步、带头部和上半身动作的口播视频，480p / 720p，横屏或竖屏。超过 55 秒自动按句子分段再拼接。用于电商、商超口播和直播间预录片段，离线生成，不是实时直播。只用有权使用的人像。[docs/AVATAR.md](docs/AVATAR.md) |
-| 3D 模型（素材库） | Opus 参数化规格；Qwen-Image 概念图 + Hunyuan3D-2mini | 一句话写参数化规格（机械、建筑、示意结构），或图生 3D，或上传 GLB 后按目标尺寸缩放；都存成带真实尺寸的 GLB，生成 4 秒转台视频，查看器里可以拖动自由度滑块看联动。[docs/MESH.md](docs/MESH.md) |
+| 3D 模型（素材库） | Opus 参数化规格；图像模型概念图 + Hunyuan3D-2mini | 一句话写参数化规格（机械、建筑、示意结构），或图生 3D，或上传 GLB 后按目标尺寸缩放；都存成带真实尺寸的 GLB，生成 4 秒转台视频，查看器里可以拖动自由度滑块看联动。[docs/MESH.md](docs/MESH.md) |
 
-每个生成页顶部显示 GPU 状态：已就绪、启动中，或已缩到 0（提交后自动启动）。
+音乐、数字人、图生 3D 的页面顶部显示 GPU 状态：已就绪、启动中，或已缩到 0（提交后自动启动）；图像和视频页只显示服务是否可用。
 
 ### 工作流
 
@@ -192,15 +193,14 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 
 ### 云上 GPU
 
+- 以下只适用于音乐、数字人、图生 3D；图像和视频不再启动 GPU。
 - **EC2 优先**：新的、紧缺的 GPU（g6e、g7、g7e）跑在平台自己启停的 EC2 上，SageMaker 只用于 g5、g4dn 这类容量充足的机型。原因是 SageMaker 在孟买连续 5 次拿不到 g7e。
 - 有任务才开机，每个模块最多一台。按价格先试按需、再试 Spot，换可用区重试。Spot 被回收时，任务退回队列。
 - 空闲 15 分钟自动关机并终止，开机 4 小时强制关机，不留资源。
-- 机器没有 SSH 密钥和入站端口，用最小权限角色 `evp-gpu-worker`。
+- 机器没有 SSH 密钥和入站端口，用最小权限角色。
 
 | 模块 | 区域 | 实测机型 | 从 0 冷启动 | 已开机时 |
 |---|---|---|---|---|
-| 图像 | us-east-1 | Spot g7.2xlarge | 8.4 分钟 | 一张 71 秒 |
-| 视频 | ap-south-1（按 MiniMax H3 许可证的地区限制） | Spot g7e.4xlarge | 12.5 分钟 | 一条约 52 秒 |
 | 音乐 | us-east-1 | 按需 g5.2xlarge | 9 分钟 | 4 分钟纯音乐约 3 分钟 |
 | 数字人 | us-east-1 | Spot g7e.4xlarge | 13 分钟 | 480P 快速每秒视频约 27 秒（90 秒口播自动分 2 段，约 40 分钟）；竖屏 9:16 480P 约 24 秒 |
 | 图生 3D | us-east-1 | g7.2xlarge | 约 6 分钟 | 一个模型约 14 秒 |
@@ -240,7 +240,7 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 | [server/app/canvas/presets/](server/app/canvas/presets/) | 12 个画风预置：预置定义、缓存的 `style.json` + `kit.js`、预览图、生成脚本 `build_kits.py` |
 | [server/app/previs/](server/app/previs/) | 3D 白模预演：规划、参数化资产构建、镜头编译和检查、Remotion 工程 |
 | [infra/gpu_ec2/](infra/gpu_ec2/) | EC2 GPU 后端：模块配置、worker、控制脚本、最小权限角色脚本 |
-| [infra/image/](infra/image/)、[infra/video/](infra/video/)、[infra/music/](infra/music/) | 三个模块的推理容器；SageMaker 部署脚本作为 g5/g4dn 的备用方案 |
+| [infra/music/](infra/music/) | 音乐模块的推理容器；SageMaker 部署脚本作为 g5/g4dn 的备用方案 |
 | [infra/avatar/](infra/avatar/) | 数字人模块：一个镜像两个模型（InfiniteTalk、LongCat），权重拷贝、构建机、测评脚本 |
 | [infra/mesh/](infra/mesh/)、[infra/previs/](infra/previs/) | 图生 3D 容器、构建机、权重；3D 渲染的共享 Node 依赖和基准测试 |
 | [infra/motion/](infra/motion/) | 动效编辑器的安装脚本 |
@@ -264,10 +264,9 @@ Remotion 和 3D 预演的作品都留下一个完整的 Remotion 工程。作品
 本仓库代码使用 [MIT](LICENSE) 许可证。
 
 平台调用的模型各有自己的许可证，本平台按个人、非商用用途设计：
-- 图像模型 Qwen-Image 2.1：Qwen Research License，限制商用。
 - 音乐模型 YuE2-3B：CC BY-NC 4.0，限制商用。
-- 视频模型 MiniMax H3：MiniMax H3 Community License，授权地区不包括欧盟、英国、韩国和美国。
+- 图像和视频模型由 Microsoft Foundry 托管，按 Foundry 的服务条款使用。
 - 数字人模型 InfiniteTalk、Wan2.1：Apache-2.0；LongCat-Video-Avatar：MIT；4 步 lightx2v LoRA 的仓库没有写许可证，本项目只做个人、非商业使用。人像必须是本人、已同意的他人或 AI 生成的虚构人物；输出不加水印。
 - 图生 3D 模型 Hunyuan3D-2mini：[Tencent Hunyuan 3D 2.0 Community License](https://huggingface.co/tencent/Hunyuan3D-2/blob/main/LICENSE.txt)，授权地区不包括欧盟、英国和韩国。
 
-详见 [设计文档](docs/DESIGN.md) 第 3 节和 [docs/VIDEO.md](docs/VIDEO.md)。MIT 只覆盖本仓库的代码，不改变这些模型的许可条款。
+详见 [设计文档](docs/DESIGN.md) 第 3 节。MIT 只覆盖本仓库的代码，不改变这些模型的许可条款。

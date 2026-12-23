@@ -8,11 +8,11 @@
 - **作品详情**：实时显示制作步骤（用不到的步骤显示「跳过」）和分镜（用了 AI 插图、AI 镜头的段落有标记），完成后播放和下载 MP4；可以用同一主题重做、查看日志、删除。
 - **作品集**：已完成的作品。
 - **任务中心**：所有任务，包括正在制作和失败的。
-- **图像**：Qwen-Image 2.1 生成 1080p 图片（16:9、9:16、1:1，可选透明背景）。页面顶部显示 GPU 状态：已就绪、启动中、已缩到 0。设计和实测见 [IMAGE.md](IMAGE.md)。
-- **AI 视频**（`/video`）：MiniMax H3 生成 5 秒、768p、24 fps、带音轨的镜头（16:9 或 9:16，可设 seed），记录里直接播放。设计和实测见 [VIDEO.md](VIDEO.md)。
+- **图像**：`gpt-image-2.6-sunburst` 生成 1080p 图片（16:9、9:16、1:1，可选透明背景）。页面顶部显示服务是否可用。设计和实测见 [IMAGE.md](IMAGE.md)。
+- **AI 视频**（`/video`）：`Fal-MiniMax-H3-Max` 或 `Fal-Kling-V3-Pro`（按请求选）生成 5 秒左右、带音轨的镜头（16:9 或 9:16），记录里直接播放。设计和实测见 [VIDEO.md](VIDEO.md)。
 - **音乐**（`/music`）：YuE2-3B 按风格和歌词生成 48 kHz 立体声 FLAC，附 ABC 乐谱。「纯音乐」开关把歌词换成 `[Intro] [Instrumental] [Outro]`，并在风格末尾补上 `ambient, no drums, instrumental, no vocals`；可选 cot（full / off）和 seed。纯音乐长度 4–5 分钟，不能指定。「编排说明」（可选，中英文都行）写乐器怎么进、段落怎么发展，由 Opus 转成英文风格词拼进风格里（纯音乐时 `instrumental, no vocals` 仍放在最后），不会进歌词，所以不会被唱出来；生成记录里显示实际发给模型的风格词。见 [MUSIC.md](MUSIC.md)。
 - **数字人**（`/avatar`）：一张人像（上传、素材库、或图像页的生成结果；也可以用一段参考视频）加一段口播，生成口型同步、带表情和上半身动作的口播视频，用于电商口播、商超口播和直播间预录片段（离线生成，不是实时直播）。声音可以写口播稿让 Polly 合成（默认 Zhiyu），也可以上传音频。场景（直播间带货、超市货架口播、门店促销、产品特写讲解）给出默认的英文场景描述。模型默认 InfiniteTalk（标「推荐」），可选 LongCat-Video-Avatar 1.5；清晰度 480p / 720p，快速模式（4 步）或完整质量。提交前页面按 `avatar.json` 的 `render_s_per_s`、`cold_min`（13 分钟）、`usd_per_hour` 估算生成时间和费用。只能用有权使用的人像，输出不加水印。设计和实测见 [AVATAR.md](AVATAR.md)。
-- 四个生成页顶部都有 GPU 状态（已就绪、启动中、未运行），GPU 是平台自己启停的 EC2 实例，空闲 15 分钟自己关机。
+- 音乐、数字人、图生 3D 页顶部有 GPU 状态（已就绪、启动中、未运行），GPU 是平台自己启停的 EC2 实例，空闲 15 分钟自己关机。图像和视频走 Foundry，没有 GPU 冷启动。
 - **工作流**（`/workflow`）：用节点图编排生成步骤。快捷开始有四个模板（一句话做 MV、科普讲解视频（AI 插图 + AI 背景音乐）、封面图、商品口播（数字人）），也可以用一句话让 Agent 生成工作流，或在右侧「AI 助手」里用一句话改图。点节点改参数，运行时每个节点实时显示状态和用时；上游结果有缓存，改了下游参数重跑时上游不再调 GPU；人工审核节点暂停等批准或打回，失败的节点可以单独重跑。GPU 生成节点（图像、视频、音乐）可以设「候选数」2–4：按 seed、seed+1… 各生成一个，节点暂停等你选一个往下走。选过之后，重跑时如果这几个候选全都来自缓存、和上次选的是同一组（同样的候选缓存键、同样的顺序），就直接沿用上次选的那个，节点备注写「沿用上次的选择：候选 k（seed s）」，不再暂停，也不发「待审核」通知；只要有一个候选是新生成的（比如候选数从 2 改成 3），或者这一组还没人选过，照旧暂停等你选。想换一个：在节点上点「重新选候选」（就是单独重跑这个节点），它会先忘掉这一组的选择，候选都从缓存取，再暂停等你选。选择只在人工审核时记下，存在 `data/wf_cache/_choices/<候选缓存键的哈希>.json`。见 [WORKFLOW.md](WORKFLOW.md)。
 
 ## 一个任务做了什么
@@ -20,8 +20,8 @@
 | 步骤 | 做法 |
 |---|---|
 | 写分镜 | Bedrock 上的 Opus 5.5（`us.anthropic.claude-opus-5-5`）把主题拆成 5–8 段：标题、旁白、画面描述、音效 |
-| 生成插图（可选） | 工作台「AI 插图」选 2 或 4 张时，分镜会给最适合配图的几段写图像提示词和位置（整幅背景、左半或右半）。写完分镜立刻向图像端点提交，和配音、字幕同时进行，所以 GPU 冷启动的约 8 分钟大多被并行掉。绘制代码通过 `T.img[段落id]` 使用图片，并加轻微推近动画。某张图失败只会让那一段不用图，不影响出片 |
-| 生成视频镜头（可选） | 工作台「AI 视频镜头」选 1 或 2 段时，分镜会给最需要实拍画面的段落（地点、机器、自然风光；不会是标题卡、图表或流程）写一个英文镜头提示词。写完分镜立刻向视频 GPU（ap-south-1，冷启动约 12.5 分钟）提交，和插图、音乐、配音同时进行。拿到 5 秒的片后：按画面尺寸放大裁切（cover）、去掉原音轨，正放再倒放（ping-pong）循环到这一段的长度，存成 `clip_<段落id>.mp4`，再按 30 fps 抽成 `clip_<段落id>/00001.jpg…`（JPEG q3）。页面框架的 `seek()` 每帧先加载对应的 JPEG（相对 `index.html` 的路径，capture 用 `file://` 打开），设为 `T.clipFrame` 后再调 `draw()`；绘制代码先把它铺满画面，再加一层半透明暗色衬底，文字和简图画在上面。某段失败只会让那一段不用镜头 |
+| 生成插图（可选） | 工作台「AI 插图」选 2 或 4 张时，分镜会给最适合配图的几段写图像提示词和位置（整幅背景、左半或右半）。写完分镜立刻向图像模型提交，和配音、字幕同时进行。绘制代码通过 `T.img[段落id]` 使用图片，并加轻微推近动画。某张图失败只会让那一段不用图，不影响出片 |
+| 生成视频镜头（可选） | 工作台「AI 视频镜头」选 1 或 2 段时，分镜会给最需要实拍画面的段落（地点、机器、自然风光；不会是标题卡、图表或流程）写一个英文镜头提示词。写完分镜立刻向视频模型提交，和插图、音乐、配音同时进行。拿到 5 秒的片后：按画面尺寸放大裁切（cover）、去掉原音轨，正放再倒放（ping-pong）循环到这一段的长度，存成 `clip_<段落id>.mp4`，再按 30 fps 抽成 `clip_<段落id>/00001.jpg…`（JPEG q3）。页面框架的 `seek()` 每帧先加载对应的 JPEG（相对 `index.html` 的路径，capture 用 `file://` 打开），设为 `T.clipFrame` 后再调 `draw()`；绘制代码先把它铺满画面，再加一层半透明暗色衬底，文字和简图画在上面。某段失败只会让那一段不用镜头 |
 | 生成背景音乐（音乐选「AI 生成」时） | 分镜同时返回一行英文 `music_style`（以 `ambient, no drums, instrumental, no vocals` 结尾），写完分镜立刻向音乐 GPU（us-east-1，冷启动约 9 分钟）提交：歌词只有段落标签，`cot=full`。生成后用 faster-whisper（small）转写，转写出词（单独一个 “You” 不算）就换 seed、`cot=off` 再试一次；还不行或失败，主题是中国古典风格时改用曲库古琴，否则用合成垫乐，并在步骤备注里写明。步骤备注和作品页显示最终用的音乐来源 |
 | 合成旁白 | `narrate.py` 用 Polly 逐段合成，每段的帧数由真实语音长度决定。合成前把旁白转成 SSML：`pronounce.json` 里的多音字按拼音读（如 调优 tiáo），英文词按英语读，2–5 个大写字母的缩写逐个字母读（如 TTFT、TPOT）。字幕仍用原文 |
 | 写绘制代码 | 每一段单独调用一次 Opus 5.5，最多 4 段并行，各写一个 Canvas 2D 的 `draw()` 函数；服务端把它们装进固定的页面框架 |
@@ -186,7 +186,7 @@ Canvas sub-agent 流程的接口：`POST /api/jobs/{id}/sample-review`（`{"acti
 
 数字人页的接口：`GET /api/avatar/status`（GPU 状态，另带 `default_model`、`render_s_per_s`、`cold_min`、`usd_per_hour`），`GET /api/avatars/options`（模型、声音、场景、上限），`GET /api/avatars/estimate`（`script` 或 `seconds`、`model`、`size`、`fast`），`POST /api/avatars`（multipart 或 JSON：人像只选一个来源 `portrait` 文件 / `portrait_asset_id` / `image_id`+`image_index` / `ref_video` / `ref_video_asset_id`；声音只选一个 `script`+`voice` / `audio` / `audio_asset_id`；另有 `scene`、`prompt`、`model`（空 = 默认）、`size`=`480`/`720`、`fast`、`seed`、`title`），`GET /api/avatars`、`GET /api/avatars/{id}`、`GET /api/avatars/{id}/video.mp4`（还有 `poster.jpg`、`portrait.png`、`audio.wav`），`DELETE /api/avatars/{id}`。记录存在 `data/avatars/`，也会出现在任务中心。
 
-工作流节点：`tts.polly`（文本 → wav，参数 `voice`）和 `avatar.infinitetalk`（`audio` + `portrait` 或 `ref_video` → 视频，参数 `model`、`prompt`、`size`、`fast`、`seed`，runner `gpu:avatar`）。模板 `wf_product_pitch`「商品口播（数字人）」：商品介绍 → Agent 写 30–60 秒口播稿 → 人工审核 → Polly → 人像（默认 Qwen-Image 生成 9:16，可换成 `input.asset` 用素材库人像）→ 数字人 → 人工审核 → 保存。两个审核都可以在任务中心批准。
+工作流节点：`tts.polly`（文本 → wav，参数 `voice`）和 `avatar.infinitetalk`（`audio` + `portrait` 或 `ref_video` → 视频，参数 `model`、`prompt`、`size`、`fast`、`seed`，runner `gpu:avatar`）。模板 `wf_product_pitch`「商品口播（数字人）」：商品介绍 → Agent 写 30–60 秒口播稿 → 人工审核 → Polly → 人像（默认图像模型生成 9:16，可换成 `input.asset` 用素材库人像）→ 数字人 → 人工审核 → 保存。两个审核都可以在任务中心批准。
 
 工作流的接口：`GET /api/workflows/nodes`（节点声明）、`GET /api/workflows/templates`、`GET/POST /api/workflows`（保存的工作流，`data/workflows/`）、`POST /api/workflows/validate`、`POST /api/workflows/generate`（`prompt`）、`POST /api/workflows/edit`（`workflow`、`instruction`）、`POST /api/wf_runs`（`workflow`）、`GET /api/wf_runs[/{id}]`、`POST /api/wf_runs/{id}/review`（`node_id`、`decision`=`approve`/`reject`、`note`，有候选时批准要带 `choice`）、`POST /api/wf_runs/{id}/retry`（`node_id`）、`GET /api/wf_runs/{id}/file`。运行记录在 `data/wf_runs/`，节点缓存在 `data/wf_cache/`。完整说明见 [WORKFLOW.md](WORKFLOW.md)。
 
@@ -194,7 +194,7 @@ Canvas sub-agent 流程的接口：`POST /api/jobs/{id}/sample-review`（`{"acti
 
 ## 示例
 
-**实测：AI 插图 + AI 视频镜头 + AI 音乐（2026-11-04）。** 主题「西湖为什么被称为人间天堂：苏堤、白堤和西湖十景」，约 60 秒、16:9、逐字字幕、插图 1、镜头 1、音乐 AI，三个 GPU 都从 0 冷启动。成片 60.65 秒，总用时 18.5 分钟（1111 秒）。
+**实测：AI 插图 + AI 视频镜头 + AI 音乐（2026-11-04，当时图像和视频还是自部署 GPU，现已改用 Foundry，下面的 GPU 冷启动数据只作历史记录）。** 主题「西湖为什么被称为人间天堂：苏堤、白堤和西湖十景」，约 60 秒、16:9、逐字字幕、插图 1、镜头 1、音乐 AI，三个 GPU 都从 0 冷启动。成片 60.65 秒，总用时 18.5 分钟（1111 秒）。
 
 | 步骤 | 开始（秒） | 用时（秒） | 备注 |
 |---|---|---|---|
@@ -238,6 +238,12 @@ scripts/studio.sh stop
 | `EVP_TOOLS` | `~/.cache/explainer-video` | ffmpeg、venv 所在目录 |
 | `EVP_PYTHON` | `$EVP_TOOLS/venv/bin/python` | 运行 skill 脚本的 Python |
 | `EVP_DATA` | `data/` | 任务和作品存放目录（已在 `.gitignore`） |
+| `EVP_FOUNDRY_IMAGE_RESOURCE` | 无 | 托管图像部署的 Foundry 资源名；不设则图像显示「不可用」 |
+| `EVP_FOUNDRY_VIDEO_RESOURCE` | 无 | 托管视频部署的 Foundry 资源名；不设则视频显示「不可用」 |
+| `EVP_IMAGE_MODEL` | `gpt-image-2.6-sunburst` | 图像部署名 |
+| `EVP_VIDEO_MODEL` | `Fal-MiniMax-H3-Max` | 默认视频部署，也可用 `Fal-Kling-V3-Pro` |
+
+图像和视频只用无密钥认证（`DefaultAzureCredential`，没有 API key）：本机运行前先 `az login`；部署的机器用它自己的托管身份。资源名只放在环境变量里，不写进仓库。
 
 前端开发：`cd web && npm run dev`，打开 `http://127.0.0.1:5173`，`/api` 会转发到 8765。
 
@@ -248,7 +254,7 @@ scripts/studio.sh stop
 | `server/app/main.py` | HTTP 接口：`/api/jobs` 的创建、列表、详情、删除，作品文件下载，前端页面 |
 | `server/app/pipeline.py` | 按步骤运行一个任务，状态写在 `data/jobs/<id>/job.json` |
 | `server/app/llm.py` | 调用 Opus 5.5 写分镜和每一段的绘制代码 |
-| `server/app/image.py`、`video.py`、`music.py`、`avatar.py` | 四个 GPU 模块的客户端（`status()`、`generate()`），共用 `gpu_client.py` 和 `gpu_ec2.py` |
+| `server/app/image.py`、`video.py`、`music.py`、`avatar.py` | 图像、视频（Foundry 客户端，无密钥）和音乐、数字人（GPU 客户端，共用 `gpu_client.py` 和 `gpu_ec2.py`）的客户端（`status()`、`generate()`） |
 | `server/app/avatar_api.py`、`avatar_node.py` | 数字人页的接口和生成记录；`tts.polly`、`avatar.infinitetalk` 两个工作流节点 |
 | `server/app/images.py`、`media.py` | 图像页、视频页、音乐页的生成记录 |
 | `server/app/previs/` | 3D 白模预演：`plan.py` 规划、`assets_build.py` 资产构建、`shots.py` 镜头编译和渲染、`job.py` 任务里的 previs 步骤、`js/` Node 命令行（`core/` 表达式和骨架、`asset/`、`shot/`） |

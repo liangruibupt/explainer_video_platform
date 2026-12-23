@@ -1,0 +1,58 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit: 0 (done earlier, no output)
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py
+........................................................................ [ 66%]
+.....................................                                    [100%]
+109 passed in 9.48s
+exit: 0
+
+$ grep -rn "gpu_ec2\|GpuEC2" server/app
+server/app/gpu_client.py:1:"""Shared helpers for studio clients of the self-managed EC2 GPU backend (gpu_ec2.py).
+server/app/gpu_client.py:3:Each module client (music.py, avatar.py, mesh.py) keeps one GpuEC2 per module and maps
+server/app/gpu_client.py:8:from .gpu_ec2 import GpuEC2, NoCapacity
+server/app/gpu_client.py:12:# GpuEC2.status() state -> studio state (ready|starting|idle|failed|unavailable)
+server/app/gpu_client.py:17:def gpu(module: str) -> GpuEC2:
+server/app/gpu_client.py:19:        _gpus[module] = GpuEC2(module)
+server/app/mesh_api.py:255:        raise HTTPException(503, "图生 3D 未部署：缺少 infra/gpu_ec2/modules/mesh.json")
+server/app/music.py:3:Worker config: infra/gpu_ec2/modules/music.json. Request/response fields follow
+server/app/settings/aws.py:4:AWS calls. The only write actions are GpuEC2.ensure_running() and GpuEC2.stop().
+server/app/settings/aws.py:14:from ..gpu_ec2 import MODULES, GpuEC2
+server/app/settings/aws.py:38:def gpu(module: str) -> GpuEC2:
+server/app/settings/aws.py:40:        _gpus[module] = GpuEC2(module)
+server/app/settings/api.py:4:against infra/gpu_ec2/modules/*.json, only GpuEC2.ensure_running()/stop() are called) and
+server/app/settings/api.py:13:from ..gpu_ec2 import NoCapacity
+server/app/gpu_ec2.py:5:GPUs (g5, g4dn). Each module has a JSON config, e.g. infra/gpu_ec2/modules/music.json.
+server/app/gpu_ec2.py:7:    gpu = GpuEC2("music")
+server/app/gpu_ec2.py:13:The instance runs infra/gpu_ec2/worker/{bootstrap.sh,worker.py} from user-data. It
+server/app/gpu_ec2.py:24:MODULES = ROOT / "infra" / "gpu_ec2" / "modules"
+server/app/gpu_ec2.py:25:WORKER = ROOT / "infra" / "gpu_ec2" / "worker"
+server/app/gpu_ec2.py:38:class GpuEC2:
+server/app/avatar.py:3:Contract: docs/AVATAR_CONTRACT.md. Worker config: infra/gpu_ec2/modules/avatar.json (written
+server/app/avatar.py:27:from .gpu_ec2 import MODULES
+server/app/avatar.py:80:                    error="未部署：缺少 infra/gpu_ec2/modules/avatar.json")
+server/app/avatar.py:287:        raise RuntimeError("数字人 GPU 模块未部署：缺少 infra/gpu_ec2/modules/avatar.json")
+server/app/mesh.py:4:Worker config: infra/gpu_ec2/modules/mesh.json. generate() queues a job in S3, starts the
+server/app/mesh.py:19:from .gpu_ec2 import MODULES
+server/app/mesh.py:75:                    error="未部署：缺少 infra/gpu_ec2/modules/mesh.json")
+server/app/mesh.py:166:        raise RuntimeError("图生 3D 未部署：缺少 infra/gpu_ec2/modules/mesh.json")
+server/app/workflows/validate.py:13:MODULES_DIR = Path(__file__).resolve().parents[3] / "infra" / "gpu_ec2" / "modules"
+server/app/workflows/validate.py:19:    """GPU modules with a worker config (infra/gpu_ec2/modules/<m>.json)."""
+server/app/workflows/validate.py:221:                                    "(infra/gpu_ec2/modules)"})
+server/app/workflows/agent.py:113:    infra/gpu_ec2/modules/avatar.json (default model, 480 fast); fallbacks when absent."""
+exit: 0
+
+$ ls infra infra/gpu_ec2/modules
+infra:
+avatar
+budget
+gpu_ec2
+mesh
+motion
+music
+previs
+websearch
+
+infra/gpu_ec2/modules:
+avatar.json
+mesh.json
+music.json

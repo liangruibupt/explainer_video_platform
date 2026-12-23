@@ -349,8 +349,8 @@ def test_node_errors(tmp_path):
 
 def test_module_config_shape():
     cfg = json.loads((MODULES / "mesh.json").read_text())
-    img = json.loads((MODULES / "image.json").read_text())
-    assert set(img) - {"_doc"} <= set(cfg)
+    music = json.loads((MODULES / "music.json").read_text())
+    assert set(music) - {"_doc"} <= set(cfg)
     assert cfg["module"] == "mesh" and cfg["jobs_prefix"] == "jobs/mesh-ec2/"
     assert cfg["name"] == "evp-mesh-worker" and cfg["tags"] == {"project": "explainer-video",
                                                                 "module": "mesh"}
