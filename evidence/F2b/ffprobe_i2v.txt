@@ -1,0 +1,5 @@
+codec_type=video
+width=1920
+height=1080
+codec_type=audio
+duration=3.041814
