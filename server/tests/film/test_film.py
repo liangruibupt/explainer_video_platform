@@ -104,3 +104,15 @@ def test_particle_math_js():
     js = Path(cli.JS) / "src"
     r = subprocess.run([node, "--test", str(js / "fieldmath.test.mjs")], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_ch5_math_js():
+    """Unit tests for the Ch5 math (preferential attachment, force layout, Kuramoto phase locking, iris, camera)."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    assert node, "node is required for the film JS tests"
+    js = Path(cli.JS) / "src"
+    r = subprocess.run([node, "--test", str(js / "netmath.test.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

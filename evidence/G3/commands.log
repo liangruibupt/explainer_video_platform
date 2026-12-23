@@ -1,0 +1,15 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit=0
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film
+........................................................................ [ 49%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+145 passed in 11.72s
+exit=0
+$ cd server && python -m app.film render ch5  (exit=0, 146 s wall, concurrency 2)
+$ ffprobe ch5.mp4
+width=1920
+height=1080
+r_frame_rate=30/1
+duration=15.000000
+nb_read_frames=450
