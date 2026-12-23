@@ -20,3 +20,4 @@ node_modules/
 __pycache__/
 *.pyc
 .DS_Store
+server/app/film/js/node_modules

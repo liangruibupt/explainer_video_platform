@@ -1,0 +1,169 @@
+{
+  "fps": 30,
+  "total_duration": 90,
+  "style": {
+    "palette": {
+      "void": "#04060d",
+      "nebula": "#3b2a7a",
+      "plasma": "#ff7a3c",
+      "ice": "#7fd8ff",
+      "gold": "#ffd36b"
+    },
+    "lens": "anamorphic 35mm, shallow depth of field, slow dolly",
+    "grain": "fine 35mm film grain, subtle halation"
+  },
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "Big Bang and particle expansion",
+      "start": 0,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch1-s1",
+          "start": 0,
+          "duration": 15,
+          "kind": "code"
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "title": "Galaxies and star formation",
+      "start": 15,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch2-s1",
+          "start": 15,
+          "duration": 15,
+          "kind": "code"
+        }
+      ]
+    },
+    {
+      "id": "ch3",
+      "title": "Birth of Earth and the evolution of life",
+      "start": 30,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch3-s1",
+          "start": 30,
+          "duration": 8,
+          "kind": "ai",
+          "model": "Fal-Kling-V3-Pro",
+          "keyframe_prompt": "PLACEHOLDER: Birth of Earth and the evolution of life, shot 1",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+        },
+        {
+          "id": "ch3-s2",
+          "start": 38,
+          "duration": 7,
+          "kind": "ai",
+          "model": "Fal-MiniMax-H3-Max",
+          "keyframe_prompt": "PLACEHOLDER: Birth of Earth and the evolution of life, shot 2",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+        }
+      ]
+    },
+    {
+      "id": "ch4",
+      "title": "Human civilization and rising cities",
+      "start": 45,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch4-s1",
+          "start": 45,
+          "duration": 8,
+          "kind": "ai",
+          "model": "Fal-Kling-V3-Pro",
+          "keyframe_prompt": "PLACEHOLDER: Human civilization and rising cities, shot 1",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+        },
+        {
+          "id": "ch4-s2",
+          "start": 53,
+          "duration": 7,
+          "kind": "ai",
+          "model": "Fal-MiniMax-H3-Max",
+          "keyframe_prompt": "PLACEHOLDER: Human civilization and rising cities, shot 2",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+        }
+      ]
+    },
+    {
+      "id": "ch5",
+      "title": "Digital networks and AI awakening",
+      "start": 60,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch5-s1",
+          "start": 60,
+          "duration": 15,
+          "kind": "code"
+        }
+      ]
+    },
+    {
+      "id": "ch6",
+      "title": "Future AI civilization and space exploration",
+      "start": 75,
+      "duration": 15,
+      "shots": [
+        {
+          "id": "ch6-s1",
+          "start": 75,
+          "duration": 8,
+          "kind": "ai",
+          "model": "Fal-Kling-V3-Pro",
+          "keyframe_prompt": "PLACEHOLDER: Future AI civilization and space exploration, shot 1",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+        },
+        {
+          "id": "ch6-s2",
+          "start": 83,
+          "duration": 7,
+          "kind": "ai",
+          "model": "Fal-MiniMax-H3-Max",
+          "keyframe_prompt": "PLACEHOLDER: Future AI civilization and space exploration, shot 2",
+          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "ch1",
+      "to": "ch2",
+      "type": "particle_dissolve",
+      "duration": 1.0
+    },
+    {
+      "from": "ch2",
+      "to": "ch3",
+      "type": "push_through",
+      "duration": 1.0
+    },
+    {
+      "from": "ch3",
+      "to": "ch4",
+      "type": "match_cut",
+      "duration": 0.5
+    },
+    {
+      "from": "ch4",
+      "to": "ch5",
+      "type": "data_dissolve",
+      "duration": 1.0
+    },
+    {
+      "from": "ch5",
+      "to": "ch6",
+      "type": "crossfade",
+      "duration": 1.0
+    }
+  ]
+}

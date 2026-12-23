@@ -1,0 +1,61 @@
+"""CLI: cd server && python -m app.film plan | render <chapter> | assemble"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from app.film import assemble as asm
+from app.film import timeline
+from app.remotion.render import BASE, link_base
+
+JS = Path(__file__).parent / "js"
+NODE22 = Path("/opt/node22/bin")
+
+
+def render_cmd(chapter: str, out: Path, concurrency: int) -> list:
+    comp = chapter.capitalize()  # ch1 -> Ch1
+    return [str(BASE / "node_modules" / ".bin" / "remotion"), "render", "src/index.ts", comp,
+            str(out), f"--concurrency={concurrency}", "--log=error"]
+
+
+def render(chapter: str) -> Path:
+    tl = timeline.load()
+    if chapter not in timeline.code_chapters(tl):
+        raise SystemExit(f"{chapter} is not a code chapter (code chapters: "
+                         f"{', '.join(timeline.code_chapters(tl))})")
+    out = timeline.film_home() / "renders" / f"{chapter}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    link_base(JS)
+    env = dict(os.environ)
+    if NODE22.is_dir():  # system Node can be too old on the VMs
+        env["PATH"] = f"{NODE22}{os.pathsep}{env['PATH']}"
+    conc = int(os.environ.get("EVP_REMOTION_CONCURRENCY", "2"))
+    subprocess.run(render_cmd(chapter, out, conc), cwd=JS, env=env, check=True)
+    return out
+
+
+def main(argv: list | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m app.film")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("plan")
+    sub.add_parser("assemble")
+    sub.add_parser("render").add_argument("chapter")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "plan":
+            print(timeline.format_plan(timeline.load()))
+        elif args.cmd == "render":
+            print(render(args.chapter))
+        else:
+            print(asm.assemble(timeline.load(), timeline.film_home()))
+    except timeline.TimelineError as e:
+        print(f"invalid timeline: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

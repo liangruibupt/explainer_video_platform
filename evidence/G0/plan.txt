@@ -1,0 +1,21 @@
+film: 90 s at 30 fps, 6 chapters
+ch1    0.0- 15.0  Big Bang and particle expansion
+    ch1-s1    0.0 +15s  code
+    -> particle_dissolve (1s) into ch2
+ch2   15.0- 30.0  Galaxies and star formation
+    ch2-s1   15.0 +15s  code
+    -> push_through (1s) into ch3
+ch3   30.0- 45.0  Birth of Earth and the evolution of life
+    ch3-s1   30.0 +8s  ai model=Fal-Kling-V3-Pro
+    ch3-s2   38.0 +7s  ai model=Fal-MiniMax-H3-Max
+    -> match_cut (0.5s) into ch4
+ch4   45.0- 60.0  Human civilization and rising cities
+    ch4-s1   45.0 +8s  ai model=Fal-Kling-V3-Pro
+    ch4-s2   53.0 +7s  ai model=Fal-MiniMax-H3-Max
+    -> data_dissolve (1s) into ch5
+ch5   60.0- 75.0  Digital networks and AI awakening
+    ch5-s1   60.0 +15s  code
+    -> crossfade (1s) into ch6
+ch6   75.0- 90.0  Future AI civilization and space exploration
+    ch6-s1   75.0 +8s  ai model=Fal-Kling-V3-Pro
+    ch6-s2   83.0 +7s  ai model=Fal-MiniMax-H3-Max
