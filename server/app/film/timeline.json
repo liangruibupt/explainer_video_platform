@@ -53,8 +53,8 @@
           "duration": 8,
           "kind": "ai",
           "model": "Fal-Kling-V3-Pro",
-          "keyframe_prompt": "PLACEHOLDER: Birth of Earth and the evolution of life, shot 1",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+          "keyframe_prompt": "A young molten Earth under a black sky, glowing lava oceans cooling into dark crust, a huge pale Moon rising on the horizon",
+          "motion_prompt": "Slow dolly forward over the cooling lava surface as the Moon climbs, drifting embers"
         },
         {
           "id": "ch3-s2",
@@ -62,8 +62,8 @@
           "duration": 7,
           "kind": "ai",
           "model": "Fal-MiniMax-H3-Max",
-          "keyframe_prompt": "PLACEHOLDER: Birth of Earth and the evolution of life, shot 2",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+          "keyframe_prompt": "Primordial shallow sea lit by sun shafts, glowing early microbial life and a first fish-like creature drifting through the water",
+          "motion_prompt": "Gentle drift through the sunlit water, particles floating, the creature swims slowly past"
         }
       ]
     },
@@ -79,8 +79,8 @@
           "duration": 8,
           "kind": "ai",
           "model": "Fal-Kling-V3-Pro",
-          "keyframe_prompt": "PLACEHOLDER: Human civilization and rising cities, shot 1",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+          "keyframe_prompt": "Dawn over an early river-valley settlement, mud-brick houses, farmers and smoke from hearths, a ziggurat in the distance",
+          "motion_prompt": "Slow crane up over the settlement as the sun rises and smoke curls"
         },
         {
           "id": "ch4-s2",
@@ -88,8 +88,8 @@
           "duration": 7,
           "kind": "ai",
           "model": "Fal-MiniMax-H3-Max",
-          "keyframe_prompt": "PLACEHOLDER: Human civilization and rising cities, shot 2",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+          "keyframe_prompt": "A vast modern megacity at dusk, glass towers and elevated highways with streaming light trails, warm gold windows",
+          "motion_prompt": "Slow aerial push forward between towers, traffic light trails flowing below"
         }
       ]
     },
@@ -119,8 +119,8 @@
           "duration": 8,
           "kind": "ai",
           "model": "Fal-Kling-V3-Pro",
-          "keyframe_prompt": "PLACEHOLDER: Future AI civilization and space exploration, shot 1",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 1"
+          "keyframe_prompt": "A sleek orbital city ring around Earth, autonomous drones and glowing data conduits, ice-blue and gold light",
+          "motion_prompt": "Slow orbit around the ring, drones gliding past, lights pulsing gently"
         },
         {
           "id": "ch6-s2",
@@ -128,8 +128,8 @@
           "duration": 7,
           "kind": "ai",
           "model": "Fal-MiniMax-H3-Max",
-          "keyframe_prompt": "PLACEHOLDER: Future AI civilization and space exploration, shot 2",
-          "motion_prompt": "PLACEHOLDER: slow camera move, shot 2"
+          "keyframe_prompt": "A lone starship crossing a luminous nebula toward a distant ringed planet, plasma-orange engine glow",
+          "motion_prompt": "Slow tracking shot following the starship as it glides through the nebula"
         }
       ]
     }

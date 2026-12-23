@@ -1,0 +1,48 @@
+{
+  "cap": 90.0,
+  "total": 45.0,
+  "entries": [
+    {
+      "shot": "ch3-s1",
+      "model": "Fal-Kling-V3-Pro",
+      "seconds": 8.0,
+      "hash": "0c3c98161ff91fb5",
+      "at": "2026-12-23T11:24:55Z"
+    },
+    {
+      "shot": "ch3-s2",
+      "model": "Fal-MiniMax-H3-Max",
+      "seconds": 7.0,
+      "hash": "8b897fca5b2f681b",
+      "at": "2026-12-23T11:34:11Z"
+    },
+    {
+      "shot": "ch4-s1",
+      "model": "Fal-Kling-V3-Pro",
+      "seconds": 8.0,
+      "hash": "577f9f9f0d8da891",
+      "at": "2026-12-23T11:36:27Z"
+    },
+    {
+      "shot": "ch4-s2",
+      "model": "Fal-MiniMax-H3-Max",
+      "seconds": 7.0,
+      "hash": "d31faa2e7c5596f6",
+      "at": "2026-12-23T11:47:25Z"
+    },
+    {
+      "shot": "ch6-s1",
+      "model": "Fal-Kling-V3-Pro",
+      "seconds": 8.0,
+      "hash": "9348c6f0b41701a0",
+      "at": "2026-12-23T11:49:43Z"
+    },
+    {
+      "shot": "ch6-s2",
+      "model": "Fal-MiniMax-H3-Max",
+      "seconds": 7.0,
+      "hash": "0441da704397d1c2",
+      "at": "2026-12-23T11:59:26Z"
+    }
+  ]
+}
