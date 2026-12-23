@@ -92,3 +92,15 @@ def test_render_rejects_ai_chapter():
 def test_plan_prints(capsys):
     assert cli.main(["plan"]) == 0
     assert "ch3-s2" in capsys.readouterr().out
+
+
+def test_particle_math_js():
+    """Unit tests for the Ch1/Ch2 particle math (seeded field, spiral arms, rotation curve, colour ramp)."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    assert node, "node is required for the film JS tests"
+    js = Path(cli.JS) / "src"
+    r = subprocess.run([node, "--test", str(js / "fieldmath.test.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
