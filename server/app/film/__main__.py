@@ -1,4 +1,4 @@
-"""CLI: cd server && python -m app.film plan | render <chapter> | assemble | audio | ai"""
+"""CLI: cd server && python -m app.film plan | render <chapter> | assemble | overlay | audio | ai"""
 from __future__ import annotations
 
 import argparse
@@ -38,11 +38,31 @@ def render(chapter: str) -> Path:
     return out
 
 
+def overlay_cmd(out: Path, concurrency: int) -> list:
+    """Chapter 6 particle field (galaxy scene) rendered on black, for a screen blend."""
+    return [str(BASE / "node_modules" / ".bin" / "remotion"), "render", "src/index.ts", "ParticleOverlay",
+            str(out), f"--concurrency={concurrency}", "--log=error",
+            '--props={"scene":"galaxy","seed":6}']
+
+
+def render_overlay() -> Path:
+    out = timeline.film_home() / "renders" / "ch6_overlay.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    link_base(JS)
+    env = dict(os.environ)
+    if NODE22.is_dir():
+        env["PATH"] = f"{NODE22}{os.pathsep}{env['PATH']}"
+    subprocess.run(overlay_cmd(out, int(os.environ.get("EVP_REMOTION_CONCURRENCY", "2"))),
+                   cwd=JS, env=env, check=True)
+    return out
+
+
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.film")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan")
     sub.add_parser("assemble")
+    sub.add_parser("overlay")
     sub.add_parser("audio").add_argument("--track")
     ai = sub.add_parser("ai")
     ai.add_argument("--shot")
@@ -54,6 +74,8 @@ def main(argv: list | None = None) -> int:
             print(timeline.format_plan(timeline.load()))
         elif args.cmd == "render":
             print(render(args.chapter))
+        elif args.cmd == "overlay":
+            print(render_overlay())
         elif args.cmd == "audio":
             from app.film import audio
             r = audio.build(timeline.load(), timeline.film_home(), args.track)
