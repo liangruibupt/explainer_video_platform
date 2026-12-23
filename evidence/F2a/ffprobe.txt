@@ -1,0 +1,22 @@
+== ffprobe t2v
+codec_name=h264
+codec_type=video
+width=832
+height=480
+r_frame_rate=24/1
+codec_name=aac
+codec_type=audio
+r_frame_rate=0/0
+duration=5.166667
+size=2006869
+== ffprobe i2v
+codec_name=h264
+codec_type=video
+width=832
+height=480
+r_frame_rate=24/1
+codec_name=aac
+codec_type=audio
+r_frame_rate=0/0
+duration=5.166667
+size=1765022
