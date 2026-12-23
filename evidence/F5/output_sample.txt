@@ -1,0 +1,7 @@
+image.qwen foundry:image gpt-image-2.6-sunburst 生图
+video.h3 foundry:video Foundry 生视频（Fal-MiniMax-H3-Max / Fal-Kling-V3-Pro）
+foundry:video -> Foundry Fal video model ~2 min, paid per clip
+gpu:music -> GPU ~9 min
+foundry:image -> Foundry gpt-image-2.6-sunburst ~1 min, paid per image
+gpu:avatar -> GPU ~14 min per 30 s clip (+13 min cold start)
+agent -> LLM call

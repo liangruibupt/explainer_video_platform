@@ -198,7 +198,7 @@ def test_downstream_gpu_modules_are_woken_once(monkeypatch):
     run = {"id": "warm-test", "workflow": wf,
            "nodes": {n["id"]: {"status": "pending"} for n in wf["nodes"]}}
     run["nodes"]["n3"]["status"] = "running"  # music already running: not a target
-    engine._warm_downstream(run, "n4")  # n4 -> n5 image -> n7 video
+    engine._warm_downstream(run, "n4")  # n4 -> n5 image -> n7 video (both Foundry)
     engine._warm_downstream(run, "n5")  # video already woken: no second call
     time.sleep(0.3)
-    assert sorted(woken) == ["image", "video"]
+    assert woken == []  # image and video run on Foundry: nothing to warm

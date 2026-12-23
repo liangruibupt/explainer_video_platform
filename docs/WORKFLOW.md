@@ -24,11 +24,11 @@
 | `input.text` | cpu | → text | 参数 `text` |
 | `agent.write` | agent | text（可选）→ text | 通用 Opus 5.5 调用，参数 `instruction`。没有联网检索节点，「先查资料」用它整理模型已知的资料 |
 | `agent.lyrics` | agent | theme → lyrics, style | 写 YuE2 格式歌词（两段主歌两段副歌加尾声，约 1–2.5 分钟）和英文风格词 |
-| `agent.image_prompt` | agent | idea → prompt | 写 Qwen-Image 提示词，结尾「画面中没有任何文字」 |
-| `agent.video_prompt` | agent | idea → prompt | 写 MiniMax H3 英文镜头描述 |
+| `agent.image_prompt` | agent | idea → prompt | 写 gpt-image-2.6-sunburst 提示词，结尾「画面中没有任何文字」 |
+| `agent.video_prompt` | agent | idea → prompt | 写视频模型（Fal-MiniMax-H3-Max / Fal-Kling-V3-Pro）英文镜头描述 |
 | `agent.music_style` | agent | idea → style, lyrics | 纯音乐配方：风格以 `ambient, no drums, instrumental, no vocals` 结尾，歌词只有段落标签；可选「编排说明」经 `llm.arrangement_tags` 转成英文风格词 |
-| `image.qwen` | gpu:image | prompt（可选）→ image | `image.generate()`，参数 ratio、mode、seed、steps |
-| `video.h3` | gpu:video | prompt、first_frame（都可选）→ video | `video.generate()`；连了首帧图是 fl2va，否则 t2va；4–15 秒 |
+| `image.qwen` | foundry:image | prompt（可选）→ image | `image.generate()`，参数 ratio、mode、seed、steps |
+| `video.h3` | foundry:video | prompt、first_frame（都可选）→ video | `video.generate()`；连了首帧图是 fl2va，否则 t2va；4–15 秒 |
 | `music.yue2` | gpu:music | style、lyrics（都可选）→ audio | `music.generate()`；`instrumental` 开关换成纯音乐歌词和风格结尾 |
 | `explainer.video` | cpu | topic → video, job | 把现有讲解视频任务作为子任务跑（`data/jobs/<id>`），参数同 `POST /api/jobs`（含插图、镜头、音乐）。用到 GPU 时走子任务自己的调用。`mode`（`fast` 默认 | `fine`，只对 Canvas 有效）和 `style_preset`（`auto` 默认或画风预置 id，见 [CANVAS_PRESETS.md](CANVAS_PRESETS.md)）选 Canvas 的模式和画风。`sample_review`（默认关，只在 `fine` 时有效）：精细模式停在样张，节点显示「等待样张确认（在任务页确认）」，在任务页通过或带意见重做后继续，等待时间算进节点的 3 小时上限（见 [CANVAS_AGENTS.md](CANVAS_AGENTS.md)） |
 | `audio.mix` | cpu | video, audio → video | ffmpeg，做法同 `mix_bgm.py`。`mode`：`replace` 音乐替换原音轨（响度归一到 −14 LUFS），`bed` 垫在原音轨下（−24 LUFS × 音量系数，sidechain 在人声处压低）。`fit`：`loop_video` 画面正放倒放循环到音乐长度（`max_seconds` 封顶，默认 90），`cut_audio` 音乐裁到画面长度。结尾淡出 |

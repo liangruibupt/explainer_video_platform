@@ -121,9 +121,12 @@ def test_two_edges_into_one_input():
 
 
 def test_gpu_module_must_be_configured():
-    errs = validate(cover(), {"video", "music"})
-    e = next(e for e in errs if e["code"] == "module_unavailable")
-    assert e["node"] == "n3"
+    wf = store.template("wf_mv_from_one_line")
+    errs = validate(wf, {"image", "video"})  # music is the GPU module left on workflows
+    unavailable = [e for e in errs if e["code"] == "module_unavailable"]
+    assert unavailable and all("music" in e["message"] for e in unavailable)
+    # image and video run on Foundry: no GPU module needs to be configured for them
+    assert not [e for e in validate(cover(), set()) if e["code"] == "module_unavailable"]
 
 
 def test_unknown_type_duplicate_id_and_format():

@@ -28,7 +28,7 @@ Rules:
 - Start from input.text holding the user's idea (put the user's sentence or the subject in
   its "text" param). End with output.save for every deliverable, with a review.human node
   right before output.save when the result is generated media.
-- Keep GPU use small: one generation per needed asset. To make several variants, use
+- Keep generation use small: one generation per needed asset. To make several variants, use
   several generation nodes with different seeds or prompts.
 - There is no web-search node: for "research first", use agent.write with an instruction
   to summarise known facts.
@@ -85,8 +85,8 @@ def generate(prompt: str) -> dict:
 
 EDIT_RULES = """Make the SMALLEST change that achieves the instruction. Every node whose params
 or inputs change is re-run together with everything downstream of it; all other nodes come
-from the cache for free. GPU nodes are expensive (video.h3 ~10 min, music.yue2 ~9 min,
-image.qwen ~1 min), so never touch a node upstream of, or on a branch unrelated to, what the
+from the cache for free. Generation nodes are expensive (video.h3 on Foundry ~2 min and paid per
+clip, music.yue2 GPU ~9 min, image.qwen on Foundry ~1 min and paid per image), so never touch a node upstream of, or on a branch unrelated to, what the
 user wants changed.
 - Change the param on the node CLOSEST to the affected output: a look/style/time-of-day
   change of the picture goes to agent.image_prompt "style" (and agent.video_prompt "style"
@@ -123,7 +123,9 @@ def _avatar_minutes() -> tuple:
 
 AVATAR_MIN, AVATAR_COLD_MIN = _avatar_minutes()
 
-COST = {"gpu:video": "GPU ~10 min", "gpu:music": "GPU ~9 min", "gpu:image": "GPU ~1 min",
+COST = {"foundry:video": "Foundry Fal video model ~2 min, paid per clip",
+        "gpu:music": "GPU ~9 min",
+        "foundry:image": "Foundry gpt-image-2.6-sunburst ~1 min, paid per image",
         "gpu:avatar": f"GPU ~{AVATAR_MIN} min per 30 s clip (+{AVATAR_COLD_MIN} min cold start)",
         "agent": "LLM call"}
 
@@ -143,12 +145,12 @@ def _narrow_reason(old: dict, new: dict, rr: list) -> str:
     if inputs:
         why.append("It changes the input node " + ", ".join(inputs)
                    + ", so every branch re-runs.")
-    gpus = [i for i in rr if NODES.get(types.get(i), {}).get("runner", "").startswith("gpu:")]
+    gpus = [i for i in rr if NODES.get(types.get(i), {}).get("runner", "").startswith(("gpu:", "foundry:"))]
     pairs = [(a, b) for k, a in enumerate(gpus) for b in gpus[k + 1:]
              if b not in _below(new, a) and a not in _below(new, b)]
     if pairs:  # e.g. the video and the music: neither feeds the other
         a, b = pairs[0]
-        why.append(f"It re-runs GPU nodes on independent branches ({a} {types[a]} and "
+        why.append(f"It re-runs generation nodes on independent branches ({a} {types[a]} and "
                    f"{b} {types[b]}); check that both really need to change.")
     return " ".join(why)
 
@@ -166,8 +168,8 @@ def _below(wf: dict, nid: str) -> set:
 
 
 def gpu_cost(wf: dict, ids) -> int:
-    """Rough GPU minutes of re-running ids, used to compare two edits."""
-    mins = {"gpu:video": 10, "gpu:music": 9, "gpu:image": 1, "gpu:avatar": AVATAR_MIN}
+    """Rough generation minutes (Foundry and GPU) of re-running ids, used to compare two edits."""
+    mins = {"foundry:video": 2, "gpu:music": 9, "foundry:image": 1, "gpu:avatar": AVATAR_MIN}
     types = {n["id"]: n["type"] for n in wf.get("nodes", [])}
     return sum(mins.get(NODES.get(types.get(i), {}).get("runner"), 0) for i in ids)
 
