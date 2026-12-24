@@ -1,0 +1,8 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit code: 0
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film
+........................................................................ [ 43%]
+........................................................................ [ 86%]
+......................                                                   [100%]
+166 passed in 33.97s
+exit code: 0
