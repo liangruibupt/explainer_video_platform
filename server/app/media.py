@@ -5,10 +5,19 @@ state.json. A background thread waits for the GPU worker (which may start from 0
 writes 0.mp4 (video) or 0.flac / 0.mp3 + score.abc (music) when it is done.
 """
 import json
+import os
 import threading
 import time
 
 from .pipeline import DATA
+
+
+def write_json(path, obj) -> None:
+    """Write JSON atomically: temp file in the same directory, then os.replace, so a
+    concurrent reader sees the old or the new file, never a half-written one."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False))
+    os.replace(tmp, path)
 
 
 class Store:
@@ -20,13 +29,13 @@ class Store:
         p = d / "state.json"
         s = json.loads(p.read_text()) if p.exists() else {}
         s.update(kw, updated=time.time())
-        p.write_text(json.dumps(s, ensure_ascii=False))
+        write_json(p, s)
         return s
 
     def create(self, item_id: str, req: dict) -> dict:
         d = self.root / item_id
         d.mkdir(parents=True, exist_ok=False)
-        (d / "req.json").write_text(json.dumps(req, ensure_ascii=False))
+        write_json(d / "req.json", req)
         s = self._state(d, id=item_id, status="queued", created=time.time(), files=[],
                         error=None, **req)
         threading.Thread(target=self._run, args=(item_id,), daemon=True).start()

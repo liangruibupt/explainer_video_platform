@@ -1,0 +1,37 @@
+$ python3 -m venv .venv && .venv/bin/pip install -q -r server/requirements-dev.txt
+exit code: 0
+
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry server/tests/test_settings_api.py server/tests/test_validate.py server/tests/test_mesh.py server/tests/test_recover_startup.py server/tests/film
+........................................................................ [ 44%]
+........................................................................ [ 89%]
+.................                                                        [100%]
+161 passed in 28.06s
+exit code: 0
+
+$ .venv/bin/python -m pytest -q -p no:warnings server/tests/test_media_atomic.py
+..                                                                       [100%]
+2 passed in 5.63s
+exit code: 0
+
+$ for i in $(seq 1 20); do .venv/bin/python -m pytest -q -p no:warnings server/tests/foundry/test_studio_wiring.py | tail -1 || exit 1; done
+9 passed in 0.59s
+9 passed in 0.61s
+9 passed in 0.60s
+9 passed in 0.65s
+9 passed in 0.59s
+9 passed in 0.65s
+9 passed in 0.58s
+9 passed in 0.60s
+9 passed in 0.68s
+9 passed in 0.60s
+9 passed in 0.60s
+9 passed in 0.65s
+9 passed in 0.66s
+9 passed in 0.64s
+9 passed in 0.76s
+9 passed in 0.60s
+9 passed in 0.60s
+9 passed in 0.60s
+9 passed in 0.60s
+9 passed in 0.61s
+exit code: 0
