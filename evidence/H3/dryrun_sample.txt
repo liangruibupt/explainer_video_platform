@@ -1,0 +1,8 @@
+$ EVP_FILM_HOME=/tmp/x python -m app.film ai --dry-run
+invalid timeline: EVP_FILM_HOME=/tmp/x is under a temporary directory (/tmp); the AI-video cap ledger lives there and would be lost. Point EVP_FILM_HOME at a persistent path.
+exit 1
+$ EVP_FILM_HOME=$HOME/evp-h3-demo ... ai --dry-run
+ledger file: ~/evp-h3-demo/ai/ledger.json
+dry run: 6 shot(s), up to 45 s of video; ledger 0/90 s
+  ch3-s1  8s  Fal-Kling-V3-Pro
+  ch3-s2  7s  Fal-MiniMax-H3-Max

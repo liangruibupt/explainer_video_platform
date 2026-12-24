@@ -146,6 +146,7 @@ def run_ai(tl: dict, home: Path | None = None, only: str | None = None, dry_run:
     if dry_run:
         led = load_ledger(d)
         cost = sum(s["duration"] for s in shots)
+        print(f"ledger file: {d / 'ledger.json'}")
         print(f"dry run: {len(shots)} shot(s), up to {cost:g} s of video; ledger {led['total']:g}/{CAP_SECONDS:g} s")
         for s in shots:
             print(f"  {s['id']}  {s['duration']:g}s  {s['model']}")
