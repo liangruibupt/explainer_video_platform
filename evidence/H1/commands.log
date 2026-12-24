@@ -1,0 +1,97 @@
+$ node -v; npm -v; which node
+v26.15.1
+11.21.3
+/usr/local/bin/node
+[exit 0]
+
+$ cd web && npm ci 2>&1 | tail -15
+
+added 46 packages, and audited 47 packages in 2s
+
+10 packages are looking for funding
+  run `npm fund` for details
+
+1 critical severity vulnerability
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+[exit 0]
+
+$ cd web && npm run build 2>&1 | tail -20
+rendering chunks...
+computing gzip size...
+dist/index.html                            0.40 kB │ gzip:   0.30 kB
+dist/assets/WorkflowEditor-DLioOiRN.css   15.41 kB │ gzip:   2.56 kB
+dist/assets/index-C56sa3tV.css            24.31 kB │ gzip:   5.66 kB
+dist/assets/ProjectsPage-CIIgD49U.js       7.09 kB │ gzip:   2.75 kB
+dist/assets/GuidePage-RoF9eDDA.js          7.95 kB │ gzip:   3.58 kB
+dist/assets/ChatPage-DSoacwcl.js          10.10 kB │ gzip:   3.92 kB
+dist/assets/SettingsPage-DjPd1ghB.js      19.98 kB │ gzip:   6.56 kB
+dist/assets/MotionEditPage-B7tSlJEO.js    31.88 kB │ gzip:  10.48 kB
+dist/assets/WorkflowEditor-D5SsLgf1.js   200.06 kB │ gzip:  65.50 kB
+dist/assets/index-i4s8DTHo.js            383.22 kB │ gzip: 119.41 kB
+dist/assets/AssetsPage-XAPMYPur.js       612.88 kB │ gzip: 157.68 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 603ms
+[exit 0]
+
+$ cd web/dist && du -sh . && find . -type f -printf "%s %p\n" | sort -rn | head -10
+1.3M	.
+612889 ./assets/AssetsPage-XAPMYPur.js
+383229 ./assets/index-i4s8DTHo.js
+200066 ./assets/WorkflowEditor-D5SsLgf1.js
+31886 ./assets/MotionEditPage-B7tSlJEO.js
+24314 ./assets/index-C56sa3tV.css
+19984 ./assets/SettingsPage-DjPd1ghB.js
+15413 ./assets/WorkflowEditor-DLioOiRN.css
+10105 ./assets/ChatPage-DSoacwcl.js
+7958 ./assets/GuidePage-RoF9eDDA.js
+7097 ./assets/ProjectsPage-CIIgD49U.js
+[exit 0]
+
+$ uvicorn app.main:app --host 127.0.0.1 --port 57323 (from server/)
+$ curl GET /
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 409
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>讲解视频工作室</title>
+    <script type="module" crossorigin src="/assets/index-i4s8DTHo.js"></script>
+    <link rel="stylesheet" c
+$ curl GET /api/videos
+HTTP/1.1 200 OK
+content-length: 2
+content-type: application/json
+[]
+index.html identical to dist: yes
+[server stopped]
+--- uvicorn log
+INFO:     Started server process [2860]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:57323 (Press CTRL+C to quit)
+INFO:     127.0.0.1:33058 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33074 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33084 - "GET /api/videos HTTP/1.1" 200 OK
+INFO:     127.0.0.1:33086 - "GET / HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2860]
+$ verify: pytest
+........................................................................ [ 44%]
+........................................................................ [ 89%]
+.................                                                        [100%]
+161 passed in 29.93s
+[exit 0]
