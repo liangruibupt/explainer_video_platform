@@ -2,6 +2,7 @@ import copy
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -128,10 +129,34 @@ def test_dry_run_calls_nothing(tl, tmp_path, capsys):
     fk = Fakes(b"")
     assert go(tl, tmp_path, fk, dry_run=True) == []
     assert fk.images == [] and fk.videos == []
-    assert "6 shot(s), up to 45 s" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "6 shot(s), up to 45 s" in out
+    assert f"ledger file: {tmp_path / 'ai' / 'ledger.json'}" in out
     assert not (tmp_path / "ai" / "ledger.json").exists()
 
 
 def test_unknown_shot(tl, tmp_path):
     with pytest.raises(SystemExit, match="no AI shot"):
         go(tl, tmp_path, Fakes(b""), only="nope")
+
+
+@pytest.mark.parametrize("p", ["/tmp/x", "/var/tmp/evp/film", "/tmp"])
+def test_film_home_refuses_temp(monkeypatch, p):
+    monkeypatch.setenv("EVP_FILM_HOME", p)
+    with pytest.raises(timeline.TimelineError, match="EVP_FILM_HOME"):
+        timeline.film_home()
+
+
+def test_film_home_refuses_tmpdir(monkeypatch):
+    monkeypatch.setenv("TMPDIR", "/srv/scratch")
+    monkeypatch.setenv("EVP_FILM_HOME", "/srv/scratch/film")
+    with pytest.raises(timeline.TimelineError, match="EVP_FILM_HOME"):
+        timeline.film_home()
+
+
+def test_film_home_persistent_and_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("TMPDIR", "/srv/scratch")
+    monkeypatch.setenv("EVP_FILM_HOME", "/srv/persist/film")
+    assert timeline.film_home() == Path("/srv/persist/film")
+    monkeypatch.delenv("EVP_FILM_HOME")
+    assert timeline.film_home() == Path.home() / ".cache" / "evp-film"

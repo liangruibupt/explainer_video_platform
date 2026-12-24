@@ -17,8 +17,26 @@ class TimelineError(ValueError):
     pass
 
 
+def _temp_roots() -> list:
+    roots = ["/tmp", "/var/tmp"]
+    if os.environ.get("TMPDIR"):
+        roots.append(os.environ["TMPDIR"])
+    return [Path(os.path.realpath(r)) for r in roots]
+
+
 def film_home() -> Path:
-    return Path(os.environ.get("EVP_FILM_HOME", Path.home() / ".cache" / "evp-film"))
+    """Film working dir. It holds the AI-video cap ledger, so it must survive between turns:
+    a path under /tmp, /var/tmp or $TMPDIR (wiped by PrivateTmp, reboots) is refused."""
+    env = os.environ.get("EVP_FILM_HOME")
+    if not env:
+        return Path.home() / ".cache" / "evp-film"
+    real = Path(os.path.realpath(os.path.expanduser(env)))
+    for root in _temp_roots():
+        if real == root or root in real.parents:
+            raise TimelineError(
+                f"EVP_FILM_HOME={env} is under a temporary directory ({root}); the AI-video cap "
+                "ledger lives there and would be lost. Point EVP_FILM_HOME at a persistent path.")
+    return Path(os.path.expanduser(env))
 
 
 def load(path: Path = SPEC) -> dict:
